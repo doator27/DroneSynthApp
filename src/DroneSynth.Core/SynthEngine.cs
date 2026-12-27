@@ -18,6 +18,9 @@ public sealed class SynthEngine
         public Noise Noise = new(seed);
         public float Drift, DriftTarget, DcIn, DcOut;
         public int DriftCount;
+        /// <summary>Glided note offset (scale lock off) and glided locked pitch (on), in octaves.</summary>
+        public float Key, Locked;
+        public float LockTarget;
         // Per-sample settings used by the oversampled loop
         public float Dt, X, Width, Mix, G, K, Gain, Drive;
         public int Sub;
@@ -36,7 +39,12 @@ public sealed class SynthEngine
     private readonly Evolver _evolver = new((uint)Environment.TickCount | 1);
     private readonly float[] _volts = new float[Jacks.Count];
     private double _lfoPhase;
-    private float _key, _resetPrev, _startup;
+    private float _resetPrev, _startup;
+    private Noise _random = new((uint)Environment.TickCount * 7919u | 1);
+    private float _held, _heldPrev;
+    private double _stepTime;
+    private int _step;
+    private long _sleepSamples;
 
     /// <summary>Recent output for the displays.</summary>
     public ScopeBuffer ScopeLeft { get; } = new();
@@ -68,6 +76,25 @@ public sealed class SynthEngine
     /// <summary>Peak main out level since the last call.</summary>
     public (float L, float R) TakePeaks() { var p = (_peakL, _peakR); _peakL = _peakR = 0; return p; }
 
+    /// <summary>The sequencer step playing now, or -1 when it is off.</summary>
+    public int CurrentStep => On(ParamId.SeqOn) ? _step : -1;
+
+    /// <summary>Starts (or with 0 cancels) the sleep timer. The last minute fades out, then <see cref="Muted"/> is set.</summary>
+    public void SetSleep(float seconds) => Interlocked.Exchange(ref _sleepSamples, (long)(seconds * SampleRate));
+    /// <summary>Time until silence, or zero when the timer is off.</summary>
+    public TimeSpan SleepRemaining => TimeSpan.FromSeconds(Interlocked.Read(ref _sleepSamples) / (double)SampleRate);
+
+    /// <summary>Counts the timer down and returns the fade level, 1..0.</summary>
+    private float SleepFade(int frames)
+    {
+        long left = Interlocked.Read(ref _sleepSamples);
+        if (left <= 0) return 1f;
+        long next = Math.Max(0, left - frames);
+        // If the timer was changed in between, leave the new value alone.
+        if (Interlocked.CompareExchange(ref _sleepSamples, next, left) == left && next == 0) Muted = true;
+        return MathF.Min(1f, next / (60f * SampleRate));
+    }
+
     /// <summary>Fills interleaved stereo output. <paramref name="aux"/> is optional mono external audio.</summary>
     public void Process(Span<float> output, ReadOnlySpan<float> aux = default)
     {
@@ -85,8 +112,9 @@ public sealed class SynthEngine
     private float _listen;
     private void ApplyListeningVolume(Span<float> output)
     {
+        float fade = SleepFade(output.Length / 2);
         float v = Muted ? 0f : _target[(int)ParamId.PhonesVolume];
-        v = v * v * 1.6f;
+        v = v * v * 1.6f * fade * fade;
         for (int i = 0; i < output.Length; i += 2)
         {
             _listen += (v - _listen) * 0.002f;
@@ -114,13 +142,21 @@ public sealed class SynthEngine
         int algo = (int)_target[(int)ParamId.ReverbAlgo], keys = (int)_target[(int)ParamId.KeyTarget];
         float glide = Params.GlideSeconds(_target[(int)ParamId.Glide]);
         float glideCoef = glide < 0.002f ? 1f : 1f - MathF.Exp(-4f / (glide * SampleRate));
+        int scale = (int)_target[(int)ParamId.Scale], root = (int)_target[(int)ParamId.ScaleRoot];
+        float note = _keyVolts + Sequence(output.Length / 2);
+        for (int i = 0; i < 2; i++)
+        {
+            float knob = _target[(int)ParamId.Pitch1 + i * (ParamId.XWave2 - ParamId.XWave1)];
+            if (i == 1 && link) knob = _target[(int)ParamId.Pitch1] + knob - 0.5f;
+            float key = keys == 0 || keys == i + 1 ? note : 0f;
+            _voices[i].LockTarget = scale == 0 ? key : Scales.Snap(MathF.Log2(Params.PitchHz(knob)) + key, scale, root);
+        }
         bool auxPatched = cables.Any(c => c.To == Jack.AuxIn);
         Span<float> cv = stackalloc float[Jacks.Count];
 
         for (int s = 0; s < output.Length / 2; s++)
         {
             for (int i = 0; i < _smooth.Length; i++) _smooth[i] += (Effective[i] - _smooth[i]) * 0.004f;
-            _key += (_keyVolts - _key) * glideCoef;
 
             // Patch bay. Outputs hold last sample's voltage, so feedback patches are fine.
             cv.Clear();
@@ -128,18 +164,23 @@ public sealed class SynthEngine
 
             // LFO
             float reset = cv[(int)Jack.LfoResetIn];
-            if (reset >= 0.7f && _resetPrev < 0.7f) _lfoPhase = 0;
+            if (reset >= 0.7f && _resetPrev < 0.7f) { _lfoPhase = 0; NewRandom(); }
             _resetPrev = reset;
             float rate = Params.RateHz(P(ParamId.LfoRate)) * MathF.Pow(2f, Math.Clamp(cv[(int)Jack.LfoRateIn], -7.5f, 7.5f));
             _lfoPhase += Math.Clamp(rate, 0.006f, 140f) / (double)SampleRate;
-            if (_lfoPhase >= 1) _lfoPhase -= 1;
+            if (_lfoPhase >= 1) { _lfoPhase -= 1; NewRandom(); }
             float l1 = LfoWaves.Eval(1, wave1, (float)_lfoPhase), l2 = LfoWaves.Eval(2, wave2, (float)_lfoPhase);
             Lfo1 = l1; Lfo2 = l2;
             _volts[(int)Jack.Wave1Out] = l1 * LfoVolts;
             _volts[(int)Jack.Wave2Out] = l2 * LfoVolts;
 
-            Prepare(0, link, keys, l1, l2, analog, cv);
-            Prepare(1, link, keys, l1, l2, analog, cv);
+            // RANDOM jumps once per LFO cycle; DRIFT glides between the same values.
+            float p = (float)_lfoPhase;
+            _volts[(int)Jack.RandomOut] = _held * LfoVolts;
+            _volts[(int)Jack.DriftOut] = (_heldPrev + (_held - _heldPrev) * p * p * (3f - 2f * p)) * LfoVolts;
+
+            Prepare(0, link, scale != 0, glideCoef, l1, l2, analog, cv);
+            Prepare(1, link, scale != 0, glideCoef, l1, l2, analog, cv);
             Voice a = _voices[0], b = _voices[1];
             for (int j = 0; j < Over; j++)
             {
@@ -187,6 +228,19 @@ public sealed class SynthEngine
         }
     }
 
+    private void NewRandom() { _heldPrev = _held; _held = _random.Next(); }
+
+    /// <summary>Advances the sequencer and returns its pitch offset in octaves.</summary>
+    private float Sequence(int frames)
+    {
+        if (!On(ParamId.SeqOn)) { _step = 0; _stepTime = 0; return 0f; }
+        int steps = (int)_target[(int)ParamId.SeqSteps] + 1;
+        _stepTime += frames / (double)SampleRate;
+        if (_stepTime >= Params.StepSeconds(_target[(int)ParamId.SeqRate])) { _stepTime = 0; _step++; }
+        if (_step >= steps) _step = 0;
+        return (_target[(int)ParamId.Step1 + _step] - 12f) / 12f;
+    }
+
     /// <summary>Equal-power crossfade; exactly dry at 0 and exactly wet at 1.</summary>
     private static float Mix(float dry, float wet, float m)
     {
@@ -194,7 +248,7 @@ public sealed class SynthEngine
         return dry * MathF.Cos(angle) + wet * MathF.Sin(angle);
     }
 
-    private void Prepare(int i, bool link, int keys, float l1, float l2, bool analog, Span<float> cv)
+    private void Prepare(int i, bool link, bool locked, float glide, float l1, float l2, bool analog, Span<float> cv)
     {
         var v = _voices[i];
         int o = i * (ParamId.XWave2 - ParamId.XWave1);
@@ -208,14 +262,21 @@ public sealed class SynthEngine
         bool toWave = On(ParamId.OscDest1 + o);
         float octaves = Math.Clamp(cv[(int)Jack.Pitch1In + jack], -4f, 7.5f);
         if (!toWave) octaves += oscLfo * LfoVolts;
-        if (keys == 0 || keys == i + 1) octaves += _key;
+        float basePitch;
+        if (locked) basePitch = v.Locked += (v.LockTarget - v.Locked) * glide;
+        else
+        {
+            v.Key += (v.LockTarget - v.Key) * glide;
+            basePitch = v.Locked = MathF.Log2(Params.PitchHz(knob)) + v.Key; // so turning the lock on glides from here
+        }
+        octaves += basePitch;
         if (analog)
         {
             if (--v.DriftCount <= 0) { v.DriftTarget = v.Noise.Next() * 0.004f; v.DriftCount = 60000; } // ±5 cents
             v.Drift += (v.DriftTarget - v.Drift) * 0.00002f;
             octaves += v.Drift;
         }
-        float hz = Math.Clamp(Params.PitchHz(knob) * MathF.Pow(2f, octaves), 1f, 22000f);
+        float hz = Math.Clamp(MathF.Pow(2f, octaves), 1f, 22000f);
         v.Dt = hz / (SampleRate * Over);
         v.X = Math.Clamp(Val(ParamId.XWave1) + (toWave ? oscLfo : 0f), 0f, 1f);
         v.Width = Math.Clamp(0.5f + cv[(int)Jack.Pwm1In + jack] * 0.125f, 0.05f, 0.95f);

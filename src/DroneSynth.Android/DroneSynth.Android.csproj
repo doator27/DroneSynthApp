@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Built with the .NET 10 SDK and `dotnet workload install android`. Kept out of the solution so the rest only needs .NET 8. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>io.github.doator27.dronesynth</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <!-- SadConsole creates its renderers by reflection, which trimming would break. -->
+    <AndroidLinkMode>None</AndroidLinkMode>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SadConsole.Host.MonoGame" Version="10.10.1" />
+    <PackageReference Include="MonoGame.Framework.Android" Version="3.8.6.1" />
+    <ProjectReference Include="../DroneSynth.UI/DroneSynth.UI.csproj" />
+    <Compile Include="../DroneSynth.Desktop/OpenAlAudio.cs" Link="OpenAlAudio.cs" />
+  </ItemGroup>
+</Project>

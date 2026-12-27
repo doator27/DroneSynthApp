@@ -24,6 +24,12 @@ public sealed class Controller : IDisposable
     private long _lastEditTime, _messageUntil, _lastSave;
     private string _message = "";
     private bool _dirty;
+    private Patch? _morphFrom, _morphTo;
+    private long _morphStart;
+    private bool _sleeping;
+
+    /// <summary>Raised with the file path after a recording is saved.</summary>
+    public event Action<string>? RecordingSaved;
 
     /// <summary>The control waiting for a MIDI knob to be moved, if any.</summary>
     public ParamId? Learning { get; private set; }
@@ -33,6 +39,7 @@ public sealed class Controller : IDisposable
         (Engine, Store, Midi, Aux) = (engine, store, midi, aux);
         Settings = store.LoadSettings();
         Patch = store.LoadSession() ?? PresetStore.Factory[1].Clone();
+        Patch[ParamId.Sleep] = 0;
         Engine.Load(Patch);
         if (midi is not null) midi.Received += OnMidi;
     }
@@ -56,11 +63,14 @@ public sealed class Controller : IDisposable
         value = Params.Get(id).Clamp(value);
         if (value == Patch[id]) return;
         long now = Environment.TickCount64;
-        if (_lastEdit != id || now - _lastEditTime > 1000) PushUndo();
+        if (id != ParamId.Sleep && (_lastEdit != id || now - _lastEditTime > 1000)) PushUndo();
         (_lastEdit, _lastEditTime) = (id, now);
         Patch[id] = value;
+        // A control moved by hand drops out of a running morph.
+        if (_morphFrom is not null) { _morphFrom[id] = value; _morphTo![id] = value; }
         Engine.SetParam(id, value);
         _dirty = true;
+        if (id == ParamId.Sleep) SleepChanged(value);
     }
 
     /// <summary>Moves a control by knob travel, or by whole options for a selector.</summary>
@@ -89,6 +99,8 @@ public sealed class Controller : IDisposable
     public void Undo()
     {
         if (!_undo.TryPop(out var p)) { Say("Nothing to undo"); return; }
+        _morphFrom = _morphTo = null;
+        p[ParamId.Sleep] = Patch[ParamId.Sleep]; // the timer keeps running
         Patch = p;
         _lastEdit = null;
         _dirty = true;
@@ -100,12 +112,68 @@ public sealed class Controller : IDisposable
     public void Load(Patch p)
     {
         PushUndo();
-        var next = p.Clone();
-        foreach (var id in new[] { ParamId.PhonesVolume, ParamId.KeyTarget }) next[id] = Patch[id];
+        _morphFrom = _morphTo = null;
+        var next = KeepListening(p);
         Patch = next;
         Engine.Load(next);
         _dirty = true;
     }
+
+    private Patch KeepListening(Patch p)
+    {
+        var next = p.Clone();
+        foreach (var id in Params.KeptOnLoad) next[id] = Patch[id];
+        return next;
+    }
+
+    /// <summary>How far a morph has got, 0..1, or null when none is running.</summary>
+    public float? MorphProgress => _morphFrom is null ? null
+        : Math.Clamp((Environment.TickCount64 - _morphStart) / 1000f / Params.MorphSeconds(Patch[ParamId.MorphTime]), 0f, 1f);
+
+    /// <summary>Slowly turns the current sound into another one.</summary>
+    public void Morph(Patch target)
+    {
+        PushUndo();
+        _morphFrom = Patch.Clone();
+        _morphTo = KeepListening(target);
+        _morphStart = Environment.TickCount64;
+        Say($"Morphing to {target.Name}");
+    }
+
+    private void UpdateMorph()
+    {
+        if (MorphProgress is not { } t) return;
+        Patch = Blend(_morphFrom!, _morphTo!, t);
+        if (t >= 1f) _morphFrom = _morphTo = null;
+        Engine.Load(Patch);
+        _dirty = true;
+    }
+
+    /// <summary>
+    /// The sound part way between two patches. Knobs slide; switches change half way; the first patch's cables fade
+    /// out over the first half and the second's fade in over the rest.
+    /// </summary>
+    public static Patch Blend(Patch a, Patch b, float t)
+    {
+        if (t >= 1f) return b.Clone();
+        var p = (t < 0.5f ? a : b).Clone();
+        float s = t * t * (3f - 2f * t), cable = MathF.Abs(1f - 2f * t);
+        foreach (var info in Params.All)
+            if (info.Options is null || info.Id is >= ParamId.Step1 and <= ParamId.Step8)
+                p[info.Id] = a[info.Id] + (b[info.Id] - a[info.Id]) * s;
+        for (int i = 0; i < p.Cables.Count; i++) p.Cables[i] = p.Cables[i] with { Level = p.Cables[i].Level * cable };
+        return p;
+    }
+
+    private void SleepChanged(float option)
+    {
+        float seconds = Params.SleepSeconds(option);
+        Engine.SetSleep(seconds);
+        _sleeping = seconds > 0;
+        Say(_sleeping ? $"Fading out and muting in {seconds / 60:0} minutes" : "Sleep timer off");
+    }
+
+    public void ToggleMute() => Engine.Muted = !Engine.Muted;
 
     public void Randomize()
     {
@@ -120,15 +188,17 @@ public sealed class Controller : IDisposable
         if (a == b) return;
         if (Jacks.IsOutput(a) == Jacks.IsOutput(b)) { Say("A cable needs one output and one input"); return; }
         PushUndo();
+        FinishMorph();
         Patch.Connect(a, b);
         CablesChanged();
-        Say("Connected. Scroll on the input jack (or +/-) to set the cable's level");
+        Say("Connected. Select the input jack and use +/- to set the cable's level");
     }
 
     public void Disconnect(Jack j)
     {
         if (!Patch.Cables.Any(c => c.From == j || c.To == j)) return;
         PushUndo();
+        FinishMorph();
         Patch.Disconnect(j);
         CablesChanged();
         Say("Unplugged");
@@ -138,10 +208,14 @@ public sealed class Controller : IDisposable
     {
         int i = Patch.Cables.FindIndex(c => c.To == input);
         if (i < 0) return;
+        FinishMorph();
         var c = Patch.Cables[i];
         Patch.Cables[i] = c with { Level = MathF.Round(Math.Clamp(c.Level + amount, -1f, 1f), 3) };
         CablesChanged();
     }
+
+    /// <summary>Stops a morph where it is, so cable edits aren't overwritten.</summary>
+    private void FinishMorph() => _morphFrom = _morphTo = null;
 
     private void CablesChanged() { Engine.SetCables(Patch.Cables); _dirty = true; }
 
@@ -222,6 +296,7 @@ public sealed class Controller : IDisposable
         Engine.Recorder = null;
         r.Dispose();
         Say(r.Error is null ? $"Saved {r.FilePath}" : $"Recording failed: {r.Error.Message}", 15);
+        if (r.Error is null) RecordingSaved?.Invoke(r.FilePath);
     }
 
     public void ToggleAux()
@@ -252,11 +327,20 @@ public sealed class Controller : IDisposable
     public void Update()
     {
         while (_controls.TryDequeue(out var m)) HandleControl(m);
+        UpdateMorph();
+        if (_sleeping && Engine.SleepRemaining == TimeSpan.Zero)
+        {
+            _sleeping = false;
+            Patch[ParamId.Sleep] = 0;
+            Engine.SetParam(ParamId.Sleep, 0);
+            Say("Sleep timer finished. Press MUTE to hear the drones again", 3600);
+        }
         if (Engine.Recorder is { Error: not null } r) StopRecording(r);
         if (_dirty && Environment.TickCount64 - _lastSave > 5000) SaveSession();
     }
 
-    private void SaveSession()
+    /// <summary>Writes the current sound to disk now.</summary>
+    public void SaveSession()
     {
         _dirty = false;
         _lastSave = Environment.TickCount64;

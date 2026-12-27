@@ -14,6 +14,8 @@ public readonly record struct DrawContext(Canvas Canvas, Controller App, bool Se
 public abstract class Widget(int x, int y, int w, int h, int section)
 {
     public Rectangle Area { get; } = new(x, y, w, h);
+    /// <summary>Which screen page shows this widget on phones; always 0 on the full layout.</summary>
+    public int Page { get; set; }
     /// <summary>Panel section, for Tab and the number keys.</summary>
     public int Section { get; } = section;
     public abstract void Draw(DrawContext c);
@@ -62,8 +64,10 @@ public sealed class Knob(ParamId id, int x, int y, int section, string label, bo
             if (Id is ParamId.Pitch1 or ParamId.Pitch2) c.Canvas.Centre(Area.X + 1, Area.Y + 3, 11, linked ? LinkedOffset(v) : NoteNames.WithCents(Params.PitchHz(v)), Dos.Cyan, Dos.Blue);
         }
         else c.Canvas.Centre(Area.X + 1, Area.Y + 1, 5, text, Dos.White, Dos.Blue);
-        c.Canvas.Fill(Area.X, Area.MaxExtentY, Area.Width, 1, c.LabelBg);
-        c.Canvas.Centre(Area.X, Area.MaxExtentY, Area.Width, label, c.LabelFg, c.LabelBg);
+        bool playing = Id >= ParamId.Step1 && Id <= ParamId.Step8 && c.App.Engine.CurrentStep == Id - ParamId.Step1;
+        var bg = playing && !c.Selected ? c.Accent : c.LabelBg;
+        c.Canvas.Fill(Area.X, Area.MaxExtentY, Area.Width, 1, bg);
+        c.Canvas.Centre(Area.X, Area.MaxExtentY, Area.Width, label, playing ? Dos.Black : c.LabelFg, bg);
     }
 
     /// <summary>The PITCH II knob as an offset, for when PITCH LINK is on.</summary>
@@ -152,17 +156,25 @@ public sealed class JackWidget(Jack jack, int x, int y, int section, string labe
     public static Color CableColor(Cable c) => Colors[(int)c.To % Colors.Length];
 }
 
-public sealed class Button(int x, int y, int w, int section, string key, string label, Action action, Func<bool>? active = null)
-    : Widget(x, y, w, 1, section)
+public sealed class Button(int x, int y, int w, int h, int section, string key, string label, Action action, Func<bool>? active = null)
+    : Widget(x, y, w, h, section)
 {
+    public string Key { get; } = key;
     public void Press() => action();
     public override void Draw(DrawContext c)
     {
         bool on = active?.Invoke() ?? false;
         var bg = c.Selected ? Dos.Yellow : on ? Dos.Red : Dos.Gray;
-        c.Canvas.Fill(Area.X, Area.Y, Area.Width, 1, bg);
-        c.Canvas.Text(Area.X, Area.Y, key.PadRight(4), on && !c.Selected ? Dos.Yellow : Dos.Red, bg);
-        c.Canvas.Text(Area.X + 4, Area.Y, label, on && !c.Selected ? Dos.White : Dos.Black, bg);
+        var fg = on && !c.Selected ? Dos.White : Dos.Black;
+        c.Canvas.Fill(Area.X, Area.Y, Area.Width, Area.Height, bg);
+        if (Area.Height > 1) // touch button: centred, with a shaded bottom edge
+        {
+            c.Canvas.Centre(Area.X, Area.Y, Area.Width, label, fg, bg);
+            for (int i = 0; i < Area.Width; i++) c.Canvas.Put(Area.X + i, Area.MaxExtentY, '▄', Dos.DarkGray, bg);
+            return;
+        }
+        c.Canvas.Text(Area.X, Area.Y, Key.PadRight(4), on && !c.Selected ? Dos.Yellow : Dos.Red, bg);
+        c.Canvas.Text(Area.X + 4, Area.Y, label, fg, bg);
     }
 }
 

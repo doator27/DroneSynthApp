@@ -1,11 +1,20 @@
 # Drone Synth
 
 A software drone synthesizer with a DOS text-mode front panel, modelled on the controls and ranges of the
-Stylophone CPM DS-2. Written in C# with [SadConsole](https://sadconsole.com/). Runs on Windows and Linux.
+Stylophone CPM DS-2. Written in C# with [SadConsole](https://sadconsole.com/). Runs on Windows, Linux
+and Android.
 
 This is an independent project, not affiliated with or endorsed by Dubreq/Stylophone.
 
-## Run
+## Download
+
+Windows, Linux and Android builds are on the repository's Releases page. None needs .NET installed.
+
+- **Windows:** unzip and run `DroneSynth.exe`. It isn't signed, so SmartScreen may ask: More info > Run anyway.
+- **Linux:** unpack and run `./DroneSynth`.
+- **Android 10 or newer:** open the APK on the phone and allow installing from that source.
+
+## Run from source
 
 Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
@@ -24,6 +33,27 @@ dotnet publish src/DroneSynth.Desktop -c Release -r win-x64 --self-contained \
 Presets, recordings and settings are kept in `%APPDATA%\DroneSynth` (Windows) or `~/.config/DroneSynth` (Linux).
 Start with `--data <folder>` to use another place.
 
+`--compact --touch` shows the phone version on a computer.
+
+The Android app is built separately, with the .NET 10 SDK, `dotnet workload install android` and the Android SDK:
+
+```bash
+cd src/DroneSynth.Android && dotnet build -c Release
+```
+
+## Releases
+
+Pushing a tag such as `v0.2.0` tests, builds and publishes all three (`.github/workflows/release.yml`).
+
+Android only installs an update signed with the same key as the installed app. Until the repository has the secrets
+`ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, each APK gets a one-time key, and you must uninstall the
+old version first, which deletes its presets. To make a key (keep the file and password safe):
+
+```bash
+keytool -genkeypair -keystore dronesynth.keystore -alias dronesynth -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Drone Synth"
+base64 -w0 dronesynth.keystore   # this text is ANDROID_KEYSTORE_BASE64
+```
+
 ## Controls
 
 | Mouse | |
@@ -38,13 +68,17 @@ Start with `--data <folder>` to use another place.
 
 | Keyboard | |
 |---|---|
-| Arrows, Tab, 1-6 | Select a control or section |
+| Arrows, Tab, 1-7 | Select a control or section |
 | W/S, +/-, PgUp/PgDn | Adjust (Shift fine, Ctrl coarse) |
 | Home, End, Del | Minimum, maximum, default |
 | Enter | Use a switch, button or jack |
 | F1-F12 | Help, presets, save, random, record, play keys, MIDI learn, cables, live input, display, full screen, mute |
 | F6, then Z-M and Q-P | Play notes; `[` `]` change octave |
 | Ctrl+Z, Ctrl+S, Ctrl+Q | Undo, save preset, quit |
+
+On Android, drag knobs, tap switches, drag between jacks, and hold a jack to unplug it. PAGE switches between the front
+panel and the extras. The drones keep playing with the screen off; mute them from the notification.
+Recordings go to Music/DroneSynth.
 
 The drones never stop: notes only move their pitch, and middle C leaves the PITCH knobs as set.
 VOLUME is what you hear; MAIN OUT also sets the recorded level.
@@ -58,7 +92,7 @@ The manual doesn't give these, so they are estimates (some read from its icons):
 each LFO DEPTH knob reaches, the CV scaling of RATE, PWM and CUTOFF, how the X-WAVE blend is levelled, and the reverb
 algorithms' internals. They have not been compared with a real unit.
 
-Added in software: presets, WAV recording, random patches, undo, EVOLVE (slow automatic movement), glide, note input,
+Added in software: a step sequencer, scale lock, morphing between presets, RANDOM and DRIFT jacks, a sleep timer, presets, WAV recording, random patches, undo, EVOLVE (slow automatic movement), glide, note input,
 MIDI with learn, clean/analog sound, live input to AUX IN, cable levels, and the displays.
 
 ## Code
@@ -68,4 +102,5 @@ MIDI with learn, clean/analog sound, live input to AUX IN, cable levels, and the
 | `DroneSynth.Core` | Sound engine, patches, presets, recorder. No dependencies |
 | `DroneSynth.UI` | Panel, input and displays. Uses SadConsole only, no desktop code |
 | `DroneSynth.Desktop` | Window, OpenAL audio, Windows and Linux MIDI |
+| `DroneSynth.Android` | Android app: touch, background playback, MIDI |
 | `DroneSynth.Tests` | Pitch, filter, LFO, effects, safety, storage and layout checks |

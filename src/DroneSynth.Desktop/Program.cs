@@ -4,6 +4,8 @@ using DroneSynth.UI;
 using SadConsole;
 using SadConsole.Configuration;
 
+// Optional: --compact and --touch show the phone layout and controls, for trying them on a computer.
+var layout = new PanelLayout(args.Contains("--compact"), args.Contains("--touch"));
 // Optional: --data <folder> keeps presets, recordings and settings somewhere else.
 int at = Array.IndexOf(args, "--data");
 string root = at >= 0 && at + 1 < args.Length ? args[at + 1] : PresetStore.DefaultRoot;
@@ -23,10 +25,13 @@ try
     Settings.AllowWindowResize = true;
 
     Game.Create(new Builder()
-        .SetWindowSizeInCells(PanelLayout.Width, PanelLayout.Height)
+        .SetWindowSizeInCells(PanelLayout.Width, layout.Height)
         .ConfigureFonts(true)
-        .SetStartingScreen(_ => new SynthPanel(app, () => audio.Status,
-            () => Game.Instance.ToggleFullScreen(), () => Game.Instance.MonoGameInstance.Exit()))
+        .SetStartingScreen(_ => new SynthPanel(app, layout, new(() => audio.Status)
+        {
+            ToggleFullScreen = () => Game.Instance.ToggleFullScreen(),
+            Quit = () => Game.Instance.MonoGameInstance.Exit(),
+        }))
         .IsStartingScreenFocused(true));
     Game.Instance.Run();
 }

@@ -139,6 +139,22 @@ public sealed class PresetStore(string root)
                 p[ParamId.OscDest1] = 1; p[ParamId.OscDest2] = 1; p[ParamId.OscDepth1] = 0.85f; p[ParamId.OscDepth2] = 0.15f;
                 p[ParamId.Evolve] = 0.6f; p[ParamId.EvolveSpeed] = 0.2f; p[ParamId.ReverbMix] = 0.55f; p[ParamId.ReverbAlgo] = 6;
             }),
+            Make("SLOW PROCESSION", p =>
+            {
+                p[ParamId.Pitch1] = Hz(73.4); p[ParamId.Pitch2] = Hz(110); p[ParamId.XWave1] = 0.7f; p[ParamId.XWave2] = 0.6f;
+                p[ParamId.Scale] = 3; p[ParamId.ScaleRoot] = 2; p[ParamId.Glide] = 0.6f;
+                p[ParamId.SeqOn] = 1; p[ParamId.SeqSteps] = 3; p[ParamId.SeqRate] = 0.65f;
+                p[ParamId.Step2] = 9; p[ParamId.Step3] = 15; p[ParamId.Step4] = 10; // 0, -3, +3, -2
+                p[ParamId.CutDepth1] = 0.7f; p[ParamId.CutDepth2] = 0.3f; p[ParamId.ReverbMix] = 0.55f; p[ParamId.ReverbAlgo] = 6;
+            }),
+            Make("WEATHER", p =>
+            {
+                p[ParamId.Pitch1] = Hz(55); p[ParamId.Pitch2] = Hz(82.4); p[ParamId.LfoRate] = Rate(0.15);
+                p[ParamId.Reso1] = 0.75f; p[ParamId.Reso2] = 0.7f; p[ParamId.Cutoff1] = Cut(500); p[ParamId.Cutoff2] = Cut(800);
+                p[ParamId.DelayMix] = 0.4f; p[ParamId.DelayRepeats] = 0.6f; p[ParamId.ReverbMix] = 0.5f;
+                p.Connect(Jack.DriftOut, Jack.Cutoff1In, 0.45f); p.Connect(Jack.RandomOut, Jack.Cutoff2In, 0.35f);
+                p.Connect(Jack.DriftOut, Jack.Pwm2In, 0.7f);
+            }),
         ];
     }
 }

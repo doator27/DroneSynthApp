@@ -290,4 +290,90 @@ public class EngineTests
         e.Process(b);
         Assert.Equal(p[ParamId.Cutoff1], e.Effective[(int)ParamId.Cutoff1]);
     }
+
+    [Fact]
+    public void ScaleLockSnapsKnobsAndNotes()
+    {
+        var p = Bare();
+        p[ParamId.Scale] = 2; p[ParamId.ScaleRoot] = 9; p[ParamId.Glide] = 0; // A major
+        p[ParamId.Pitch1] = Params.ExpInverse(450, 27, 1600);
+        Assert.InRange(PeakHz(Tail(Render(p, 1))), 439, 441);
+        Assert.InRange(PeakHz(Tail(Render(p, 1, e => e.KeyVolts = 4 / 12f))), 553, 556); // C#
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(5)]
+    [InlineData(7)]
+    public void SnapAlwaysPicksTheNearestScaleNote(int scale)
+    {
+        int[] allowed = scale switch { 1 => [.. Enumerable.Range(0, 12)], 2 => [0, 2, 4, 5, 7, 9, 11], 5 => [0, 2, 4, 7, 9], _ => [0, 7] };
+        for (float midi = 20; midi < 100; midi += 0.13f)
+        {
+            float snapped = 69 + 12 * (Scales.Snap(MathF.Log2(440f) + (midi - 69) / 12f, scale, 3) - MathF.Log2(440f));
+            int near = Enumerable.Range(0, 128).Where(n => allowed.Contains((n + 9) % 12)).MinBy(n => MathF.Abs(n - midi));
+            Assert.True(MathF.Abs(snapped - near) < 0.01f || MathF.Abs(MathF.Abs(near - midi) - MathF.Abs(snapped - midi)) < 0.02f, $"{midi}: {snapped} not {near}");
+        }
+    }
+
+    [Fact]
+    public void SequencerPlaysItsStepsInOrderAndRepeats()
+    {
+        var p = Bare();
+        p[ParamId.SeqOn] = 1; p[ParamId.SeqSteps] = 2; p[ParamId.SeqRate] = 0; // 3 steps of 0.1 s
+        var e = new SynthEngine();
+        e.Load(p);
+        var b = new float[960]; // 10 ms
+        var seen = new List<int>();
+        for (int i = 0; i < 70; i++) { e.Process(b); if (seen.Count == 0 || seen[^1] != e.CurrentStep) seen.Add(e.CurrentStep); }
+        Assert.Equal([0, 1, 2, 0, 1, 2], seen.Take(6));
+
+        p[ParamId.SeqRate] = 1; p[ParamId.Step1] = 24; p[ParamId.Glide] = 0; // holds +12 for a minute
+        p[ParamId.Pitch1] = Params.ExpInverse(200, 27, 1600);
+        Assert.InRange(PeakHz(Tail(Render(p, 1))), 398, 402);
+    }
+
+    [Fact]
+    public void RandomJackJumpsAndDriftJackGlides()
+    {
+        static int Jumps(Jack from)
+        {
+            var p = Bare();
+            p[ParamId.LfoRate] = Params.ExpInverse(4, 0.02f, 70); p[ParamId.Pitch1] = Params.ExpInverse(200, 27, 1600);
+            p.Connect(from, Jack.Pitch1In, 0.5f);
+            var e = new SynthEngine();
+            e.Load(p);
+            var b = new float[4096];
+            var hz = new List<int>();
+            for (int i = 0; i < 72; i++)
+            {
+                e.Process(b);
+                int crossings = 0;
+                for (int k = 2; k < b.Length; k += 2) if (b[k - 2] < 0 && b[k] >= 0) crossings++;
+                hz.Add(crossings);
+            }
+            return hz.Distinct().Count();
+        }
+        Assert.True(Jumps(Jack.RandomOut) > 3);
+        Assert.True(Jumps(Jack.DriftOut) > 3);
+    }
+
+    [Fact]
+    public void SleepTimerFadesThenMutes()
+    {
+        var e = new SynthEngine();
+        e.Load(Bare());
+        var b = new float[9600];
+        float Level() { for (int i = 0; i < 5; i++) e.Process(b); return b.Max(MathF.Abs); }
+        float full = Level();
+        e.SetSleep(30); // already inside the last minute, so half faded
+        float half = Level();
+        Assert.InRange(half / full, 0.15f, 0.35f);
+        e.SetSleep(0.2f);
+        Level();
+        Assert.True(e.Muted);
+        Assert.Equal(TimeSpan.Zero, e.SleepRemaining);
+        Assert.True(Level() < 0.001f);
+    }
 }

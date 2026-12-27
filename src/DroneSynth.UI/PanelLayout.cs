@@ -2,19 +2,35 @@ using DroneSynth.Core;
 
 namespace DroneSynth.UI;
 
-/// <summary>Where everything sits, following the DS-2 front panel left to right.</summary>
-public static class PanelLayout
+/// <summary>A command shown as a button. Key is its function key; Short is the label on touch screens (null = not shown).</summary>
+public sealed record Command(string Key, string Label, string? Short, Action Run, Func<bool>? Active = null);
+
+/// <summary>
+/// Where everything sits, following the DS-2 front panel left to right. The full layout shows everything at once.
+/// The compact one, for phones, puts the front panel on page 0 and the extras and displays on page 1.
+/// </summary>
+public sealed class PanelLayout(bool compact, bool touch)
 {
-    public const int Width = 128, Height = 48;
+    public const int Width = 128;
     public const int LfoX = 0, LfoW = 30, Drone1X = 30, Drone2X = 62, DroneW = 32, MixX = 94, MixW = 34;
-    public const int Top = 1, PanelH = 26, ExtrasY = 27, ExtrasH = 6, VisualY = 33, VisualH = 13;
+    public const int Top = 1, PanelH = 26, StripH = 6;
     public const int MeterY = 24;
-    public const int Sections = 6;
+    public const int Sections = 7;
 
-    /// <summary>Commands behind the function key buttons, in F1..F12 order.</summary>
-    public sealed record Commands((string Label, Action Run, Func<bool>? Active)[] Keys, Func<int> PianoBase);
+    public bool Compact { get; } = compact;
+    public bool Touch { get; } = touch;
+    public int Pages => Compact ? 2 : 1;
+    public int Height => Compact ? 29 : 52;
+    public int ExtrasPage => Compact ? 1 : 0;
+    public int ExtrasY => Compact ? 1 : 27;
+    public int MotionY => ExtrasY + StripH;
+    public int VisualY => MotionY + StripH;
+    public int StatusY => Height - 2;
+    public int VisualH => StatusY - VisualY;
+    /// <summary>First column of the touch buttons beside the status lines.</summary>
+    public const int BarX = 79;
 
-    public static List<Widget> Build(Commands commands)
+    public List<Widget> Build(IReadOnlyList<Command> commands, Func<int> pianoBase)
     {
         var w = new List<Widget>();
 
@@ -74,18 +90,40 @@ public static class PanelLayout
         w.Add(new RadioList(ParamId.ReverbAlgo, MixX + 2, 19, 4, 4, 10));
         w.Add(new Switch(ParamId.ReverbStereo, MixX + 6, 23, 4, "OUTPUT", 8, 8));
 
+        int front = w.Count;
+
         // Section 5: software extras
-        w.Add(new Knob(ParamId.Evolve, 2, 28, 5, "EVOLVE"));
-        w.Add(new Knob(ParamId.EvolveSpeed, 11, 28, 5, "SPEED"));
-        w.Add(new Knob(ParamId.Glide, 20, 28, 5, "GLIDE"));
-        w.Add(new Switch(ParamId.Analog, 30, 28, 5, "SOUND", 6, 8));
-        w.Add(new Switch(ParamId.KeyTarget, 30, 30, 5, "KEYS", 6, 5));
-        for (int i = 0; i < commands.Keys.Length; i++)
+        int y = ExtrasY + 1;
+        w.Add(new Knob(ParamId.Evolve, 2, y, 5, "EVOLVE"));
+        w.Add(new Knob(ParamId.EvolveSpeed, 11, y, 5, "SPEED"));
+        w.Add(new Knob(ParamId.Glide, 20, y, 5, "GLIDE"));
+        w.Add(new Switch(ParamId.Analog, 30, y, 5, "SOUND", 6, 8));
+        w.Add(new Switch(ParamId.KeyTarget, 30, y + 1, 5, "KEYS", 6, 5));
+        w.Add(new Switch(ParamId.Sleep, 30, y + 3, 5, "SLEEP", 6, 4));
+        if (Touch)
         {
-            var (label, run, active) = commands.Keys[i];
-            w.Add(new Button(54 + i / 4 * 16, 28 + i % 4, 15, 5, $"F{i + 1}", label, run, active));
+            var shown = commands.Where(c => c.Short is not null).ToList();
+            for (int i = 0; i < shown.Count; i++)
+                w.Add(new Button(54 + i % 5 * 9, y + i / 5 * 2, 8, 2, 5, shown[i].Key, shown[i].Short!, shown[i].Run, shown[i].Active));
         }
-        w.Add(new Piano(103, 28, 5, commands.PianoBase));
+        else
+            for (int i = 0; i < commands.Count; i++)
+                w.Add(new Button(54 + i / 4 * 16, y + i % 4, 15, 1, 5, commands[i].Key, commands[i].Label, commands[i].Run, commands[i].Active));
+        w.Add(new Piano(103, y, 5, pianoBase));
+
+        // Section 6: sequencer, scale, morph and the extra jacks
+        y = MotionY + 1;
+        for (int i = 0; i < 8; i++) w.Add(new Knob(ParamId.Step1 + i, 2 + i * 8, y, 6, $"STEP {i + 1}"));
+        w.Add(new Knob(ParamId.SeqRate, 67, y, 6, "TIME"));
+        w.Add(new Knob(ParamId.SeqSteps, 75, y, 6, "STEPS"));
+        w.Add(new Knob(ParamId.ScaleRoot, 84, y, 6, "ROOT"));
+        w.Add(new Knob(ParamId.Scale, 92, y, 6, "SCALE"));
+        w.Add(new Knob(ParamId.MorphTime, 101, y, 6, "MORPH"));
+        w.Add(new JackWidget(Jack.RandomOut, 111, y, 6, "RAND"));
+        w.Add(new JackWidget(Jack.DriftOut, 119, y, 6, "DRIFT"));
+        w.Add(new Switch(ParamId.SeqOn, 111, y + 3, 6, "SEQ", 4, 5));
+
+        for (int i = front; i < w.Count; i++) w[i].Page = ExtrasPage;
         return w;
     }
 }

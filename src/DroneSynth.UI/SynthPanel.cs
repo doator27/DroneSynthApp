@@ -8,17 +8,29 @@ namespace DroneSynth.UI;
 /// <summary>The whole screen: draws the panel and turns mouse and keyboard input into controller actions.</summary>
 public sealed class SynthPanel : ScreenSurface
 {
+    /// <summary>What the platform provides around the panel.</summary>
+    public sealed record Host(Func<string> AudioStatus)
+    {
+        public Action? ToggleFullScreen { get; init; }
+        public Action? Quit { get; init; }
+        /// <summary>Asks for text with the platform's own keyboard: title, starting text, result (null = cancelled).</summary>
+        public Func<string, string, Task<string?>>? AskText { get; init; }
+    }
+
     private enum Overlay { None, Help, Presets, Save }
 
     private readonly Controller _app;
     private readonly Canvas _canvas;
     private readonly Visualizer _visual;
     private readonly List<Widget> _widgets;
-    private readonly Action _toggleFullScreen, _quit;
-    private readonly Func<string> _audioStatus;
+    private readonly PanelLayout _layout;
+    private readonly Host _host;
+    private readonly List<Command> _commands;
+    private readonly List<Widget> _bar = [];
 
     private int _selected;
-    private bool _noteMode, _bigVisual;
+    private bool _noteMode, _bigVisual, _fine;
+    private int _page;
     private int _octave = 4;
     private JackWidget? _pending;
     private Point _mouseCell;
@@ -37,36 +49,63 @@ public sealed class SynthPanel : ScreenSurface
     private List<(string Name, bool User)> _presets = [];
     private int _presetIndex;
     private string _name = "";
+    private Task<string?>? _asking;
     private string? _confirmDelete, _confirmReplace;
 
-    public SynthPanel(Controller app, Func<string> audioStatus, Action toggleFullScreen, Action quit)
-        : base(PanelLayout.Width, PanelLayout.Height)
+    public SynthPanel(Controller app, PanelLayout layout, Host host) : base(PanelLayout.Width, layout.Height)
     {
-        (_app, _audioStatus, _toggleFullScreen, _quit) = (app, audioStatus, toggleFullScreen, quit);
+        (_app, _layout, _host) = (app, layout, host);
         _canvas = new Canvas(Surface);
         _visual = new Visualizer(app.Engine);
-        _widgets = PanelLayout.Build(new(
+        _commands =
         [
-            ("HELP", () => _overlay = Overlay.Help, null),
-            ("PRESETS", OpenPresets, null),
-            ("SAVE", OpenSave, null),
-            ("RANDOM", app.Randomize, null),
-            ("RECORD", app.ToggleRecording, () => app.Engine.Recorder is not null),
-            ("PLAY KEYS", ToggleNoteMode, () => _noteMode),
-            ("MIDI LEARN", LearnSelected, () => app.Learning is not null),
-            ("CABLES", () => app.Settings.ShowCables = !app.Settings.ShowCables, () => app.Settings.ShowCables),
-            ("LIVE INPUT", app.ToggleAux, () => app.Aux?.Enabled ?? false),
-            ("DISPLAY", NextDisplay, null),
-            ("FULLSCREEN", toggleFullScreen, null),
-            ("MUTE", () => app.Engine.Muted = !app.Engine.Muted, () => app.Engine.Muted),
-        ], () => (_octave + 1) * 12));
+            new("F1", "HELP", "HELP", () => _overlay = Overlay.Help),
+            new("F2", "PRESETS", "PRESETS", OpenPresets),
+            new("F3", "SAVE", "SAVE", OpenSave),
+            new("F4", "RANDOM", "RANDOM", app.Randomize),
+            new("F5", "RECORD", "RECORD", app.ToggleRecording, () => app.Engine.Recorder is not null),
+            new("F6", "PLAY KEYS", null, ToggleNoteMode, () => _noteMode),
+            new("F7", "MIDI LEARN", "MIDI", LearnSelected, () => app.Learning is not null),
+            new("F8", "CABLES", "CABLES", () => app.Settings.ShowCables = !app.Settings.ShowCables, () => app.Settings.ShowCables),
+            new("F9", "LIVE INPUT", "LIVE IN", app.ToggleAux, () => app.Aux?.Enabled ?? false),
+            new("F10", "DISPLAY", "DISPLAY", NextDisplay),
+            new("F11", "FULLSCREEN", null, () => host.ToggleFullScreen?.Invoke()),
+            new("F12", "MUTE", "MUTE", app.ToggleMute, () => app.Engine.Muted),
+        ];
+        _widgets = layout.Build(_commands, () => (_octave + 1) * 12);
+        if (layout.Touch)
+        {
+            void Bar(int slot, string label, Action run, Func<bool>? on = null) =>
+                _bar.Add(new Button(PanelLayout.BarX + slot * 8, layout.StatusY, 7, 2, -1, "", label, run, on));
+            if (layout.Compact) Bar(0, "PAGE", () => { _page = 1 - _page; CancelHold(); });
+            Bar(1, "-", () => Adjust(Selected, -1, _fine, false));
+            Bar(2, "+", () => Adjust(Selected, 1, _fine, false));
+            Bar(3, "FINE", () => _fine = !_fine, () => _fine);
+            Bar(4, "UNDO", app.Undo);
+            Bar(5, "MUTE", app.ToggleMute, () => app.Engine.Muted);
+        }
         _selected = _widgets.FindIndex(w => w is Knob { Id: ParamId.Pitch1 });
         UseKeyboard = UseMouse = true;
         FocusOnMouseClick = true;
     }
 
     private Widget Selected => _widgets[_selected];
-    private void Select(Widget w) => _selected = _widgets.IndexOf(w);
+    private void Select(Widget w)
+    {
+        int i = _widgets.IndexOf(w);
+        if (i < 0) return; // a bar button
+        _selected = i;
+        _page = w.Page;
+    }
+    private void CancelHold() => _held = null;
+    private Widget? WidgetAt(Point cell) =>
+        _bar.FirstOrDefault(w => w.Area.Contains(cell)) ?? OnPage.FirstOrDefault(w => w.Area.Contains(cell));
+    private IEnumerable<Widget> OnPage => _widgets.Where(w => w.Page == _page);
+
+    /// <summary>On touch screens a near miss still counts: the closest widget within one cell.</summary>
+    private Widget? Touched(Point cell) => WidgetAt(cell) ?? OnPage
+        .Where(w => w.Area.Expand(1, 1).Contains(cell))
+        .MinBy(w => Math.Abs(w.Area.Center.X - cell.X) + 2 * Math.Abs(w.Area.Center.Y - cell.Y));
 
     // ---- Commands -------------------------------------------------------------------------------------------
 
@@ -105,15 +144,17 @@ public sealed class SynthPanel : ScreenSurface
         _name = PresetStore.CleanName(_app.Patch.Name);
         _confirmReplace = null;
         _overlay = Overlay.Save;
+        if (_host.AskText is not null) _asking = _host.AskText("Preset name", _name);
     }
 
-    private void LoadPreset()
+    private void LoadPreset(bool morph)
     {
         var (name, user) = _presets[_presetIndex];
         _app.Try("load preset", () =>
         {
-            _app.Load(user ? _app.Store.LoadUser(name) : PresetStore.Factory.First(p => p.Name == name));
-            _app.Say($"Loaded {name}");
+            var patch = user ? _app.Store.LoadUser(name) : PresetStore.Factory.First(p => p.Name == name);
+            if (morph) { _app.Morph(patch); _overlay = Overlay.None; }
+            else { _app.Load(patch); _app.Say($"Loaded {name}"); }
         });
     }
 
@@ -150,7 +191,7 @@ public sealed class SynthPanel : ScreenSurface
         {
             _pending = j;
             j.Pending = true;
-            _app.Say($"Cable from {JackName(j.Jack)}: choose {(Jacks.IsOutput(j.Jack) ? "an input" : "an output")}, Esc cancels", 30);
+            _app.Say($"Cable from {JackName(j.Jack)}: choose {(Jacks.IsOutput(j.Jack) ? "an input" : "an output")}, {(_layout.Touch ? "or tap it again to cancel" : "Esc cancels")}", 30);
             return;
         }
         var from = _pending;
@@ -178,31 +219,60 @@ public sealed class SynthPanel : ScreenSurface
     public override bool ProcessMouse(MouseScreenObjectState state)
     {
         var mouse = state.Mouse;
-        bool down = mouse.LeftButtonDown, right = mouse.RightButtonDown;
-        _mouseCell = state.SurfaceCellPosition;
+        if (_layout.Touch) { Touch(mouse.ScreenPosition, mouse.LeftButtonDown); return true; }
+        int wheel = Math.Sign(mouse.ScrollWheelValueChange) * -1; // SadConsole counts wheel-down as positive
+        bool shift = GameHost.Instance.Keyboard.IsKeyDown(Keys.LeftShift) || GameHost.Instance.Keyboard.IsKeyDown(Keys.RightShift);
+        Pointer(mouse.ScreenPosition, mouse.LeftButtonDown, mouse.RightButtonDown, wheel, shift);
+        return true;
+    }
+
+    /// <summary>One finger, for touch screens. The position is in panel pixels. A long press works like a right-click.</summary>
+    public void Touch(Point pixel, bool down)
+    {
+        long now = Environment.TickCount64;
+        if (down && !_wasDown) (_touchStart, _touchPoint, _longPressed) = (now, pixel, false);
+        if (!_dragged && Math.Abs(pixel.X - _touchPoint.X) + Math.Abs(pixel.Y - _touchPoint.Y) > 12) _touchStart = long.MaxValue;
+        bool longPress = down && _wasDown && !_longPressed && _touchStart != long.MaxValue && now - _touchStart > 600
+            && _held is JackWidget or Piano;
+        if (longPress) { _longPressed = true; CancelCable(); ReleasePiano(); _held = null; }
+        Pointer(pixel, down, longPress, 0, false);
+    }
+    private long _touchStart;
+    private Point _touchPoint;
+    private bool _longPressed;
+
+    private void Pointer(Point pixel, bool down, bool right, int wheel, bool fine)
+    {
+        fine |= _fine;
+        _mouseCell = new(pixel.X / FontSize.X, pixel.Y / FontSize.Y);
         bool pressed = down && !_wasDown, released = !down && _wasDown, rightPressed = right && !_wasRight;
         (_wasDown, _wasRight) = (down, right);
-        int wheel = Math.Sign(mouse.ScrollWheelValueChange) * -1; // SadConsole counts wheel-down as positive
 
-        if (_bigVisual) { if (pressed) _bigVisual = false; return true; }
-        if (_overlay != Overlay.None) { OverlayMouse(pressed, wheel); return true; }
+        if (_bigVisual) { if (pressed) _bigVisual = false; return; }
+        if (_overlay != Overlay.None) { OverlayMouse(pressed, wheel); return; }
 
-        bool shift = GameHost.Instance.Keyboard.IsKeyDown(Keys.LeftShift) || GameHost.Instance.Keyboard.IsKeyDown(Keys.RightShift);
-        var over = _widgets.FirstOrDefault(w => w.Area.Contains(_mouseCell));
-
-        if (pressed) Press(over, mouse.ScreenPosition.Y);
-        else if (down && _held is not null) Drag(mouse.ScreenPosition.Y, shift);
+        var over = _layout.Touch ? Touched(_mouseCell) : WidgetAt(_mouseCell);
+        if (pressed) Press(over, pixel.Y);
+        else if (down && _held is not null) Drag(pixel.Y, fine);
         else if (released)
         {
-            Drag(mouse.ScreenPosition.Y, shift); // the last movement can arrive together with the release
+            Drag(pixel.Y, fine); // the last movement can arrive together with the release
             Release(over);
         }
 
         if (rightPressed && over is JackWidget jack) { Select(jack); _app.Disconnect(jack.Jack); }
         else if (rightPressed && over is Piano) _app.NeutralNote();
         else if (rightPressed) CancelCable();
-        if (wheel != 0 && over is not null and not Button) { Select(over); Adjust(over, wheel, shift, false); }
-        return true;
+        if (wheel != 0 && over is not null and not Button) { Select(over); Adjust(over, wheel, fine, false); }
+    }
+
+    /// <summary>Selectors with few options step on when clicked; longer ones are only dragged.</summary>
+    private static bool Cycles(ParamWidget p) => p.Info.Options is not null && p.Info.Steps <= 8;
+
+    private void ReleasePiano()
+    {
+        if (_playedByMouse >= 0) _app.NoteOff(_playedByMouse);
+        _playedByMouse = -1;
     }
 
     private void Press(Widget? over, int pixelY)
@@ -212,7 +282,7 @@ public sealed class SynthPanel : ScreenSurface
         _lastDragY = pixelY;
         if (over is null)
         {
-            if (_mouseCell.Y >= PanelLayout.VisualY && _mouseCell.Y < PanelLayout.VisualY + PanelLayout.VisualH) _bigVisual = true;
+            if (_page == _layout.ExtrasPage && _mouseCell.Y >= _layout.VisualY && _mouseCell.Y < _layout.StatusY) _bigVisual = true;
             return;
         }
         Select(over);
@@ -222,7 +292,7 @@ public sealed class SynthPanel : ScreenSurface
 
         switch (over)
         {
-            case Knob k when twice && k.Info.Options is null: _app.Reset(k.Id); _held = null; break;
+            case Knob k when twice && !Cycles(k): _app.Reset(k.Id); _held = null; break;
             case ParamWidget p: _dragValue = _app.Get(p.Id); break;
             case JackWidget j when _pending is null: PlugInto(j); break;
             case JackWidget j: PlugInto(j); _held = null; break;
@@ -253,12 +323,12 @@ public sealed class SynthPanel : ScreenSurface
 
     private void Release(Widget? over)
     {
-        if (_playedByMouse >= 0) { _app.NoteOff(_playedByMouse); _playedByMouse = -1; }
+        ReleasePiano();
         switch (_held)
         {
             case JackWidget when over is JackWidget target && target != _held && _pending is not null: PlugInto(target); break;
             case JackWidget when over != _held: CancelCable(); _app.Say("Cable cancelled"); break;
-            case ParamWidget { Info.Options: not null } p when !_dragged && over == p:
+            case ParamWidget p when Cycles(p) && !_dragged && over == p:
                 int option = p.OptionAt(_mouseCell);
                 if (option >= 0 && option < p.Info.Steps && !(p is Switch && option == (int)_app.Get(p.Id))) _app.Set(p.Id, option);
                 else if (p is not RadioList) _app.Cycle(p.Id);
@@ -273,20 +343,31 @@ public sealed class SynthPanel : ScreenSurface
         {
             if (wheel != 0) MovePreset(-wheel);
             if (!pressed) return;
-            int row = _mouseCell.Y - PresetTop + PresetScroll;
-            if (PresetBox.Contains(_mouseCell))
+            if (!PresetBox.Contains(_mouseCell)) { _overlay = Overlay.None; return; }
+            int line = _mouseCell.Y - PresetTop, row = line / RowHeight + PresetScroll;
+            if (line >= 0 && line < PresetRows * RowHeight && row < _presets.Count)
             {
-                if (_mouseCell.Y >= PresetTop && _mouseCell.Y < PresetTop + PresetRows && row < _presets.Count)
-                {
-                    _presetIndex = row;
-                    _confirmDelete = null;
-                    LoadPreset();
-                }
+                if (row == _presetIndex) LoadPreset(false);
+                (_presetIndex, _confirmDelete) = (row, null);
             }
-            else _overlay = Overlay.None;
+            else if (_mouseCell.Y >= PresetBox.MaxExtentY - 2 && _mouseCell.Y < PresetBox.MaxExtentY)
+                PresetAction((_mouseCell.X - PresetBox.X - 2) / 11);
         }
         else if (pressed && _overlay == Overlay.Help) _overlay = Overlay.None;
+        else if (pressed && SaveBox.Contains(_mouseCell) && _layout.Touch) SavePreset();
         else if (pressed && !SaveBox.Contains(_mouseCell)) _overlay = Overlay.None;
+    }
+
+    private static readonly string[] PresetActions = ["LOAD", "MORPH", "DELETE", "CLOSE"];
+    private void PresetAction(int i)
+    {
+        switch (i)
+        {
+            case 0: LoadPreset(false); break;
+            case 1: LoadPreset(true); break;
+            case 2: DeletePreset(); break;
+            case 3: _overlay = Overlay.None; break;
+        }
     }
 
     // ---- Keyboard -------------------------------------------------------------------------------------------
@@ -312,9 +393,9 @@ public sealed class SynthPanel : ScreenSurface
 
     private void HandleKey(Keys key, char character, bool shift, bool ctrl)
     {
-        if (ctrl && key == Keys.Q) { _quit(); return; }
-        if (key == Keys.F11) { _toggleFullScreen(); return; }
-        if (key == Keys.F12) { _app.Engine.Muted = !_app.Engine.Muted; return; }
+        if (ctrl && key == Keys.Q) { _host.Quit?.Invoke(); return; }
+        if (key == Keys.F11) { _host.ToggleFullScreen?.Invoke(); return; }
+        if (key == Keys.F12) { _app.ToggleMute(); return; }
         if (key == Keys.F5) { _app.ToggleRecording(); return; }
         if (ctrl && key == Keys.F10) { _bigVisual = !_bigVisual; return; }
         if (key == Keys.F10) { NextDisplay(); return; }
@@ -328,7 +409,7 @@ public sealed class SynthPanel : ScreenSurface
         }
         if (ctrl && key == Keys.Z) { _app.Undo(); return; }
         if (ctrl && key == Keys.S) { OpenSave(); return; }
-        if (key is >= Keys.F1 and <= Keys.F9) { _bigVisual = false; _widgets.OfType<Button>().ElementAt(key - Keys.F1).Press(); return; }
+        if (key is >= Keys.F1 and <= Keys.F9) { _bigVisual = false; _commands[key - Keys.F1].Run(); return; }
 
         if (_noteMode && !ctrl && NoteKeys.TryGetValue(key, out int offset))
         {
@@ -358,15 +439,15 @@ public sealed class SynthPanel : ScreenSurface
             case Keys.Delete or Keys.Back when Selected is Piano: _app.NeutralNote(); break;
             case Keys.OemOpenBrackets: _octave = Math.Max(0, _octave - 1); break;
             case Keys.OemCloseBrackets: _octave = Math.Min(7, _octave + 1); break;
-            case >= Keys.D1 and <= Keys.D6: JumpTo(key - Keys.D1); break;
+            case >= Keys.D1 and <= Keys.D7: JumpTo(key - Keys.D1); break;
         }
     }
 
-    private void JumpTo(int section) => _selected = _widgets.FindIndex(w => w.Section == section && w is Knob);
+    private void JumpTo(int section) => Select(_widgets.First(w => w.Section == section && w is Knob));
 
     private void Move(int dx, int dy)
     {
-        if (Navigation.Next(_widgets, Selected, dx, dy) is { } w) Select(w);
+        if (Navigation.Next(OnPage.ToList(), Selected, dx, dy) is { } w) Select(w);
     }
 
     private void MovePreset(int by)
@@ -384,9 +465,11 @@ public sealed class SynthPanel : ScreenSurface
             case Overlay.Presets:
                 switch (key)
                 {
-                    case Keys.Up: MovePreset(-1); LoadPreset(); break;
-                    case Keys.Down: MovePreset(1); LoadPreset(); break;
-                    case Keys.Enter or Keys.F2: _overlay = Overlay.None; break;
+                    case Keys.Up: MovePreset(-1); break;
+                    case Keys.Down: MovePreset(1); break;
+                    case Keys.Enter: LoadPreset(false); break;
+                    case Keys.M: LoadPreset(true); break;
+                    case Keys.F2: _overlay = Overlay.None; break;
                     case Keys.Delete: DeletePreset(); break;
                 }
                 break;
@@ -400,39 +483,58 @@ public sealed class SynthPanel : ScreenSurface
 
     // ---- Drawing --------------------------------------------------------------------------------------------
 
-    private static readonly Color[] Accents = [Dos.BrightRed, Dos.BrightGreen, Dos.BrightCyan, Dos.Yellow, Dos.Pink, Dos.BrightGreen];
+    private static readonly Color[] Accents = [Dos.BrightRed, Dos.BrightGreen, Dos.BrightCyan, Dos.Yellow, Dos.Pink, Dos.BrightGreen, Dos.BrightCyan];
 
     public override void Update(TimeSpan delta)
     {
         base.Update(delta);
         _app.Update();
+        if (_asking is { IsCompleted: true } asked)
+        {
+            _asking = null;
+            string? typed = asked.IsCompletedSuccessfully ? asked.Result : null;
+            if (typed is null) _overlay = Overlay.None;
+            else { _name = typed; SavePreset(); }
+        }
         Draw();
         IsDirty = true;
     }
 
     private void Draw()
     {
+        const int w = PanelLayout.Width;
         if (_bigVisual)
         {
-            _visual.Draw(_canvas, new(0, 0, PanelLayout.Width, PanelLayout.Height));
+            _visual.Draw(_canvas, new(0, 0, w, _layout.Height));
             return;
         }
-        const int w = PanelLayout.Width;
-        _canvas.Fill(0, 0, w, PanelLayout.Height, Dos.Blue);
+        _canvas.Fill(0, 0, w, _layout.Height, Dos.Blue);
         DrawTitle();
-        Section(PanelLayout.LfoX, PanelLayout.LfoW, "ULTRA LFO", (17, "DESTINATIONS"));
-        Section(PanelLayout.Drone1X, PanelLayout.DroneW, "DRONE I", (4, "3340 OSCILLATOR I"), (17, "3320 FILTER I"));
-        Section(PanelLayout.Drone2X, PanelLayout.DroneW, "DRONE II", (4, "3340 OSCILLATOR II"), (17, "3320 FILTER II"));
-        Section(PanelLayout.MixX, PanelLayout.MixW, "MIXER", (12, "DELAY"), (18, "REVERB"));
-        _canvas.Box(0, PanelLayout.ExtrasY, w, PanelLayout.ExtrasH, "EXTRAS", Dos.Gray, Dos.Blue, Dos.Yellow);
-        DrawLfo();
-        DrawMeters();
+        if (_page == 0)
+        {
+            Section(PanelLayout.LfoX, PanelLayout.LfoW, "ULTRA LFO", (17, "DESTINATIONS"));
+            Section(PanelLayout.Drone1X, PanelLayout.DroneW, "DRONE I", (4, "3340 OSCILLATOR I"), (17, "3320 FILTER I"));
+            Section(PanelLayout.Drone2X, PanelLayout.DroneW, "DRONE II", (4, "3340 OSCILLATOR II"), (17, "3320 FILTER II"));
+            Section(PanelLayout.MixX, PanelLayout.MixW, "MIXER", (12, "DELAY"), (18, "REVERB"));
+            DrawLfo();
+            DrawMeters();
+        }
+        if (_page == _layout.ExtrasPage)
+        {
+            _canvas.Box(0, _layout.ExtrasY, w, PanelLayout.StripH, "EXTRAS", Dos.Gray, Dos.Blue, Dos.Yellow);
+            _canvas.Box(0, _layout.MotionY, w, PanelLayout.StripH, "SEQUENCER / SCALE LOCK / MORPH / RANDOM", Dos.Gray, Dos.Blue, Dos.Yellow);
+        }
         for (int i = 0; i < _widgets.Count; i++)
-            _widgets[i].Draw(new(_canvas, _app, i == _selected, Accents[_widgets[i].Section]));
-        _canvas.Text(103, 31, $"OCT {_octave}  NOTE {NoteNames.Of(_app.Note)}", Dos.Gray, Dos.Blue);
+            if (_widgets[i].Page == _page)
+                _widgets[i].Draw(new(_canvas, _app, i == _selected, Accents[_widgets[i].Section]));
+        if (_page == _layout.ExtrasPage)
+        {
+            _canvas.Text(103, _layout.ExtrasY + 4, $"OCT {_octave}  NOTE {NoteNames.Of(_app.Note)}", Dos.Gray, Dos.Blue);
+            _visual.Draw(_canvas, new(0, _layout.VisualY, w, _layout.VisualH));
+        }
         if (_app.Settings.ShowCables) DrawCables();
-        _visual.Draw(_canvas, new(0, PanelLayout.VisualY, w, PanelLayout.VisualH));
         DrawStatus();
+        foreach (var b in _bar) b.Draw(new(_canvas, _app, false, Dos.White));
         switch (_overlay)
         {
             case Overlay.Help: DrawHelp(); break;
@@ -451,9 +553,11 @@ public sealed class SynthPanel : ScreenSurface
     {
         _canvas.Fill(0, 0, PanelLayout.Width, 1, Dos.Gray);
         _canvas.Text(1, 0, "DRONE SYNTH", Dos.Red, Dos.Gray);
-        _canvas.Centre(0, 0, PanelLayout.Width, $"[ {_app.Patch.Name} ]", Dos.Black, Dos.Gray);
+        _canvas.Centre(0, 0, PanelLayout.Width, _app.MorphProgress is { } m ? $"[ {_app.Patch.Name} - MORPH {m * 100:0}% ]" : $"[ {_app.Patch.Name} ]", Dos.Black, Dos.Gray);
         string right = _app.Engine.Recorder is { } r ? $"● REC {r.Length:hh\\:mm\\:ss} ".Replace('●', '•')
-            : _app.Engine.Muted ? "MUTED " : _audioStatus() + " ";
+            : _app.Engine.Muted ? "MUTED "
+            : _app.Engine.SleepRemaining is { Ticks: > 0 } left ? $"SLEEP {(int)left.TotalMinutes}:{left.Seconds:00} "
+            : _host.AudioStatus() + " ";
         _canvas.Text(PanelLayout.Width - right.Length, 0, right, _app.Engine.Recorder is not null || _app.Engine.Muted ? Dos.Red : Dos.Black, Dos.Gray);
     }
 
@@ -497,8 +601,14 @@ public sealed class SynthPanel : ScreenSurface
 
     private void DrawCables()
     {
-        Point Hole(Jack j) => _widgets.OfType<JackWidget>().First(w => w.Jack == j).Hole;
-        foreach (var c in _app.Patch.Cables) Hang(Hole(c.From), Hole(c.To), JackWidget.CableColor(c));
+        JackWidget Find(Jack j) => _widgets.OfType<JackWidget>().First(w => w.Jack == j);
+        foreach (var c in _app.Patch.Cables)
+        {
+            JackWidget a = Find(c.From), b = Find(c.To);
+            // On phones a cable to the other page runs off the edge that leads there.
+            Point From(JackWidget j) => j.Page == _page ? j.Hole : new(j.Hole.X, _page == 0 ? _layout.StatusY : 0);
+            if (a.Page == _page || b.Page == _page) Hang(From(a), From(b), JackWidget.CableColor(c));
+        }
         if (_pending is not null && _held == _pending && _mouseCell != _pending.Hole) Hang(_pending.Hole, _mouseCell, Dos.Yellow);
     }
 
@@ -520,10 +630,10 @@ public sealed class SynthPanel : ScreenSurface
         Jack.LfoRateIn => "LFO RATE in", Jack.LfoResetIn => "LFO RESET in", Jack.Wave1Out => "WAVE I out", Jack.Wave2Out => "WAVE II out",
         Jack.Pitch1In => "PITCH I in", Jack.Pwm1In => "PWM I in", Jack.Cutoff1In => "CUTOFF I in", Jack.Drone1Out => "DRONE I out",
         Jack.Pitch2In => "PITCH II in", Jack.Pwm2In => "PWM II in", Jack.Cutoff2In => "CUTOFF II in", Jack.Drone2Out => "DRONE II out",
-        Jack.AuxIn => "AUX in", Jack.MainOut => "MAIN out", _ => "PHONES out",
+        Jack.AuxIn => "AUX in", Jack.MainOut => "MAIN out", Jack.RandomOut => "RANDOM out", Jack.DriftOut => "DRIFT out", _ => "PHONES out",
     };
 
-    private static string SectionName(int s) => s switch { 0 => "LFO", 1 => "DRONE I", 2 => "DRONE II", 3 => "MIXER", 4 => "EFFECTS", _ => "EXTRAS" };
+    private static string SectionName(int s) => s switch { 0 => "LFO", 1 => "DRONE I", 2 => "DRONE II", 3 => "MIXER", 4 => "EFFECTS", 5 => "EXTRAS", _ => "MOTION" };
 
     private string ValueText(ParamWidget p) => p.Id == ParamId.Pitch2 && _app.Get(ParamId.PitchLink) >= 0.5f
         ? $"PITCH I {Knob.LinkedOffset(_app.Get(p.Id))}" : p.Info.Format(_app.Get(p.Id));
@@ -537,8 +647,9 @@ public sealed class SynthPanel : ScreenSurface
                 return $"{SectionName(w.Section)} {p.Info.Name} = {ValueText(p)}{cc}   {p.Info.Help}";
             case JackWidget j:
                 var cables = _app.Patch.Cables.Where(c => c.From == j.Jack || c.To == j.Jack).ToList();
-                return JackName(j.Jack) + (cables.Count == 0 ? "   Enter or drag to patch a cable"
-                    : "   " + string.Join(", ", cables.Select(c => $"{JackName(c.From)} > {JackName(c.To)} {c.Level * 100:0}%")) + "   Del unplugs");
+                return JackName(j.Jack) + (cables.Count == 0 ? _layout.Touch ? "   Drag to another jack to patch" : "   Enter or drag to patch a cable"
+                    : "   " + string.Join(", ", cables.Select(c => $"{JackName(c.From)} > {JackName(c.To)} {c.Level * 100:0}%")) + (_layout.Touch ? "" : "   Del unplugs"));
+            case Piano when _layout.Touch: return "KEYBOARD   Slide to play; - and + change octave; hold for middle C";
             case Piano: return "KEYBOARD   Click or drag to play; [ ] changes octave; Del or right-click returns to middle C (PITCH as set)";
             default: return "Enter to use";
         }
@@ -547,20 +658,26 @@ public sealed class SynthPanel : ScreenSurface
     private void DrawStatus()
     {
         const int w = PanelLayout.Width;
-        _canvas.Fill(0, 46, w, 1, Dos.Cyan);
-        _canvas.Text(1, 46, Cut(Describe(Selected), w - 2), Dos.Black, Dos.Cyan);
-        _canvas.Fill(0, 47, w, 1, Dos.Gray);
+        int y = _layout.StatusY, room = (_layout.Touch ? PanelLayout.BarX : w) - 2;
+        _canvas.Fill(0, y, w, 1, Dos.Cyan);
+        _canvas.Text(1, y, Cut(Describe(Selected), room), Dos.Black, Dos.Cyan);
+        _canvas.Fill(0, y + 1, w, 1, Dos.Gray);
         string msg = _app.Message;
-        if (msg.Length > 0) _canvas.Text(1, 47, Cut(msg, w - 2), Dos.Red, Dos.Gray);
-        else _canvas.Text(1, 47, _noteMode
+        if (msg.Length > 0) _canvas.Text(1, y + 1, Cut(msg, room), Dos.Red, Dos.Gray);
+        else _canvas.Text(1, y + 1, Cut(_layout.Touch
+            ? "Drag knobs up/down, double-tap resets. Drag jack to jack; hold a jack to unplug."
+            : _noteMode
             ? "NOTES: Z-M low, Q-P high, [ ] octave   Arrows select   +/- adjust (Shift fine, Ctrl coarse)   F6 back to controls"
-            : "Arrows select   W/S or +/- adjust (Shift fine, Ctrl coarse)   Enter use/patch   Tab or 1-6 section   Ctrl+Z undo   F1 help", Dos.Black, Dos.Gray);
+            : "Arrows select   W/S or +/- adjust (Shift fine, Ctrl coarse)   Enter use/patch   Tab or 1-7 section   Ctrl+Z undo   F1 help", room), Dos.Black, Dos.Gray);
     }
 
     private static string Cut(string s, int max) => s.Length <= max ? s : s[..max];
 
-    private const int PresetRows = 20, PresetTop = 13;
-    private static readonly Rectangle PresetBox = new(44, 10, 40, 27), SaveBox = new(39, 18, 50, 8);
+    private int RowHeight => _layout.Touch ? 2 : 1;
+    private int PresetRows => _layout.Compact ? 10 : _layout.Touch ? 14 : 20;
+    private Rectangle PresetBox => new(40, (_layout.Height - PresetRows * RowHeight - 6) / 2, 48, PresetRows * RowHeight + 6);
+    private int PresetTop => PresetBox.Y + 2;
+    private Rectangle SaveBox => new(39, _layout.Height / 2 - 4, 50, 8);
     private int PresetScroll => Math.Clamp(_presetIndex - PresetRows / 2, 0, Math.Max(0, _presets.Count - PresetRows));
 
     private void Window(Rectangle r, string title)
@@ -578,11 +695,19 @@ public sealed class SynthPanel : ScreenSurface
         {
             var (name, user) = _presets[i + PresetScroll];
             bool on = i + PresetScroll == _presetIndex;
-            _canvas.Text(PresetBox.X + 3, PresetTop + i, name.PadRight(26) + (user ? "    USER" : "BUILT-IN"), on ? Dos.Yellow : Dos.Black, on ? Dos.Blue : Dos.Gray);
+            _canvas.Text(PresetBox.X + 3, PresetTop + i * RowHeight, " " + name.PadRight(32) + (user ? "    USER " : "BUILT-IN "), on ? Dos.Yellow : Dos.Black, on ? Dos.Blue : Dos.Gray);
         }
-        string hint = _confirmDelete is null ? "↑↓ or click: load   Del: delete" : $"Press Del again to delete";
-        _canvas.Centre(PresetBox.X + 1, PresetBox.MaxExtentY - 2, 38, hint, _confirmDelete is null ? Dos.Black : Dos.Red, Dos.Gray);
-        _canvas.Centre(PresetBox.X + 1, PresetBox.MaxExtentY - 1, 38, "Enter or Esc: close", Dos.Black, Dos.Gray);
+        string hint = _confirmDelete is not null ? "Delete again to confirm"
+            : _layout.Touch ? "Tap to choose, tap again to load" : "↑↓ choose  Enter load  M morph  Del delete";
+        int y = PresetBox.MaxExtentY;
+        _canvas.Centre(PresetBox.X + 1, y - 3, 46, hint, _confirmDelete is null ? Dos.Black : Dos.Red, Dos.Gray);
+        for (int i = 0; i < PresetActions.Length; i++)
+        {
+            int x = PresetBox.X + 2 + i * 11;
+            _canvas.Fill(x, y - 2, 10, 2, Dos.Blue);
+            _canvas.Centre(x, y - 2, 10, PresetActions[i], Dos.White, Dos.Blue);
+            for (int k = 0; k < 10; k++) _canvas.Put(x + k, y - 1, '▄', Dos.Black, Dos.Blue);
+        }
     }
 
     private void DrawSave()
@@ -591,8 +716,8 @@ public sealed class SynthPanel : ScreenSurface
         _canvas.Text(SaveBox.X + 3, SaveBox.Y + 2, "Name:", Dos.Black, Dos.Gray);
         bool blink = Environment.TickCount64 / 400 % 2 == 0;
         _canvas.Text(SaveBox.X + 9, SaveBox.Y + 2, (_name + (blink ? "█" : " ")).PadRight(26), Dos.Yellow, Dos.Blue);
-        _canvas.Text(SaveBox.X + 3, SaveBox.Y + 4, _confirmReplace is null ? "" : "That name exists. Enter again to replace it", Dos.Red, Dos.Gray);
-        _canvas.Text(SaveBox.X + 3, SaveBox.Y + 5, "Enter: save   Esc: cancel", Dos.Black, Dos.Gray);
+        _canvas.Text(SaveBox.X + 3, SaveBox.Y + 4, _confirmReplace is null ? "" : _layout.Touch ? "That name exists. Tap here to replace it" : "That name exists. Enter again to replace it", Dos.Red, Dos.Gray);
+        _canvas.Text(SaveBox.X + 3, SaveBox.Y + 5, _layout.Touch ? "Tap here to save, outside to cancel" : "Enter: save   Esc: cancel", Dos.Black, Dos.Gray);
     }
 
     private static readonly string[] HelpText =
@@ -607,7 +732,7 @@ public sealed class SynthPanel : ScreenSurface
         "  Click the display                 fill the screen",
         "",
         "KEYBOARD",
-        "  Arrows, Tab, 1-6                  select a control / section",
+        "  Arrows, Tab, 1-7                  select a control / section",
         "  W/S, +/-, PgUp/PgDn               adjust (Shift fine, Ctrl coarse)",
         "  Home / End / Del                  minimum / maximum / default",
         "  Enter                             use a switch, button or jack",
@@ -619,16 +744,39 @@ public sealed class SynthPanel : ScreenSurface
         "  leaves PITCH as set. VOL/DRV above 80% overdrives the drone.",
         "  EVOLVE slowly moves controls for you; 0 returns them.",
         "  VOLUME is what you hear. MAIN is what gets recorded.",
+        "  MORPH (in PRESETS) slowly turns this sound into another.",
+        "  RAND steps to a new voltage every LFO cycle; DRIFT glides.",
+    ];
+
+    private static readonly string[] TouchHelp =
+    [
+        "TOUCH",
+        "  Drag a knob up/down               FINE slows it down",
+        "  Double-tap a knob                 back to default",
+        "  Tap a switch or selector          change it",
+        "  Drag from jack to jack            patch a cable (or tap both)",
+        "  Hold a jack / the piano           unplug / neutral pitch",
+        "  - and +                           adjust the selected control or cable",
+        "  Tap the display                   fill the screen",
+        "",
+        "GOOD TO KNOW",
+        "  The drones never stop. Notes only move their pitch; middle C",
+        "  leaves PITCH as set. VOL/DRV above 80% overdrives the drone.",
+        "  EVOLVE slowly moves controls for you; 0 returns them.",
+        "  VOLUME is what you hear. MAIN is what gets recorded.",
+        "  MORPH (in PRESETS) slowly turns this sound into another.",
+        "  RAND steps to a new voltage every LFO cycle; DRIFT glides.",
     ];
 
     private void DrawHelp()
     {
-        var r = new Rectangle(27, 7, 74, HelpText.Length + 8);
+        var text = _layout.Touch ? TouchHelp : HelpText;
+        var r = new Rectangle(27, (_layout.Height - text.Length - 8) / 2, 74, text.Length + 8);
         Window(r, "HELP");
-        for (int i = 0; i < HelpText.Length; i++)
-            _canvas.Text(r.X + 3, r.Y + 2 + i, HelpText[i], HelpText[i].StartsWith(' ') ? Dos.Black : Dos.Red, Dos.Gray);
+        for (int i = 0; i < text.Length; i++)
+            _canvas.Text(r.X + 3, r.Y + 2 + i, text[i], text[i].StartsWith(' ') ? Dos.Black : Dos.Red, Dos.Gray);
         _canvas.Text(r.X + 3, r.MaxExtentY - 4, "Your files:", Dos.Red, Dos.Gray);
         _canvas.Text(r.X + 3, r.MaxExtentY - 3, "  " + Cut(_app.Store.Root, 66), Dos.Black, Dos.Gray);
-        _canvas.Centre(r.X + 1, r.MaxExtentY - 1, r.Width - 2, "Any key closes", Dos.Black, Dos.Gray);
+        _canvas.Centre(r.X + 1, r.MaxExtentY - 1, r.Width - 2, _layout.Touch ? "Tap to close" : "Any key closes", Dos.Black, Dos.Gray);
     }
 }

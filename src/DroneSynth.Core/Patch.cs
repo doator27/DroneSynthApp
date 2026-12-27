@@ -9,6 +9,7 @@ public enum Jack
     Pitch1In, Pwm1In, Cutoff1In, Drone1Out,
     Pitch2In, Pwm2In, Cutoff2In, Drone2Out,
     AuxIn, MainOut, PhonesOut,
+    RandomOut, DriftOut, // software extras
 }
 
 /// <summary>A patch cable. Level is the built-in attenuverter, -1..+1.</summary>
@@ -18,7 +19,8 @@ public static class Jacks
 {
     public static readonly int Count = Enum.GetValues<Jack>().Length;
     public static bool IsOutput(Jack j) => j is Jack.Wave1Out or Jack.Wave2Out or Jack.Drone1Out
-        or Jack.Drone2Out or Jack.MainOut or Jack.PhonesOut;
+        or Jack.Drone2Out or Jack.MainOut or Jack.PhonesOut
+        or Jack.RandomOut or Jack.DriftOut;
 }
 
 /// <summary>A complete sound: every control plus the patch cables.</summary>

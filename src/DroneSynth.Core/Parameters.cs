@@ -15,6 +15,9 @@ public enum ParamId
 
     // Software extras (not on the hardware)
     Evolve, EvolveSpeed, Glide, KeyTarget, Analog,
+    Scale, ScaleRoot,
+    SeqOn, SeqRate, SeqSteps, Step1, Step2, Step3, Step4, Step5, Step6, Step7, Step8,
+    MorphTime, Sleep,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -143,10 +146,29 @@ public static class Params
         Sel(ParamId.KeyTarget, "KEYS", 0, ["BOTH", "I", "II"], "Which drones follow played notes");
         Sel(ParamId.Analog, "SOUND", 1, ["CLEAN", "ANALOG"], "Clean digital, or drift, saturation and gritty delay");
 
+        Sel(ParamId.Scale, "SCALE", 0, Scales.Names, "Scale lock: drones and notes snap to this scale");
+        Sel(ParamId.ScaleRoot, "ROOT", 0, Scales.Roots, "The scale's home note");
+        Sel(ParamId.SeqOn, "SEQ", 0, ["OFF", "ON"], "Step sequencer: moves the drones' pitch step by step");
+        Knob(ParamId.SeqRate, "STEP TIME", 0.45f, v => SecondsText(StepSeconds(v)), "How long each step lasts, 0.1 s to 60 s");
+        Sel(ParamId.SeqSteps, "STEPS", 3, ["1", "2", "3", "4", "5", "6", "7", "8"], "How many steps play before repeating");
+        string[] semitones = Enumerable.Range(-12, 25).Select(n => n > 0 ? $"+{n}" : n.ToString()).ToArray();
+        for (int i = 0; i < 8; i++)
+            Sel(ParamId.Step1 + i, $"STEP {i + 1}", 12, semitones, "This step's pitch in semitones");
+        Knob(ParamId.MorphTime, "MORPH", 0.5f, v => SecondsText(MorphSeconds(v)), "How long a morph to another preset takes, 2 s to 10 min");
+        Sel(ParamId.Sleep, "SLEEP", 0, ["OFF", "15", "30", "60"], "Minutes until the sound fades out and mutes");
+
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
         return list.ToArray();
     }
 
     public static float GlideSeconds(float x) => 3f * x * x;
+    public static float StepSeconds(float x) => Exp(x, 0.1f, 60f);
+    public static float MorphSeconds(float x) => Exp(x, 2f, 600f);
+    public static float SleepSeconds(float option) => (int)option switch { 1 => 900f, 2 => 1800f, 3 => 3600f, _ => 0f };
+
+    private static string SecondsText(float s) => s < 10f ? $"{s:0.0}s" : s < 100f ? $"{s:0}s" : $"{s / 60:0.0}m";
+
+    /// <summary>Settings about how you listen and play, left alone when another sound is loaded.</summary>
+    public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep];
 }

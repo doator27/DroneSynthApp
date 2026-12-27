@@ -8,7 +8,9 @@ public sealed class PanelTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "dronesynth-" + Guid.NewGuid());
     private readonly Controller _app;
     private readonly FakeMidi _midi = new();
-    private readonly List<Widget> _widgets = PanelLayout.Build(new(Enumerable.Repeat(("X", (Action)(() => { }), (Func<bool>?)null), 12).ToArray(), () => 60));
+    private static readonly Command[] Commands = Enumerable.Range(1, 12).Select(i => new Command($"F{i}", "X", i is 6 or 11 ? null : "X", () => { })).ToArray();
+    private readonly List<Widget> _widgets = new PanelLayout(false, false).Build(Commands, () => 60);
+    public static TheoryData<bool, bool> Layouts => new() { { false, false }, { false, true }, { true, true }, { true, false } };
 
     private sealed class FakeMidi : IMidiInput
     {
@@ -22,33 +24,84 @@ public sealed class PanelTests : IDisposable
     public PanelTests() => _app = new Controller(new SynthEngine(), new PresetStore(_dir), _midi);
     public void Dispose() { _app.Dispose(); Directory.Delete(_dir, true); }
 
-    [Fact]
-    public void EveryControlAndJackIsOnThePanelOnce()
+    [Theory, MemberData(nameof(Layouts))]
+    public void EveryControlAndJackIsOnThePanelOnce(bool compact, bool touch)
     {
-        Assert.Equal(Enum.GetValues<ParamId>(), _widgets.OfType<ParamWidget>().Select(w => w.Id).Order());
-        Assert.Equal(Enum.GetValues<Jack>(), _widgets.OfType<JackWidget>().Select(w => w.Jack).Order());
+        var widgets = new PanelLayout(compact, touch).Build(Commands, () => 60);
+        Assert.Equal(Enum.GetValues<ParamId>(), widgets.OfType<ParamWidget>().Select(w => w.Id).Order());
+        Assert.Equal(Enum.GetValues<Jack>(), widgets.OfType<JackWidget>().Select(w => w.Jack).Order());
     }
 
-    [Fact]
-    public void WidgetsFitAndDoNotOverlap()
+    [Theory, MemberData(nameof(Layouts))]
+    public void WidgetsFitAndDoNotOverlap(bool compact, bool touch)
     {
-        for (int i = 0; i < _widgets.Count; i++)
+        var layout = new PanelLayout(compact, touch);
+        foreach (var page in layout.Build(Commands, () => 60).GroupBy(w => w.Page))
         {
-            var a = _widgets[i].Area;
-            Assert.True(a.X > 0 && a.Y > 0 && a.MaxExtentX < PanelLayout.Width - 1 && a.MaxExtentY < PanelLayout.VisualY);
-            for (int j = i + 1; j < _widgets.Count; j++) Assert.False(a.Intersects(_widgets[j].Area), $"{i} {a} / {j} {_widgets[j].Area}");
+            var w = page.ToList();
+            for (int i = 0; i < w.Count; i++)
+            {
+                var a = w[i].Area;
+                int bottom = page.Key == layout.ExtrasPage ? layout.VisualY : layout.StatusY;
+                Assert.True(a.X > 0 && a.Y > 0 && a.MaxExtentX < PanelLayout.Width - 1 && a.MaxExtentY < bottom, a.ToString());
+                for (int j = i + 1; j < w.Count; j++) Assert.False(a.Intersects(w[j].Area), $"{a} / {w[j].Area}");
+            }
+        }
+        Assert.True(layout.VisualH >= 11);
+    }
+
+    [Theory, MemberData(nameof(Layouts))]
+    public void ArrowKeysReachEveryWidget(bool compact, bool touch)
+    {
+        foreach (var page in new PanelLayout(compact, touch).Build(Commands, () => 60).GroupBy(w => w.Page))
+        {
+            var all = page.ToList();
+            var seen = new HashSet<Widget> { all[0] };
+            var todo = new Queue<Widget>(seen);
+            while (todo.TryDequeue(out var w))
+                foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                    if (Navigation.Next(all, w, dx, dy) is { } n && seen.Add(n)) todo.Enqueue(n);
+            Assert.Empty(all.Except(seen).Select(w => w.Area.ToString()));
         }
     }
 
     [Fact]
-    public void ArrowKeysReachEveryWidget()
+    public void BlendStartsAtOneSoundAndEndsAtTheOther()
     {
-        var seen = new HashSet<Widget> { _widgets[0] };
-        var todo = new Queue<Widget>(seen);
-        while (todo.TryDequeue(out var w))
-            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
-                if (Navigation.Next(_widgets, w, dx, dy) is { } n && seen.Add(n)) todo.Enqueue(n);
-        Assert.Empty(_widgets.Except(seen).Select(w => w.Area.ToString()));
+        Patch a = PresetStore.Factory[8], b = PresetStore.Factory[5];
+        Assert.Equal(a.Values, Controller.Blend(a, b, 0).Values);
+        Assert.Equal(b.Values, Controller.Blend(a, b, 1).Values);
+        Assert.Equal(b.Cables, Controller.Blend(a, b, 1).Cables);
+        var early = Controller.Blend(a, b, 0.25f);
+        Assert.Equal(a.Cables.Count, early.Cables.Count);
+        Assert.Equal(a.Cables[0].Level * 0.5f, early.Cables[0].Level, 4);
+        Assert.All(Controller.Blend(a, b, 0.5f).Cables, c => Assert.Equal(0, c.Level, 4));
+    }
+
+    [Fact]
+    public void ControlsMovedByHandWinOverAMorph()
+    {
+        _app.Set(ParamId.MorphTime, 0); // 2 seconds
+        _app.Morph(PresetStore.Factory[6]);
+        _app.Set(ParamId.Cutoff1, 0.111f);
+        Thread.Sleep(2100);
+        _app.Update();
+        Assert.Null(_app.MorphProgress);
+        Assert.Equal(0.111f, _app.Get(ParamId.Cutoff1));
+        Assert.Equal(PresetStore.Factory[6][ParamId.Cutoff2], _app.Get(ParamId.Cutoff2));
+        Assert.Equal("WHISTLING FILTERS", _app.Patch.Name);
+    }
+
+    [Fact]
+    public void SleepTimerSurvivesLoadingButNotRestarting()
+    {
+        _app.Set(ParamId.Sleep, 2);
+        Assert.Equal(30, _app.Engine.SleepRemaining.TotalMinutes, 2);
+        _app.Load(PresetStore.Factory[2]);
+        Assert.Equal(2, _app.Get(ParamId.Sleep));
+        _app.SaveSession();
+        using var again = new Controller(new SynthEngine(), new PresetStore(_dir));
+        Assert.Equal(0, again.Get(ParamId.Sleep));
     }
 
     [Fact]
