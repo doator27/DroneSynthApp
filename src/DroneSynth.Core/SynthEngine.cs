@@ -158,7 +158,7 @@ public sealed class SynthEngine
         int algo = (int)_target[(int)ParamId.ReverbAlgo], keys = (int)_target[(int)ParamId.KeyTarget];
         float glide = Params.GlideSeconds(_target[(int)ParamId.Glide]);
         float glideCoef = glide < 0.002f ? 1f : 1f - MathF.Exp(-4f / (glide * SampleRate));
-        int scale = (int)_target[(int)ParamId.Scale], root = (int)_target[(int)ParamId.ScaleRoot];
+        int scale = Scales.Active(_target), root = (int)_target[(int)ParamId.ScaleRoot];
         float note = _keyVolts + Sequence(output.Length / 2);
         for (int i = 0; i < 2; i++)
         {

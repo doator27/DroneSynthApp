@@ -89,7 +89,7 @@ public sealed class NoteCell(int line, int step, int x, int y, int section) : St
         bool dark = c.Selected || Playing(c);
         c.Canvas.Fill(Area.X, Area.Y, Area.Width, 2, bg);
         // Show the note that will be heard: scale lock may move it.
-        string name = n.IsRest ? "·" : NoteNames.Of(Scales.SnapMidi(n.Note, (int)c.App.Get(ParamId.Scale), (int)c.App.Get(ParamId.ScaleRoot)));
+        string name = n.IsRest ? "·" : NoteNames.Of(c.App.InKey(n.Note));
         c.Canvas.Centre(Area.X, Area.Y, Area.Width, name, !used ? Dos.Blue : dark ? Dos.Black : n.IsRest ? Dos.Gray : n.Accent ? Dos.White : c.Accent, bg);
         if (n.IsRest) return;
         c.Canvas.Text(Area.X, Area.Y + 1, n.Accent ? "ACC" : " · ", dark ? Dos.Black : n.Accent ? Dos.White : Dos.Gray, bg);

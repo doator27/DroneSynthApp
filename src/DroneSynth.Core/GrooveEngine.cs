@@ -103,7 +103,8 @@ public sealed class GrooveEngine
         _length = (int)V(ParamId.GrooveLength) + 1;
         _drumLevel = V(ParamId.DrumLevel) * V(ParamId.DrumLevel) * 1.4f;
         _drumReverb = V(ParamId.DrumReverb) * V(ParamId.DrumReverb);
-        (_scale, _root) = ((int)V(ParamId.Scale), (int)V(ParamId.ScaleRoot));
+        (_scale, _root) = (Scales.Active(p), (int)V(ParamId.ScaleRoot));
+        foreach (var synth in _lines) synth.Tuning = Scales.Tuning(_scale, _root);
         for (int d = 0; d < Groove.DrumCount; d++)
             _drums.Set(d, V(ParamId.DrumLevel1 + d), V(ParamId.DrumTune1 + d), V(ParamId.DrumDecay1 + d));
         for (int l = 0; l < Groove.LineCount; l++)

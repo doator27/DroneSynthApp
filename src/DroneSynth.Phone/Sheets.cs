@@ -38,6 +38,7 @@ public sealed partial class PhoneApp
             case Sheet.Presets: Title(head, "Presets"); Presets(r); break;
             case Sheet.Samples: Title(head, $"Load sample {_sample + 1}"); Samples(r); break;
             case Sheet.Control: Title(head, _detailLabel); Control(r); break;
+            case Sheet.Key: Title(head, _app.ActiveScale > 0 || _app.Get(ParamId.Scale) > 0 ? _app.KeyName : "Key"); KeySheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }
     }

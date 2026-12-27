@@ -20,6 +20,9 @@ internal sealed class SynthLine(float sampleRate)
     public float Volts => _voices == 0 ? 0f : _pitch[0] - C2;
     private static readonly float C2 = MathF.Log2(Scales.MidiHz(36));
 
+    /// <summary>How far each of the twelve notes is moved, in octaves, for scales that need it.</summary>
+    public float[] Tuning { private get; set; } = Scales.Tuning(0, 0);
+
     public void Set(float wave, float cutoff, float reso, float env, float attack, float decay, float level)
     {
         (_wave, _cutoff, _env) = (wave, Params.CutoffHz(cutoff), env * 5f);
@@ -45,7 +48,7 @@ internal sealed class SynthLine(float sampleRate)
         slide &= _voices > 0;
         for (int i = 0; i < notes.Length; i++)
         {
-            _goal[i] = MathF.Log2(Scales.MidiHz(notes[i]));
+            _goal[i] = MathF.Log2(Scales.MidiHz(notes[i])) + Tuning[((notes[i] % 12) + 12) % 12];
             if (!slide || i >= _voices) _pitch[i] = _goal[i];
         }
         _voices = notes.Length;

@@ -49,6 +49,7 @@ public enum ParamId
     GroupReverb1, GroupReverb2, GroupReverb3, GroupReverb4, GroupReverb5, GroupReverb6,
     GroupMute1, GroupMute2, GroupMute3, GroupMute4, GroupMute5, GroupMute6,
     GroupSolo1, GroupSolo2, GroupSolo3, GroupSolo4, GroupSolo5, GroupSolo6,
+    KeyLock,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -257,6 +258,7 @@ public static class Params
         Each(ParamId.GroupReverb1, "REVERB", (id, n) => Knob(id, n, 0f, Pct, "How much of the group goes to the shared reverb, on top of what its instruments send"));
         Each(ParamId.GroupMute1, "MUTE", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Silences the group"));
         Each(ParamId.GroupSolo1, "SOLO", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Only groups with solo on are heard"));
+        Sel(ParamId.KeyLock, "STAY IN KEY", 0, onOff, "Keeps everything you play, write or make at random in the chosen key");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");

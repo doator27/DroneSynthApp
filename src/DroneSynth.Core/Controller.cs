@@ -71,8 +71,32 @@ public sealed class Controller : IDisposable
         if (_morphFrom is not null) { _morphFrom[id] = value; _morphTo![id] = value; }
         Engine.SetParam(id, value);
         _dirty = true;
+        if (id == ParamId.Scale && value > 0 && Patch[ParamId.KeyLock] > 0) Quietly(ParamId.KeyLock, 0); // choosing a scale means wanting to hear it
         if (id == ParamId.Sleep) SleepChanged(value);
     }
+
+    /// <summary>Sets a control as part of the current undo step.</summary>
+    private void Quietly(ParamId id, float value)
+    {
+        Patch[id] = value;
+        if (_morphFrom is not null) { _morphFrom[id] = value; _morphTo![id] = value; }
+        Engine.SetParam(id, value);
+    }
+
+    /// <summary>The scale everything is kept in, or 0 for any note.</summary>
+    public int ActiveScale => Scales.Active(Patch.Values);
+    /// <summary>The note that is heard for a written or played one.</summary>
+    public int InKey(int midi) => Scales.SnapMidi(midi, ActiveScale, (int)Get(ParamId.ScaleRoot));
+
+    /// <summary>Turns "stay in key" on or off. The first time there may be no scale yet, so it starts with minor.</summary>
+    public void ToggleKeyLock()
+    {
+        if (Get(ParamId.Scale) == 0) Set(ParamId.Scale, 3);
+        else Cycle(ParamId.KeyLock);
+        Say(ActiveScale > 0 ? $"Everything stays in {KeyName}" : "Any note goes");
+    }
+    /// <summary>The chosen key, such as "A Hijaz".</summary>
+    public string KeyName => $"{Scales.Roots[(int)Get(ParamId.ScaleRoot)]} {Scales.All[(int)Get(ParamId.Scale)].Name}";
 
     /// <summary>Moves a control by knob travel, or by whole options for a selector.</summary>
     public void Nudge(ParamId id, float travel, int options)
@@ -327,7 +351,7 @@ public sealed class Controller : IDisposable
     /// <summary>The step's note moved by a number of scale notes (semitones with scale lock off). A rest is switched on first.</summary>
     public NoteStep Moved(int line, NoteStep note, int by)
     {
-        int scale = (int)Get(ParamId.Scale), root = (int)Get(ParamId.ScaleRoot), n = note.IsRest ? _lastNote[line] : note.Note;
+        int scale = ActiveScale, root = (int)Get(ParamId.ScaleRoot), n = note.IsRest ? _lastNote[line] : note.Note;
         n = Scales.SnapMidi(n, scale, root);
         for (int left = Math.Abs(by); left > 0; left--)
         {
@@ -342,8 +366,31 @@ public sealed class Controller : IDisposable
     public void NewBeat() { Edit(p => GrooveMaker.Beat(_random, p)); PlayIfStopped("New beat"); }
     public void NewLines()
     {
-        Edit(p => GrooveMaker.Lines(_random, p, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot)));
+        Edit(p => GrooveMaker.Lines(_random, p, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot), Get(ParamId.KeyLock) > 0));
         PlayIfStopped("New bass, lead and chords");
+    }
+    /// <summary>A new random part for one synth line, fitted to the others.</summary>
+    public void NewLine(int line)
+    {
+        Edit(p => GrooveMaker.Line(_random, p, line, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot), Get(ParamId.KeyLock) > 0));
+        PlayIfStopped($"New {Groove.LineNames[line].ToLowerInvariant()}");
+    }
+    /// <summary>New random pitches for the drones to step through.</summary>
+    public void NewSteps()
+    {
+        PushUndo();
+        FinishMorph();
+        int steps = _random.Next(3, 9), scale = Get(ParamId.Scale) > 1 ? (int)Get(ParamId.Scale) : 3;
+        for (int i = 0; i < 8; i++)
+        {
+            int n = i == 0 ? 0 : Scales.Step(0, scale, _random.Next(-4, 6));
+            if (Get(ParamId.KeyLock) > 0 && _random.Next(4) == 0) n += _random.Next(2) * 2 - 1;
+            Quietly(ParamId.Step1 + i, Math.Clamp(n, -12, 12) + 12);
+        }
+        Quietly(ParamId.SeqSteps, steps - 1);
+        Quietly(ParamId.SeqOn, 1);
+        _dirty = true;
+        Say("New steps for the drones. Undo goes back");
     }
     private void PlayIfStopped(string made)
     {

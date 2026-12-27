@@ -282,7 +282,7 @@ public sealed class SynthPanel : ScreenSurface
     }
 
     /// <summary>How many scale notes make an octave.</summary>
-    private int ScaleOctave => Enumerable.Range(0, 12).Count(n => Scales.SnapMidi(60 + n, (int)_app.Get(ParamId.Scale), (int)_app.Get(ParamId.ScaleRoot)) == 60 + n);
+    private int ScaleOctave => Enumerable.Range(0, 12).Count(n => _app.InKey(60 + n) == 60 + n);
 
     // ---- Mouse ----------------------------------------------------------------------------------------------
 

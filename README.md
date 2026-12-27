@@ -91,6 +91,11 @@ Works upright or sideways. Seven pages along the bottom: Drones, Motion (LFO, st
 clock), Lines, Song, Play and Mix.
 
 - Drag a knob up or down; move slowly for fine changes. Double-tap resets it. Hold it for help, fine buttons and MIDI linking.
+- **Key** (on Lines, Play, Motion > Evolve): choose a home note and one of 40 scales from around the world. While **In key** is on, everything
+  you play, write or make at random stays in it, and the Play page shows pads with only the key's notes. Tap it for **Any note**; the key is
+  remembered. Arab, Iranian, gamelan and Thai scales use their own in-between tuning (gamelan tunings differ from place to place; these are typical).
+- **Random** on Lines makes a new bass, lead or chords that fits the other lines; **Random all** redoes the three together. With **Any note**,
+  some of the notes step outside the key. Motion > Steps has the same for the drones.
 - Drum steps: tap for hit, loud, maybe, off; swipe to paint. Notes: tap to add, drag up or down for pitch, hold to remove.
 - Cables: drag from a source to a control, then set its strength below.
 - The name at the top opens presets. The three dots have recording, live input, the full-screen display and updates.

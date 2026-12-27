@@ -127,24 +127,61 @@ public static class GrooveMaker
             if (p.Drums[1, i] == Hit.Off && Chance(0.07)) p.Drums[1, i] = Hit.Maybe;
     }
 
-    /// <summary>New bass, lead and chords in the scale (minor pentatonic / minor when scale lock is off).</summary>
-    public static void Lines(Random r, Pattern p, int scale, int root)
+    /// <summary>New bass, lead and chords that belong together. See <see cref="Line"/>.</summary>
+    public static void Lines(Random r, Pattern p, int scale, int root, bool stray = false)
+    {
+        for (int l = 0; l < Groove.LineCount; l++) for (int i = 0; i < Groove.Steps; i++) p.Notes[l, i] = default;
+        foreach (int l in new[] { 2, 0, 1 }) Line(r, p, l, scale, root, stray); // chords first: the others follow them
+    }
+
+    /// <summary>
+    /// A new part for one line in the key (minor when no scale is chosen). Bass and chords follow each other's notes at the start and middle
+    /// of the bar. With <paramref name="stray"/>, some notes step outside the key.
+    /// </summary>
+    public static void Line(Random r, Pattern p, int line, int scale, int root, bool stray = false)
     {
         bool Chance(double c) => r.NextDouble() < c;
-        int[] minor = [0, 2, 3, 5, 7, 8, 10], penta = [0, 3, 5, 7, 10];
-        byte Fit(int midi) => (byte)Math.Clamp(scale > 1 ? Scales.SnapMidi(midi, scale, root) : midi, NoteStep.Lowest, NoteStep.Highest);
-        int bass = 36 + root, lead = 60 + root, chord = 48 + root;
-        int[] walk = [0, minor[r.Next(minor.Length)]];
-        int note = 2;
+        if (scale < 2) scale = 3;
+        int size = Scales.All[scale].Notes.Length, home = (line switch { 0 => 36, 1 => 60, _ => 48 }) + (root > 6 ? root - 12 : root);
+        int Degree(int note) // the scale step of a note already there
+        {
+            int within = ((Scales.SnapMidi(note, scale, root) - root) % 12 + 12) % 12;
+            return Array.IndexOf(Scales.All[scale].Notes, within);
+        }
+        byte Note(int degree)
+        {
+            int n = Scales.Step(home, scale, degree);
+            if (stray && Chance(0.25)) n += Chance(0.5) ? 1 : -1;
+            while (n < NoteStep.Lowest) n += 12;
+            while (n > NoteStep.Highest) n -= 12;
+            return (byte)n;
+        }
+
+        int[] walk = [0, r.Next(size)];
+        for (int half = 0; half < 2 && line != 1; half++)
+            if (p.Notes[line == 0 ? 2 : 0, half * 8] is { IsRest: false } other) walk[half] = Degree(other.Note);
+        double busy = 0.25 + r.NextDouble() * 0.45;
+        int at = r.Next(size), fifth = Array.FindIndex(Scales.All[scale].Notes, n => n is >= 5 and <= 7);
         for (int i = 0; i < Groove.Steps; i++)
         {
             int half = walk[i / 8];
-            p.Notes[0, i] = i % 8 == 0 || Chance(0.45)
-                ? new(Fit(bass + half + (Chance(0.2) ? 12 : Chance(0.2) ? 7 : 0)), i % 4 == 0 && Chance(0.5), i % 8 != 0 && Chance(0.2)) : default;
-            note = Math.Clamp(note + r.Next(-2, 3), -2, 7);
-            int octave = (int)Math.Floor(note / 5.0);
-            p.Notes[1, i] = Chance(i % 2 == 0 ? 0.55 : 0.25) ? new(Fit(lead + octave * 12 + penta[note - octave * 5]), Chance(0.2), Chance(0.12)) : default;
-            p.Notes[2, i] = i % 8 == 0 ? new(Fit(chord + half)) : default;
+            bool beat = i % 4 == 0;
+            switch (line)
+            {
+                case 0:
+                    int jump = Chance(0.2) ? size : Chance(0.2) && fifth > 0 ? fifth : Chance(0.15) ? 1 : 0;
+                    p.Notes[0, i] = i % 8 == 0 ? new(Note(half), Chance(0.5)) : Chance(beat ? busy + 0.2 : busy) ? new(Note(half + jump), beat && Chance(0.4), Chance(0.2)) : default;
+                    break;
+                case 1:
+                    at = Math.Clamp(at + r.Next(-2, 3), -2, size + 2);
+                    if (i == 0 && Chance(0.5)) at = 0;
+                    p.Notes[1, i] = Chance(i % 2 == 0 ? busy + 0.15 : busy * 0.5) ? new(Note(at), Chance(0.2), Chance(0.12)) : default;
+                    break;
+                default:
+                    p.Notes[2, i] = i % 8 == 0 ? new(Note(half)) : i % 8 == 6 && Chance(busy * 0.4) ? new(Note(half)) : default;
+                    break;
+            }
         }
+        if (line == 1 && Enumerable.Range(0, Groove.Steps).All(i => p.Notes[1, i].IsRest)) p.Notes[1, 0] = new(Note(at));
     }
 }

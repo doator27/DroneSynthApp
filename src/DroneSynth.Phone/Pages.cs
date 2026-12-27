@@ -158,7 +158,9 @@ public sealed partial class PhoneApp
             _kit.Zone(new(id.ToString(), cell) { Slop = 4, Move = Put, Tap = Put, DoubleTap = () => _app.Reset(id) });
         }
         var b = _kit.Card(parts[1], "Steps", c);
-        _kit.Switch(b.CutTop(42), ParamId.SeqOn, _app.Get(ParamId.SeqOn) > 0 ? "Stepping: on" : "Stepping: off", c);
+        var tools = b.CutTop(42);
+        _kit.Switch(tools.Cell(0, 2), ParamId.SeqOn, _app.Get(ParamId.SeqOn) > 0 ? "Stepping: on" : "Stepping: off", c);
+        _kit.Button(tools.Cell(1, 2), "random-steps", "Random steps", _app.NewSteps);
         b.Top += 6;
         _kit.Choice(b.CutBottom(54), ParamId.DroneSync, "Follow the groove", c);
         b.Bottom -= 6;
@@ -282,8 +284,7 @@ public sealed partial class PhoneApp
         _kit.Choice(b.CutBottom(54), ParamId.Sleep, "Sleep timer, minutes", c);
         b.Bottom -= 6;
         var scale = b.CutBottom(58);
-        _kit.Stepper(scale.Cell(0, 2), ParamId.Scale, "Lock to scale", c);
-        _kit.Stepper(scale.Cell(1, 2), ParamId.ScaleRoot, "Home note", c);
+        KeyBar(scale, c);
         b.Bottom -= 6;
         _kit.Knobs(b, 2, c, (ParamId.MorphTime, "Morph time"), (ParamId.Glide, "Glide"));
     }
@@ -294,9 +295,10 @@ public sealed partial class PhoneApp
     private (int Step, Hit Hit) _paint;
 
     /// <summary>Choosing, filling and copying patterns.</summary>
-    private void PatternBar(SKRect r, SKColor c, Action make, string makeName)
+    private void PatternBar(SKRect r, SKColor c, Action? make)
     {
         var tools = r.CutRight(r.Width * 0.54f);
+        int n = make is null ? 3 : 4;
         r.Right -= 6;
         for (int i = 0; i < 4; i++)
         {
@@ -306,10 +308,10 @@ public sealed partial class PhoneApp
             _kit.Button(cell, $"pattern:{i}", ((char)('A' + i)).ToString(), () => _app.Set(ParamId.Pattern, pick), here ? c : null, 15);
             if (playing) _kit.Canvas.DrawCircle(cell.Right - 7, cell.Top + 7, 3, _kit.Fill(here ? Theme.Ink : Theme.Go));
         }
-        _kit.Button(tools.Cell(0, 4, gap: 4), "make", makeName, make);
-        _kit.Button(tools.Cell(1, 4, gap: 4), "copy", "Copy", _app.CopyPattern);
-        _kit.Button(tools.Cell(2, 4, gap: 4), "paste", "Paste", _app.PastePattern);
-        _kit.Button(tools.Cell(3, 4, gap: 4), "clear", "Clear", _app.ClearPattern);
+        if (make is not null) _kit.Button(tools.Cell(0, n, gap: 4), "make", "New", make);
+        _kit.Button(tools.Cell(n - 3, n, gap: 4), "copy", "Copy", _app.CopyPattern);
+        _kit.Button(tools.Cell(n - 2, n, gap: 4), "paste", "Paste", _app.PastePattern);
+        _kit.Button(tools.Cell(n - 1, n, gap: 4), "clear", "Clear", _app.ClearPattern);
     }
 
     private void DrumPage(SKRect r, bool samples)
@@ -320,8 +322,8 @@ public sealed partial class PhoneApp
         int now = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) ? _app.Engine.Groove.Step : -1, length = (int)_app.Get(ParamId.GrooveLength) + 1;
 
         SKRect list, edit;
-        if (_wide) { list = r.CutLeft(r.Width * 0.44f); r.Left += 8; PatternBar(r.CutTop(38), c, _app.NewBeat, "New"); r.Top += 6; edit = r; }
-        else { PatternBar(r.CutTop(40), c, _app.NewBeat, "New"); r.Top += 6; var s = r.Share(false, 8, samples ? 0.7f : 1, 1); (list, edit) = (s[0], s[1]); }
+        if (_wide) { list = r.CutLeft(r.Width * 0.44f); r.Left += 8; PatternBar(r.CutTop(38), c, _app.NewBeat); r.Top += 6; edit = r; }
+        else { PatternBar(r.CutTop(40), c, _app.NewBeat); r.Top += 6; var s = r.Share(false, 8, samples ? 0.7f : 1, 1); (list, edit) = (s[0], s[1]); }
 
         // Every row at a glance: tap one to edit it below.
         var a = _kit.Card(list);
@@ -419,10 +421,17 @@ public sealed partial class PhoneApp
         ParamId P(ParamId first) => first + l * Params.LineStride;
         SKRect notes, sound;
         if (_wide) { var s = r.Share(true, 8, 1.1f, 1); (notes, sound) = (s[0], s[1]); }
-        else { var s = r.Share(false, 8, 1, 1.15f); (notes, sound) = (s[0], s[1]); }
+        else { var s = r.Share(false, 8, 1, 1); (notes, sound) = (s[0], s[1]); }
 
-        PatternBar(notes.CutTop(38), c, _app.NewLines, "New");
-        notes.Top += 6;
+        PatternBar(notes.CutTop(38), c, null);
+        notes.Top += 5;
+        var key = notes.CutTop(34);
+        _kit.Button(key.CutRight(78), "random-all", "Random all", _app.NewLines);
+        key.Right -= 5;
+        _kit.Button(key.CutRight(64), "random-line", "Random", () => _app.NewLine(l));
+        key.Right -= 5;
+        KeyBar(key, c, false);
+        notes.Top += 5;
         var a = _kit.Card(notes);
         var tools = a.CutBottom(38);
         a.Bottom -= 6;
@@ -441,7 +450,7 @@ public sealed partial class PhoneApp
                 float high = Math.Clamp((note.Note - Groove.HomeNotes[l] + 12) / 36f, 0, 1), h = Math.Min(24, cell.Height), y = cell.Bottom - h - (cell.Height - h) * high;
                 var block = new SKRect(cell.Left, y, cell.Right, y + h);
                 _kit.Box(block, note.Accent ? c : c.WithAlpha(165), 8);
-                _kit.Text(NoteNames.Of(note.Note), block.Inset(1, 0), 13, note.Accent ? Theme.Ink : Theme.Text, true);
+                _kit.Text(NoteNames.Of(_app.InKey(note.Note)), block.Inset(1, 0), 13, note.Accent ? Theme.Ink : Theme.Text, true);
                 if (note.Slide) _kit.Box(new(cell.Left - 5, y + h / 2 - 2, cell.Left + 3, y + h / 2 + 2), Theme.Text, 2);
             }
             if (s == now) _kit.Outline(cell, Theme.Text, 9);
@@ -544,12 +553,13 @@ public sealed partial class PhoneApp
         r.Top += 8;
         if (_wide)
         {
-            var s = a.Share(true, 8, 2.2f, 0.7f, 0.7f, 1);
+            var s = a.Share(true, 8, 1.9f, 0.5f, 0.55f, 0.85f, 1.6f);
             _kit.Choice(s[0], ParamId.KeyTarget, "The keys play", c, KeyNames);
             foreach (int i in new[] { 1, 2 }) s[i].Top += 17;
             _kit.Switch(s[1], ParamId.Hold, "Hold", c);
             _kit.Switch(s[2], ParamId.LiveRecord, "Record", Theme.Danger);
             Octave(s[3], c);
+            KeyBar(s[4], c);
         }
         else
         {
@@ -557,10 +567,11 @@ public sealed partial class PhoneApp
             _kit.Choice(s[0], ParamId.KeyTarget, "The keys play", c, KeyNames, 2);
             _kit.Switch(s[1].Cell(0, 2), ParamId.Hold, "Hold notes", c);
             _kit.Switch(s[1].Cell(1, 2), ParamId.LiveRecord, "Record into pattern", Theme.Danger);
-            Octave(s[2].Cell(0, 2), c);
-            _kit.Stepper(s[2].Cell(1, 2), ParamId.Scale, "Lock to scale", c);
+            Octave(s[2].CutLeft(s[2].Width * 0.33f), c);
+            s[2].Left += 6;
+            KeyBar(s[2], c);
         }
-        Keyboard(r, c);
+        if (PadScale > 0) Pads(r, c); else Keyboard(r, c);
     }
 
     private static readonly string[] KeyNames = ["Drones", "Drone I", "Drone II", "Bass", "Lead", "Chords"];
@@ -569,9 +580,9 @@ public sealed partial class PhoneApp
     {
         _kit.Text("Octave", r.CutTop(17).Inset(2, 0), 12, Theme.Muted, align: -1);
         _kit.Box(r, Theme.Raised);
-        _kit.Button(r.CutLeft(46), "octave-", "−", () => MoveOctave(-1), size: 20);
-        _kit.Button(r.CutRight(46), "octave+", "+", () => MoveOctave(1), size: 20);
-        _kit.Text($"C{_octave}", r, 16, Theme.Text, true);
+        _kit.Button(r.CutLeft(Math.Min(46, r.Width * 0.33f)), "octave-", "−", () => MoveOctave(-1), size: 20);
+        _kit.Button(r.CutRight(Math.Min(46, r.Width * 0.49f)), "octave+", "+", () => MoveOctave(1), size: 20);
+        _kit.Text(PadScale > 0 ? $"{_octave}" : $"C{_octave}", r, 16, Theme.Text, true);
     }
     private void MoveOctave(int by) { _app.ReleaseNotes(); _octave = Math.Clamp(_octave + by, 1, 7); }
 
@@ -581,7 +592,6 @@ public sealed partial class PhoneApp
         int[] white = [0, 2, 4, 5, 7, 9, 11];
         bool HasBlack(int w) => w % 7 is not (2 or 6);
         float w = r.Width / whites;
-        var down = Touch.HeldBy("keys");
         int lit = _app.Note;
         SKRect Black(int i) => new(r.Left + (i + 1) * w - w * 0.31f, r.Top, r.Left + (i + 1) * w + w * 0.31f, r.Top + r.Height * 0.58f);
         int At(SKPoint p)
@@ -599,15 +609,7 @@ public sealed partial class PhoneApp
         }
         for (int i = 0; i < whites - 1; i++)
             if (HasBlack(i)) _kit.Box(Black(i), first + i / 7 * 12 + white[i % 7] + 1 == lit ? c : new(0x1B, 0x20, 0x2A), 6);
-        // Each finger plays its own key, and sliding moves to the next one.
-        void Lift(Finger f) { if (f.Memory is int n) _app.NoteOff(n); f.Memory = null; }
-        _kit.Zone(new("keys", r)
-        {
-            Slop = 1,
-            Down = f => { int n = At(f.At); f.Memory = n; _app.NoteOn(n); },
-            Move = f => { int n = At(f.At); if (f.Memory is int old && old != n) { _app.NoteOn(n); _app.NoteOff(old); f.Memory = n; } },
-            Up = Lift,
-        });
+        PlayZone(r, At);
     }
 
     private void ArpPage(SKRect r)
@@ -623,8 +625,7 @@ public sealed partial class PhoneApp
         var b = _kit.Card(parts[1], "Feel", c);
         var scale = b.CutBottom(58);
         b.Bottom -= 6;
-        _kit.Stepper(scale.Cell(0, 2), ParamId.Scale, "Lock to scale", c);
-        _kit.Stepper(scale.Cell(1, 2), ParamId.ScaleRoot, "Home note", c);
+        KeyBar(scale, c);
         _kit.Knobs(b, 2, c, (ParamId.ArpGate, "Note hold"), (ParamId.Tempo, "Tempo"));
     }
 }

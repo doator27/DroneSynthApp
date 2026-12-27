@@ -76,7 +76,7 @@ public sealed class PhoneTests : IDisposable
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 6 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
-        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern" };
+        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key" };
         Assert.Empty(Params.All.Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
     }
     private int _line;
@@ -279,6 +279,60 @@ public sealed class PhoneTests : IDisposable
         Tap("undo"); Tap("undo"); Tap("undo"); Tap("undo");
         Assert.Equal("Group 5", _app.Patch.GroupNames[4]);
         Assert.Equal(0, Mix.Members(_app.Patch, 4));
+    }
+
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(914, 411)] [InlineData(640, 360)]
+    public void KeysAreChosenAndEveryPadStaysInThem(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        Go(5, 0);
+        Assert.Equal(0, _app.ActiveScale);
+        Tap("key"); Tap("root:9"); Tap("scale:2");
+        Assert.Equal((9, 2), (_app.Get(ParamId.ScaleRoot), _app.ActiveScale));
+        Drag(0, Mid(Area("scale:2")), new(w / 2, 0)); // the list scrolls
+        Assert.Equal(2, _app.ActiveScale);
+        Tap("surprise");
+        Assert.True(_app.ActiveScale > 1);
+        _ui.Back();
+        _app.Set(ParamId.KeyTarget, 4);
+        for (int scale = 2; scale < Scales.All.Length; scale++)
+        {
+            _app.Set(ParamId.Scale, scale);
+            Frame();
+            var r = Area("keys");
+            for (int i = 0; i < 40; i++)
+            {
+                _ui.Touch.Down(0, new(r.Left + r.Width * (i % 8 + 0.5f) / 8, r.Top + r.Height * (i / 8 + 0.5f) / 5));
+                Assert.Equal(_app.InKey(_app.Note), _app.Note);
+                _ui.Touch.Up(0, default);
+            }
+        }
+        Tap("in-key");
+        Assert.Equal(0, _app.ActiveScale);
+        Assert.Equal(Scales.All.Length - 1, _app.Get(ParamId.Scale)); // remembered for later
+        Tap("in-key");
+        Assert.Equal(Scales.All.Length - 1, _app.ActiveScale);
+    }
+
+    [Fact]
+    public void RandomChangesOnlyTheLineOnScreen()
+    {
+        _app.Set(ParamId.Scale, 19); _app.Set(ParamId.ScaleRoot, 2);
+        Go(3, 1);
+        Tap("random-line");
+        Assert.NotEqual(new Pattern().LineText(1), _app.EditPattern.LineText(1));
+        Assert.Equal(new Pattern().LineText(0), _app.EditPattern.LineText(0));
+        Tap("random-all");
+        Assert.NotEqual(new Pattern().LineText(2), _app.EditPattern.LineText(2));
+        Tap("undo"); Tap("undo");
+        Assert.Equal(new Pattern().LineText(1), _app.EditPattern.LineText(1));
+        Go(1, 1);
+        Tap("random-steps");
+        Assert.Equal(1, _app.Get(ParamId.SeqOn));
+        Tap("undo");
+        Assert.Equal(12, _app.Get(ParamId.Step3));
+        Assert.Equal(0, _app.Get(ParamId.SeqOn));
     }
 
     // ---- Updates --------------------------------------------------------------------------------------------

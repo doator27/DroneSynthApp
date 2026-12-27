@@ -173,23 +173,24 @@ public sealed class MixerTests
         Assert.True(Rms(Run(e, 0.3f).L) < 1e-4f);
     }
 
-    [Fact]
-    public void EveryExtremeStaysCleanAndTurningKnobsDoesNotBreakIt()
+    [Theory]
+    [InlineData(5)] [InlineData(6)] [InlineData(7)]
+    public void EveryExtremeStaysCleanAndTurningKnobsDoesNotBreakIt(int seed)
     {
-        var r = new Random(5);
+        var r = new Random(seed);
         var e = new SynthEngine();
         e.Load(PresetStore.Factory.First(x => x.Name == "NIGHT TRAIN"));
         for (int i = 0; i < 300; i++)
         {
             for (int k = 0; k < 6; k++)
             {
-                var id = (ParamId)r.Next((int)ParamId.TrackGroup1, Params.Count);
+                var id = (ParamId)r.Next((int)ParamId.TrackGroup1, (int)ParamId.KeyLock + 1);
                 e.SetParam(id, r.Next(3) / 2f * Params.Get(id).Max);
             }
             var (left, right) = Run(e, 0.03f);
             Assert.All(left.Concat(right), v => Assert.True(MathF.Abs(v) <= 1f));
         }
-        for (int g = 0; g < Mix.Groups; g++) e.SetParam(ParamId.GroupMute1 + g, 0);
+        for (var id = ParamId.TrackGroup1; id <= ParamId.GroupSolo6; id++) e.SetParam(id, Params.Get(id).Default); // whatever happened, it recovers
         Run(e, 0.5f);
         Assert.True(Rms(Run(e, 1).L) > 1e-3f, "went silent");
     }
