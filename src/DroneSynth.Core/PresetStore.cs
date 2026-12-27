@@ -1,0 +1,144 @@
+using System.Text.Json;
+
+namespace DroneSynth.Core;
+
+/// <summary>Things remembered between runs that aren't part of a sound.</summary>
+public sealed class AppSettings
+{
+    /// <summary>MIDI controller number to parameter name.</summary>
+    public Dictionary<int, string> MidiMap { get; set; } = [];
+    public bool ShowCables { get; set; } = true;
+}
+
+/// <summary>Built-in sounds plus the user's presets, last session and settings on disk.</summary>
+public sealed class PresetStore(string root)
+{
+    public string Root { get; } = root;
+    public string RecordingsFolder => Path.Combine(Root, "recordings");
+    private string PresetFolder => Path.Combine(Root, "presets");
+    private string LastFile => Path.Combine(Root, "last-session.json");
+    private string SettingsFile => Path.Combine(Root, "settings.json");
+
+    public static string DefaultRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "DroneSynth");
+
+    public IReadOnlyList<string> UserPresets() => Directory.Exists(PresetFolder)
+        ? Directory.GetFiles(PresetFolder, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
+        : [];
+
+    /// <summary>Keeps letters, digits, space, dash and underscore, so a name is always a safe file name.</summary>
+    public static string CleanName(string name)
+    {
+        var s = new string(name.Where(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '_').ToArray()).Trim();
+        return s.Length > 24 ? s[..24].Trim() : s;
+    }
+
+    private string FileFor(string name) => Path.Combine(PresetFolder, $"{CleanName(name)}.json");
+    public bool Exists(string name) => File.Exists(FileFor(name));
+    public Patch LoadUser(string name) => Patch.FromJson(File.ReadAllText(FileFor(name)));
+    public void DeleteUser(string name) => File.Delete(FileFor(name));
+    public void SaveUser(Patch p)
+    {
+        if (CleanName(p.Name).Length == 0) throw new ArgumentException("A preset needs a name");
+        WriteSafely(FileFor(p.Name), p.ToJson());
+    }
+
+    public void SaveSession(Patch p) => WriteSafely(LastFile, p.ToJson());
+    public Patch? LoadSession()
+    {
+        try { return File.Exists(LastFile) ? Patch.FromJson(File.ReadAllText(LastFile)) : null; }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    public void SaveSettings(AppSettings s) => WriteSafely(SettingsFile, JsonSerializer.Serialize(s));
+    public AppSettings LoadSettings()
+    {
+        try { return File.Exists(SettingsFile) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new() : new(); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+    }
+
+    /// <summary>Writes beside the file then swaps it in, so an interrupted save can't leave half a file.</summary>
+    private static void WriteSafely(string path, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path + ".tmp", text);
+        File.Move(path + ".tmp", path, true);
+    }
+
+    public static IReadOnlyList<Patch> Factory { get; } = MakeFactory();
+
+    private static Patch[] MakeFactory()
+    {
+        static float Hz(double f) => Params.ExpInverse((float)f, Params.PitchMin, Params.PitchMax);
+        static float Cut(double f) => Params.ExpInverse((float)f, Params.CutoffMin, Params.CutoffMax);
+        static float Rate(double f) => Params.ExpInverse((float)f, Params.RateMin, Params.RateMax);
+        static Patch Make(string name, Action<Patch> edit) { var p = new Patch { Name = name }; edit(p); return p; }
+        return
+        [
+            Make("INIT", _ => { }),
+            Make("DEEP SPACE", p =>
+            {
+                p[ParamId.Pitch1] = Hz(36.7); p[ParamId.Pitch2] = Hz(55.1);
+                p[ParamId.LfoRate] = Rate(0.05); p[ParamId.OscMix1] = 0.5f; p[ParamId.XWave2] = 0.6f;
+                p[ParamId.Cutoff1] = Cut(260); p[ParamId.CutDepth1] = 0.8f; p[ParamId.Reso1] = 0.55f;
+                p[ParamId.Cutoff2] = Cut(500); p[ParamId.CutDepth2] = 0.2f; p[ParamId.Reso2] = 0.5f;
+                p[ParamId.DelayMix] = 0.35f; p[ParamId.DelayRepeats] = 0.65f; p[ParamId.ReverbMix] = 0.6f;
+                p[ParamId.ReverbAlgo] = 6; p[ParamId.Evolve] = 0.3f;
+            }),
+            Make("CATHEDRAL FIFTHS", p =>
+            {
+                p[ParamId.Pitch1] = Hz(65.4); p[ParamId.Pitch2] = Hz(98.1); p[ParamId.XWave1] = 0.75f; p[ParamId.XWave2] = 0.7f;
+                p[ParamId.LfoRate] = Rate(0.08); p[ParamId.CutDepth1] = 0.7f; p[ParamId.CutDepth2] = 0.7f;
+                p[ParamId.Cutoff1] = Cut(900); p[ParamId.Cutoff2] = Cut(1200); p[ParamId.ReverbMix] = 0.65f; p[ParamId.ReverbAlgo] = 7;
+            }),
+            Make("ENGINE ROOM", p =>
+            {
+                p[ParamId.Pitch1] = Hz(41.2); p[ParamId.Pitch2] = Hz(41.5); p[ParamId.OscMix1] = 0.6f; p[ParamId.OscMix2] = 0.6f;
+                p[ParamId.LfoWave1] = 7; p[ParamId.LfoWave2] = 6; p[ParamId.LfoRate] = Rate(1.1);
+                p[ParamId.CutDepth1] = 0.75f; p[ParamId.CutDepth2] = 0.72f; p[ParamId.Cutoff1] = Cut(220); p[ParamId.Cutoff2] = Cut(300);
+                p[ParamId.Volume1] = 0.9f; p[ParamId.Volume2] = 0.9f; p[ParamId.ReverbAlgo] = 2; p[ParamId.ReverbMix] = 0.3f;
+            }),
+            Make("SYNC SWEEP", p =>
+            {
+                p[ParamId.HardSync] = 1; p[ParamId.Pitch1] = Hz(55); p[ParamId.Pitch2] = Hz(190); p[ParamId.OscMix2] = 0;
+                p[ParamId.OscDepth2] = 0.82f; p[ParamId.LfoRate] = Rate(0.12); p[ParamId.Volume1] = 0.35f;
+                p[ParamId.Cutoff2] = Cut(5000); p[ParamId.DelayMix] = 0.3f;
+            }),
+            Make("PWM CHOIR", p =>
+            {
+                p[ParamId.XWave1] = 0; p[ParamId.XWave2] = 0; p[ParamId.OscMix1] = 0; p[ParamId.OscMix2] = 0.15f;
+                p[ParamId.Pitch1] = Hz(110); p[ParamId.Pitch2] = Hz(165.3); p[ParamId.LfoRate] = Rate(0.4);
+                p[ParamId.Cutoff1] = Cut(1500); p[ParamId.Cutoff2] = Cut(1800); p[ParamId.ReverbMix] = 0.5f; p[ParamId.ReverbAlgo] = 7;
+                p.Connect(Jack.Wave1Out, Jack.Pwm1In, 0.8f); p.Connect(Jack.Wave2Out, Jack.Pwm2In, 0.8f);
+            }),
+            Make("WHISTLING FILTERS", p =>
+            {
+                p[ParamId.Volume1] = 0.45f; p[ParamId.Volume2] = 0.45f; p[ParamId.Reso1] = 1; p[ParamId.Reso2] = 1;
+                p[ParamId.Cutoff1] = Cut(440); p[ParamId.Cutoff2] = Cut(660); p[ParamId.LfoWave1] = 7; p[ParamId.LfoWave2] = 6;
+                p[ParamId.LfoRate] = Rate(0.2); p[ParamId.CutDepth1] = 0.7f; p[ParamId.CutDepth2] = 0.68f;
+                p[ParamId.DelayMix] = 0.5f; p[ParamId.DelayRepeats] = 0.7f; p[ParamId.ReverbMix] = 0.5f;
+            }),
+            Make("DUB SIREN", p =>
+            {
+                p[ParamId.Pitch1] = Hz(330); p[ParamId.OscMix1] = 0; p[ParamId.XWave1] = 0; p[ParamId.OscDepth1] = 0.85f;
+                p[ParamId.LfoWave1] = 2; p[ParamId.LfoRate] = Rate(2.2); p[ParamId.Volume2] = 0.4f; p[ParamId.Pitch2] = Hz(41);
+                p[ParamId.DelayMix] = 0.5f; p[ParamId.DelayRepeats] = 0.8f; p[ParamId.DelayDepth] = 0.58f;
+            }),
+            Make("CROSS PATCH GRIND", p =>
+            {
+                p[ParamId.Pitch1] = Hz(49); p[ParamId.Pitch2] = Hz(73.6); p[ParamId.Cutoff1] = Cut(700); p[ParamId.Cutoff2] = Cut(400);
+                p[ParamId.Reso1] = 0.7f; p[ParamId.Reso2] = 0.75f; p[ParamId.Volume1] = 0.88f;
+                p.Connect(Jack.Drone2Out, Jack.Cutoff1In, 0.5f); p.Connect(Jack.Drone1Out, Jack.Pitch2In, 0.15f);
+                p.Connect(Jack.Wave2Out, Jack.LfoRateIn, 0.4f);
+            }),
+            Make("SLOW TIDE", p =>
+            {
+                p[ParamId.PitchLink] = 1; p[ParamId.Pitch1] = Hz(43.65); p[ParamId.Pitch2] = 0.671f; // an octave up
+                p[ParamId.XWave1] = 0.5f; p[ParamId.XWave2] = 0.5f; p[ParamId.LfoRate] = Rate(0.02);
+                p[ParamId.OscDest1] = 1; p[ParamId.OscDest2] = 1; p[ParamId.OscDepth1] = 0.85f; p[ParamId.OscDepth2] = 0.15f;
+                p[ParamId.Evolve] = 0.6f; p[ParamId.EvolveSpeed] = 0.2f; p[ParamId.ReverbMix] = 0.55f; p[ParamId.ReverbAlgo] = 6;
+            }),
+        ];
+    }
+}

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- Only the host-neutral package, so another front end (e.g. Android) can reuse this project. -->
+    <PackageReference Include="SadConsole" Version="10.10.1" />
+    <ProjectReference Include="../DroneSynth.Core/DroneSynth.Core.csproj" />
+  </ItemGroup>
+</Project>

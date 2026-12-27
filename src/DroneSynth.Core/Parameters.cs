@@ -1,0 +1,152 @@
+namespace DroneSynth.Core;
+
+/// <summary>Every control on the panel. Names are the keys used in preset files, so don't rename them.</summary>
+public enum ParamId
+{
+    LfoWave1, LfoWave2, LfoRate, DestOsc1, DestOsc2, DestFilter1, DestFilter2,
+
+    XWave1, OscMix1, OscDepth1, SubOct1, OscDest1, Pitch1, Reso1, Mode1, CutDepth1, Cutoff1, Volume1,
+    XWave2, OscMix2, OscDepth2, SubOct2, OscDest2, Pitch2, Reso2, Mode2, CutDepth2, Cutoff2, Volume2,
+    HardSync, PitchLink,
+
+    AuxLevel, DelayMix, ReverbMix, PhonesVolume, MainOut,
+    DelayTime, DelayDepth, DelayRepeats, DelayWave,
+    ReverbAlgo, ReverbStereo,
+
+    // Software extras (not on the hardware)
+    Evolve, EvolveSpeed, Glide, KeyTarget, Analog,
+}
+
+public enum ParamKind { Knob, Bipolar, Selector }
+
+/// <summary>Description of one control. Knob values are 0..1 (knob travel); selector values are the option index.</summary>
+public sealed record ParamInfo(ParamId Id, string Name, ParamKind Kind, float Default, string[]? Options,
+    Func<float, string> Format, string Help)
+{
+    public int Steps => Options?.Length ?? 0;
+    public float Max => Options is null ? 1f : Options.Length - 1;
+
+    public float Clamp(float v)
+    {
+        if (!float.IsFinite(v)) return Default;
+        v = Math.Clamp(v, 0f, Max);
+        return Options is null ? v : MathF.Round(v);
+    }
+}
+
+/// <summary>Knob ranges from the DS-2 technical specification, and the table of all controls.</summary>
+public static class Params
+{
+    public const float PitchMin = 27f, PitchMax = 1600f;
+    public const float CutoffMin = 15f, CutoffMax = 12000f;
+    public const float RateMin = 0.02f, RateMax = 70f;
+    public const float DelayMin = 0.070f, DelayMax = 0.450f;
+
+    public static readonly int Count = Enum.GetValues<ParamId>().Length;
+
+    /// <summary>Exponential knob taper. The panel's centre marks (200 Hz pitch, 1 Hz rate) match this curve.</summary>
+    public static float Exp(float x, float min, float max) => min * MathF.Pow(max / min, x);
+    public static float ExpInverse(float value, float min, float max) => MathF.Log(value / min) / MathF.Log(max / min);
+    public static float PitchHz(float x) => Exp(x, PitchMin, PitchMax);
+    public static float CutoffHz(float x) => Exp(x, CutoffMin, CutoffMax);
+    public static float RateHz(float x) => Exp(x, RateMin, RateMax);
+    public static float DelaySeconds(float x) => DelayMin + (DelayMax - DelayMin) * x;
+    /// <summary>Attenuverter: 0..1 travel to -1..+1, squared so that small depths are easy to dial in.</summary>
+    public static float Bipolar(float x) { float b = x * 2f - 1f; return b * MathF.Abs(b); }
+
+    private static readonly ParamInfo[] Table = Build();
+    public static ParamInfo Get(ParamId id) => Table[(int)id];
+    public static IReadOnlyList<ParamInfo> All => Table;
+
+    public static float[] Defaults() => Table.Select(p => p.Default).ToArray();
+
+    public static string Hz(float f) => f switch
+    {
+        >= 10000 => $"{f / 1000:0.0}k",
+        >= 1000 => $"{f / 1000:0.00}k",
+        >= 100 => $"{f:0}",
+        >= 10 => $"{f:0.0}",
+        >= 1 => $"{f:0.00}",
+        _ => $"{f:0.000}",
+    };
+
+    private static string Pct(float v) => $"{v * 100:0}%";
+    private static string Signed(float v)
+    {
+        int p = (int)MathF.Round((v * 2 - 1) * 100);
+        return p > 0 ? $"+{p}" : p.ToString();
+    }
+
+    private static string XWaveText(float v)
+    {
+        if (v < 0.02f) return "SQR";
+        if (v > 0.98f) return "SAW";
+        if (MathF.Abs(v - 0.5f) < 0.02f) return "TRI";
+        return v < 0.5f ? $"S{(1 - 2 * v) * 100:0}T" : $"T{(2 - 2 * v) * 100:0}S";
+    }
+
+    private static ParamInfo[] Build()
+    {
+        var list = new List<ParamInfo>();
+        void Knob(ParamId id, string name, float def, Func<float, string> f, string help) =>
+            list.Add(new(id, name, ParamKind.Knob, def, null, f, help));
+        void Bi(ParamId id, string name, string help) =>
+            list.Add(new(id, name, ParamKind.Bipolar, 0.5f, null, Signed, help));
+        void Sel(ParamId id, string name, int def, string[] o, string help) =>
+            list.Add(new(id, name, ParamKind.Selector, def, o, v => o[Math.Clamp((int)v, 0, o.Length - 1)], help));
+
+        string[] waves = ["I", "II"];
+        Sel(ParamId.LfoWave1, "WAVE I", 1, LfoWaves.Names1, "LFO tap I waveform");
+        Sel(ParamId.LfoWave2, "WAVE II", 1, LfoWaves.Names2, "LFO tap II waveform");
+        Knob(ParamId.LfoRate, "RATE", 0.18f, v => Hz(RateHz(v)), "LFO base rate, 0.02 Hz to 70 Hz");
+        Sel(ParamId.DestOsc1, "OSC I", 0, waves, "Which LFO wave modulates oscillator I");
+        Sel(ParamId.DestOsc2, "OSC II", 1, waves, "Which LFO wave modulates oscillator II");
+        Sel(ParamId.DestFilter1, "FILTER I", 0, waves, "Which LFO wave modulates filter I");
+        Sel(ParamId.DestFilter2, "FILTER II", 1, waves, "Which LFO wave modulates filter II");
+
+        for (int d = 1; d <= 2; d++)
+        {
+            ParamId P(ParamId first) => first + (d - 1) * (ParamId.XWave2 - ParamId.XWave1);
+            Knob(P(ParamId.XWave1), "X-WAVE", 1f, XWaveText, "Crossfade square > triangle > sawtooth");
+            Knob(P(ParamId.OscMix1), "OSC MIX", 0.25f, Pct, "Crossfade main oscillator > square sub oscillator");
+            Bi(P(ParamId.OscDepth1), "LFO DEPTH", "LFO amount to pitch or x-wave (negative inverts)");
+            Sel(P(ParamId.SubOct1), "SUB OSC", 0, ["-1", "-2"], "Sub oscillator one or two octaves down");
+            Sel(P(ParamId.OscDest1), "LFO TO", 0, ["PITCH", "X-WAVE"], "What the oscillator LFO DEPTH knob modulates");
+            Knob(P(ParamId.Pitch1), "PITCH", ExpInverse(d == 1 ? 55f : 55.3f, PitchMin, PitchMax),
+                v => Hz(PitchHz(v)), "Oscillator pitch, 27 Hz to 1.6 kHz");
+            Knob(P(ParamId.Reso1), "RESONANCE", 0.2f, Pct, "Filter resonance; self-oscillates near maximum");
+            Sel(P(ParamId.Mode1), "FILTER", 0, ["LP", "HP"], "Low-pass or high-pass, 12 dB/oct");
+            Bi(P(ParamId.CutDepth1), "LFO DEPTH", "LFO amount to filter cutoff (negative inverts)");
+            Knob(P(ParamId.Cutoff1), "CUTOFF", 0.6f, v => Hz(CutoffHz(v)), "Filter cutoff, 15 Hz to 12 kHz");
+            Knob(P(ParamId.Volume1), "VOL/DRIVE", 0.6f, v => v > 0.8f ? $"D{(v - 0.8f) * 500:0}" : Pct(v),
+                "Drone level; past 80% it drives the amplifier into saturation");
+        }
+        Sel(ParamId.HardSync, "HARD SYNC", 0, ["OFF", "ON"], "Oscillator I restarts oscillator II's cycle");
+        Sel(ParamId.PitchLink, "PITCH LINK", 0, ["OFF", "ON"], "PITCH II becomes an offset from PITCH I (centre = unison)");
+
+        Knob(ParamId.AuxLevel, "AUX LEVEL", 0f, Pct, "Level of the signal at AUX IN");
+        Knob(ParamId.DelayMix, "DELAY", 0.25f, Pct, "Delay dry/wet; 0 is a true bypass");
+        Knob(ParamId.ReverbMix, "REVERB", 0.35f, Pct, "Reverb dry/wet; 0 is a true bypass");
+        Knob(ParamId.PhonesVolume, "VOLUME", 0.6f, Pct, "What you hear; does not change recordings");
+        Knob(ParamId.MainOut, "MAIN OUT", 0.7f, Pct, "Main level: heard, recorded and at the MAIN OUT jack");
+
+        Knob(ParamId.DelayTime, "TIME", 0.8f, v => $"{DelaySeconds(v) * 1000:0}ms", "Delay time, 70 ms to 450 ms");
+        Bi(ParamId.DelayDepth, "LFO DEPTH", "LFO amount to delay time (negative inverts)");
+        Knob(ParamId.DelayRepeats, "REPEATS", 0.4f, Pct, "Delay repeats; self-oscillates near maximum");
+        Sel(ParamId.DelayWave, "WAVE", 0, waves, "Which LFO wave modulates the delay time");
+        Sel(ParamId.ReverbAlgo, "ALGORITHM", 5, Reverb.Names, "Reverb algorithm");
+        Sel(ParamId.ReverbStereo, "REVERB", 0, ["STEREO", "MONO"], "Stereo or mono reverb");
+
+        Knob(ParamId.Evolve, "EVOLVE", 0f, Pct, "Hands-off drift: how far controls wander from where you set them");
+        Knob(ParamId.EvolveSpeed, "SPEED", 0.3f, v => $"{Evolver.Period(v):0}s", "How long one evolve movement takes");
+        Knob(ParamId.Glide, "GLIDE", 0.3f, v => $"{GlideSeconds(v):0.00}s", "Slide time between played notes");
+        Sel(ParamId.KeyTarget, "KEYS", 0, ["BOTH", "I", "II"], "Which drones follow played notes");
+        Sel(ParamId.Analog, "SOUND", 1, ["CLEAN", "ANALOG"], "Clean digital, or drift, saturation and gritty delay");
+
+        for (int i = 0; i < list.Count; i++)
+            if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
+        return list.ToArray();
+    }
+
+    public static float GlideSeconds(float x) => 3f * x * x;
+}

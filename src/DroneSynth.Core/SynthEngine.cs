@@ -1,0 +1,272 @@
+namespace DroneSynth.Core;
+
+/// <summary>
+/// The synthesizer. The UI thread writes controls with <see cref="Load"/>/<see cref="SetParam"/>/<see cref="SetCables"/>;
+/// the audio thread calls <see cref="Process"/>. Neither side locks. Patch signals are in volts, as on the hardware.
+/// </summary>
+public sealed class SynthEngine
+{
+    public const int SampleRate = 48000;
+    private const int Over = 4, ControlBlock = 32;
+    private const float OscVolts = 3.25f, LfoVolts = 3.6f; // 6.5 Vpp drone out, 7.2 Vpp LFO out
+
+    private sealed class Voice(uint seed)
+    {
+        public Oscillator Osc;
+        public StateFilter Filter;
+        public readonly Decimator Decimator = new();
+        public Noise Noise = new(seed);
+        public float Drift, DriftTarget, DcIn, DcOut;
+        public int DriftCount;
+        // Per-sample settings used by the oversampled loop
+        public float Dt, X, Width, Mix, G, K, Gain, Drive;
+        public int Sub;
+        public bool HighPass;
+    }
+
+    private readonly float[] _target = Params.Defaults();
+    private readonly float[] _smooth = Params.Defaults();
+    /// <summary>Control values including evolve movement, for display.</summary>
+    public float[] Effective { get; } = Params.Defaults();
+    private volatile Cable[] _cables = [];
+    private volatile float _keyVolts;
+    private readonly Voice[] _voices = [new(1234567), new(7654321)];
+    private readonly Delay _delay = new(SampleRate);
+    private readonly Reverb _reverb = new(SampleRate);
+    private readonly Evolver _evolver = new((uint)Environment.TickCount | 1);
+    private readonly float[] _volts = new float[Jacks.Count];
+    private double _lfoPhase;
+    private float _key, _resetPrev, _startup;
+
+    /// <summary>Recent output for the displays.</summary>
+    public ScopeBuffer ScopeLeft { get; } = new();
+    public ScopeBuffer ScopeRight { get; } = new();
+    public ScopeBuffer Scope1 { get; } = new();
+    public ScopeBuffer Scope2 { get; } = new();
+
+    /// <summary>LFO outputs, -1..+1, for the rate lights.</summary>
+    public float Lfo1 { get; private set; }
+    public float Lfo2 { get; private set; }
+    public float LfoPhase => (float)_lfoPhase;
+    private float _peakL, _peakR;
+    /// <summary>Optional receiver for the main out (before the VOLUME knob); called on the audio thread.</summary>
+    public WavRecorder? Recorder { get => _recorder; set => _recorder = value; }
+    private volatile WavRecorder? _recorder;
+    public volatile bool Muted;
+
+    public void SetParam(ParamId id, float value) => _target[(int)id] = Params.Get(id).Clamp(value);
+    public void SetCables(IEnumerable<Cable> cables) => _cables = cables.ToArray();
+    public void Load(Patch p)
+    {
+        foreach (var info in Params.All) SetParam(info.Id, p[info.Id]);
+        SetCables(p.Cables);
+    }
+
+    /// <summary>Note control in volts (1 V/oct). 0 V, middle C, leaves the PITCH knobs as set.</summary>
+    public float KeyVolts { get => _keyVolts; set => _keyVolts = value; }
+
+    /// <summary>Peak main out level since the last call.</summary>
+    public (float L, float R) TakePeaks() { var p = (_peakL, _peakR); _peakL = _peakR = 0; return p; }
+
+    /// <summary>Fills interleaved stereo output. <paramref name="aux"/> is optional mono external audio.</summary>
+    public void Process(Span<float> output, ReadOnlySpan<float> aux = default)
+    {
+        int frames = output.Length / 2;
+        for (int start = 0; start < frames; start += ControlBlock)
+        {
+            int n = Math.Min(ControlBlock, frames - start);
+            _evolver.Apply(_target, Effective, (float)n / SampleRate);
+            Block(output.Slice(start * 2, n * 2), aux.Length >= start + n ? aux.Slice(start, n) : default);
+        }
+        _recorder?.Write(output);
+        ApplyListeningVolume(output);
+    }
+
+    private float _listen;
+    private void ApplyListeningVolume(Span<float> output)
+    {
+        float v = Muted ? 0f : _target[(int)ParamId.PhonesVolume];
+        v = v * v * 1.6f;
+        for (int i = 0; i < output.Length; i += 2)
+        {
+            _listen += (v - _listen) * 0.002f;
+            output[i] = Limit(output[i] * _listen);
+            output[i + 1] = Limit(output[i + 1] * _listen);
+        }
+    }
+
+    /// <summary>Transparent up to 0.7, then bends smoothly to a ceiling of 1.</summary>
+    private static float Limit(float x)
+    {
+        float a = MathF.Abs(x);
+        return a <= 0.7f ? x : MathF.CopySign(0.7f + 0.3f * MathF.Tanh((a - 0.7f) / 0.3f), x);
+    }
+
+    private float P(ParamId id) => _smooth[(int)id];
+    private bool On(ParamId id) => _target[(int)id] >= 0.5f;
+
+    private void Block(Span<float> output, ReadOnlySpan<float> aux)
+    {
+        var cables = _cables;
+        bool analog = On(ParamId.Analog), stereo = !On(ParamId.ReverbStereo);
+        bool sync = On(ParamId.HardSync), link = On(ParamId.PitchLink);
+        int wave1 = (int)_target[(int)ParamId.LfoWave1], wave2 = (int)_target[(int)ParamId.LfoWave2];
+        int algo = (int)_target[(int)ParamId.ReverbAlgo], keys = (int)_target[(int)ParamId.KeyTarget];
+        float glide = Params.GlideSeconds(_target[(int)ParamId.Glide]);
+        float glideCoef = glide < 0.002f ? 1f : 1f - MathF.Exp(-4f / (glide * SampleRate));
+        bool auxPatched = cables.Any(c => c.To == Jack.AuxIn);
+        Span<float> cv = stackalloc float[Jacks.Count];
+
+        for (int s = 0; s < output.Length / 2; s++)
+        {
+            for (int i = 0; i < _smooth.Length; i++) _smooth[i] += (Effective[i] - _smooth[i]) * 0.004f;
+            _key += (_keyVolts - _key) * glideCoef;
+
+            // Patch bay. Outputs hold last sample's voltage, so feedback patches are fine.
+            cv.Clear();
+            foreach (var c in cables) cv[(int)c.To] += _volts[(int)c.From] * c.Level;
+
+            // LFO
+            float reset = cv[(int)Jack.LfoResetIn];
+            if (reset >= 0.7f && _resetPrev < 0.7f) _lfoPhase = 0;
+            _resetPrev = reset;
+            float rate = Params.RateHz(P(ParamId.LfoRate)) * MathF.Pow(2f, Math.Clamp(cv[(int)Jack.LfoRateIn], -7.5f, 7.5f));
+            _lfoPhase += Math.Clamp(rate, 0.006f, 140f) / (double)SampleRate;
+            if (_lfoPhase >= 1) _lfoPhase -= 1;
+            float l1 = LfoWaves.Eval(1, wave1, (float)_lfoPhase), l2 = LfoWaves.Eval(2, wave2, (float)_lfoPhase);
+            Lfo1 = l1; Lfo2 = l2;
+            _volts[(int)Jack.Wave1Out] = l1 * LfoVolts;
+            _volts[(int)Jack.Wave2Out] = l2 * LfoVolts;
+
+            Prepare(0, link, keys, l1, l2, analog, cv);
+            Prepare(1, link, keys, l1, l2, analog, cv);
+            Voice a = _voices[0], b = _voices[1];
+            for (int j = 0; j < Over; j++)
+            {
+                Render(a, -1f, analog);
+                Render(b, sync ? a.Osc.WrapFraction : -1f, analog);
+            }
+            float d1 = Finish(a), d2 = Finish(b);
+            _volts[(int)Jack.Drone1Out] = d1 * OscVolts;
+            _volts[(int)Jack.Drone2Out] = d2 * OscVolts;
+
+            // Mixer and effects
+            float auxIn = auxPatched ? cv[(int)Jack.AuxIn] / OscVolts : aux.IsEmpty ? 0f : aux[s];
+            float level = P(ParamId.AuxLevel);
+            float x = (d1 + d2) * 0.5f + auxIn * level * level;
+            if (analog) x = 1.8f * MathF.Tanh(x / 1.8f);
+
+            float dm = P(ParamId.DelayMix);
+            float mod = (On(ParamId.DelayWave) ? l2 : l1) * Params.Bipolar(P(ParamId.DelayDepth));
+            float wet = _delay.Step(x, Params.DelaySeconds(P(ParamId.DelayTime)) * MathF.Pow(2f, mod), P(ParamId.DelayRepeats), analog);
+            if (dm > 0.0005f) x = Mix(x, wet, dm);
+
+            float rm = P(ParamId.ReverbMix), left = x, right = x;
+            var (rl, rr) = _reverb.Step(x, algo);
+            if (rm > 0.0005f)
+            {
+                if (!stereo) rl = rr = (rl + rr) * 0.5f;
+                left = Mix(x, rl, rm);
+                right = Mix(x, rr, rm);
+            }
+
+            if (!float.IsFinite(left + right)) { Recover(); left = right = 0f; }
+            _startup = MathF.Min(1f, _startup + 1f / (0.05f * SampleRate)); // fade in, no click at launch
+            float main = P(ParamId.MainOut);
+            main = main * main * 1.6f * _startup;
+            left = Limit(left * main);
+            right = Limit(right * main);
+            // 5 Vpp at the MAIN OUT jack
+            _volts[(int)Jack.MainOut] = _volts[(int)Jack.PhonesOut] = (left + right) * 1.25f;
+
+            output[s * 2] = left;
+            output[s * 2 + 1] = right;
+            _peakL = MathF.Max(_peakL, MathF.Abs(left));
+            _peakR = MathF.Max(_peakR, MathF.Abs(right));
+            ScopeLeft.Write(left); ScopeRight.Write(right); Scope1.Write(d1); Scope2.Write(d2);
+        }
+    }
+
+    /// <summary>Equal-power crossfade; exactly dry at 0 and exactly wet at 1.</summary>
+    private static float Mix(float dry, float wet, float m)
+    {
+        float angle = m * (MathF.PI / 2f);
+        return dry * MathF.Cos(angle) + wet * MathF.Sin(angle);
+    }
+
+    private void Prepare(int i, bool link, int keys, float l1, float l2, bool analog, Span<float> cv)
+    {
+        var v = _voices[i];
+        int o = i * (ParamId.XWave2 - ParamId.XWave1);
+        float Val(ParamId id) => _smooth[(int)id + o];
+        int jack = i * (Jack.Pitch2In - Jack.Pitch1In);
+
+        // Oscillator
+        float knob = P(ParamId.Pitch1 + o);
+        if (i == 1 && link) knob = P(ParamId.Pitch1) + knob - 0.5f;
+        float oscLfo = (On(ParamId.DestOsc1 + i) ? l2 : l1) * Params.Bipolar(Val(ParamId.OscDepth1));
+        bool toWave = On(ParamId.OscDest1 + o);
+        float octaves = Math.Clamp(cv[(int)Jack.Pitch1In + jack], -4f, 7.5f);
+        if (!toWave) octaves += oscLfo * LfoVolts;
+        if (keys == 0 || keys == i + 1) octaves += _key;
+        if (analog)
+        {
+            if (--v.DriftCount <= 0) { v.DriftTarget = v.Noise.Next() * 0.004f; v.DriftCount = 60000; } // ±5 cents
+            v.Drift += (v.DriftTarget - v.Drift) * 0.00002f;
+            octaves += v.Drift;
+        }
+        float hz = Math.Clamp(Params.PitchHz(knob) * MathF.Pow(2f, octaves), 1f, 22000f);
+        v.Dt = hz / (SampleRate * Over);
+        v.X = Math.Clamp(Val(ParamId.XWave1) + (toWave ? oscLfo : 0f), 0f, 1f);
+        v.Width = Math.Clamp(0.5f + cv[(int)Jack.Pwm1In + jack] * 0.125f, 0.05f, 0.95f);
+        v.Mix = Val(ParamId.OscMix1);
+        v.Sub = On(ParamId.SubOct1 + o) ? 2 : 1;
+
+        // Filter
+        float cutLfo = (On(ParamId.DestFilter1 + i) ? l2 : l1) * Params.Bipolar(Val(ParamId.CutDepth1));
+        float cutOct = Math.Clamp(cv[(int)Jack.Cutoff1In + jack], -4f, 7f) + cutLfo * 5f;
+        float fc = Math.Clamp(Params.CutoffHz(Val(ParamId.Cutoff1)) * MathF.Pow(2f, cutOct), 15f, 22000f);
+        v.G = MathF.Tan(MathF.PI * fc / (SampleRate * Over));
+        float r = Val(ParamId.Reso1);
+        v.K = 1.45f * (1f - r) * (1f - r) - 0.08f * r * r * r * r; // below zero = self-oscillation
+        v.HighPass = On(ParamId.Mode1 + o);
+
+        // Amplifier: clean to 3 o'clock (80% of travel), then up to 5x into saturation
+        float vol = Val(ParamId.Volume1), clean = MathF.Min(vol / 0.8f, 1f);
+        v.Gain = clean * clean;
+        v.Drive = vol > 0.8f ? 1f + (vol - 0.8f) * 20f : 1f;
+    }
+
+    private static void Render(Voice v, float sync, bool analog)
+    {
+        float x = v.Osc.Step(v.Dt, v.X, v.Width, v.Mix, v.Sub, sync);
+        x += v.Noise.Next() * (analog ? 0.0015f : 1e-6f);
+        if (analog) x = 1.3f * MathF.Tanh(x / 1.3f);
+        x = v.Filter.Step(x, v.G, v.K, v.HighPass, analog);
+        // Blends in the saturated path over the first part of the drive range.
+        if (v.Drive > 1f)
+        {
+            float amount = MathF.Min(1f, (v.Drive - 1f) * 1.5f);
+            x += (MathF.Tanh(x * v.Drive) - x) * amount;
+        }
+        v.Decimator.Push(x * v.Gain);
+    }
+
+    private static float Finish(Voice v)
+    {
+        float x = v.Decimator.Read();
+        // AC coupling at about 5 Hz
+        v.DcOut = x - v.DcIn + 0.99935f * v.DcOut;
+        v.DcIn = x;
+        return v.DcOut;
+    }
+
+    /// <summary>Clears all signal state if a value ever goes out of range, so the sound comes back.</summary>
+    private void Recover()
+    {
+        foreach (var v in _voices) { v.Filter.Reset(); v.DcIn = v.DcOut = 0; for (int i = 0; i < 64; i++) v.Decimator.Push(0); }
+        Array.Clear(_volts);
+        _delay.Reset();
+        _reverb.Clear();
+    }
+}
