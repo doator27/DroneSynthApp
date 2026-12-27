@@ -96,6 +96,10 @@ clock), Lines, Song, Play and Mix.
   remembered. Arab, Iranian, gamelan and Thai scales use their own in-between tuning (gamelan tunings differ from place to place; these are typical).
 - **Random** on Lines makes a new bass, lead or chords that fits the other lines; **Random all** redoes the three together. With **Any note**,
   some of the notes step outside the key. Motion > Steps has the same for the drones.
+- **Note lengths** on Lines: drag a note sideways to stretch it, from a 64th up to a whole bar, or use − and + at the top right. A stretched note
+  holds its level and then ends; **Fade** lets it die away by Decay as before. Drag up or down for the pitch.
+- **1/16, 1/32, 1/64** sets the grid of the note page and of recording. On the finer ones the numbers beside it choose which part of the bar you
+  see. Recording keeps how long you held each key. The arpeggio goes to 1/64 too. Drums stay on sixteenths.
 - Drum steps: tap for hit, loud, maybe, off; swipe to paint. Notes: tap to add, drag up or down for pitch, hold to remove.
 - Cables: drag from a source to a control, then set its strength below.
 - The name at the top opens presets. The three dots have recording, live input, the full-screen display and updates.

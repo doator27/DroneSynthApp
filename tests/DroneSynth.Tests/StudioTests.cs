@@ -143,6 +143,30 @@ public sealed class StudioTests : IDisposable
         Assert.True(app.EditPattern.Notes[1, 1].IsRest);
     }
 
+    [Theory]
+    [InlineData(0, 4, 8)]   // nearest sixteenth, 0.45 s is about two
+    [InlineData(2, 5, 7)]   // nearest 64th
+    public void RecordingKeepsHowLongAKeyWasHeld(int grid, int tick, int length)
+    {
+        using var app = new Controller(new SynthEngine(), new PresetStore(_dir));
+        app.Load(Quiet(60, false)); // a 64th is 1/16 s
+        app.Set(ParamId.KeyTarget, 4);
+        app.Set(ParamId.LiveRecord, 1);
+        app.Set(ParamId.NoteGrid, grid);
+        Run(app.Engine, 1);
+        app.Set(ParamId.Play, 1);
+        Run(app.Engine, 0.32f);
+        app.NoteOn(64);
+        Run(app.Engine, 0.45f);
+        app.NoteOff(64);
+        Run(app.Engine, 0.1f);
+        app.Update();
+        Assert.Equal(new NoteStep(64, Length: (byte)length), app.EditPattern.Ticks[1, tick]);
+        Assert.Single(Enumerable.Range(0, 64), t => !app.EditPattern.Ticks[1, t].IsRest);
+        app.Undo(); // note and length together
+        Assert.True(app.EditPattern.Ticks[1, tick].IsRest);
+    }
+
     [Fact]
     public void PlayingALineLeavesTheDronesAlone()
     {

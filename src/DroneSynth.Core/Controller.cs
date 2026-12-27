@@ -269,7 +269,10 @@ public sealed class Controller : IDisposable
         while (Engine.Groove.Recorded.TryDequeue(out var n))
         {
             long now = Environment.TickCount64;
-            Edit(_ => Patch.Groove[n.Pattern].Notes[n.Line, n.Step] = new((byte)Math.Clamp(n.Note, NoteStep.Lowest, NoteStep.Highest)), now - _lastRecorded > 3000);
+            byte note = (byte)Math.Clamp(n.Note, NoteStep.Lowest, NoteStep.Highest);
+            var ticks = Patch.Groove[n.Pattern].Ticks;
+            if (n.Length == 0) Edit(_ => ticks[n.Line, n.Tick] = new(note), now - _lastRecorded > 3000);
+            else if (ticks[n.Line, n.Tick].Note == note) Edit(_ => ticks[n.Line, n.Tick] = ticks[n.Line, n.Tick] with { Length = (byte)n.Length }, false);
             _lastRecorded = now;
         }
     }
@@ -338,15 +341,27 @@ public sealed class Controller : IDisposable
         if (EditPattern.Drums[drum, step] != hit) Edit(p => p.Drums[drum, step] = hit, newUndo);
     }
 
-    public void SetNote(int line, int step, NoteStep note, bool newUndo = true)
+    /// <summary>Changes the note on a sixteenth.</summary>
+    public void SetNote(int line, int step, NoteStep note, bool newUndo = true) => SetTick(line, step * Groove.TicksPerStep, note, newUndo);
+
+    /// <summary>Changes the note on a 64th.</summary>
+    public void SetTick(int line, int tick, NoteStep note, bool newUndo = true)
     {
         if (!note.IsRest) _lastNote[line] = note.Note;
-        if (EditPattern.Notes[line, step] != note) Edit(p => p.Notes[line, step] = note, newUndo);
+        if (EditPattern.Ticks[line, tick] != note) Edit(p => p.Ticks[line, tick] = note, newUndo);
+    }
+
+    /// <summary>Removes every note that starts in a sixteenth.</summary>
+    public void ClearNotes(int line, int step)
+    {
+        if (Enumerable.Range(step * Groove.TicksPerStep, Groove.TicksPerStep).Any(t => !EditPattern.Ticks[line, t].IsRest))
+            Edit(p => { for (int t = 0; t < Groove.TicksPerStep; t++) p.Ticks[line, step * Groove.TicksPerStep + t] = default; });
     }
 
     /// <summary>Switches a step on, with the note last used in that line, or off.</summary>
-    public void ToggleNote(int line, int step) =>
-        SetNote(line, step, EditPattern.Notes[line, step].IsRest ? new(_lastNote[line]) : default);
+    public void ToggleNote(int line, int step) => ToggleTick(line, step * Groove.TicksPerStep);
+    public void ToggleTick(int line, int tick) =>
+        SetTick(line, tick, EditPattern.Ticks[line, tick].IsRest ? new(_lastNote[line]) : default);
 
     /// <summary>The step's note moved by a number of scale notes (semitones with scale lock off). A rest is switched on first.</summary>
     public NoteStep Moved(int line, NoteStep note, int by)

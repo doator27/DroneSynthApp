@@ -245,7 +245,7 @@ public sealed class SynthPanel : ScreenSurface
     private void ClearStep(Widget? w)
     {
         if (w is DrumCell d) _app.SetDrum(d.Drum, d.Step, Hit.Off);
-        else if (w is NoteCell n) _app.SetNote(n.Line, n.Step, default);
+        else if (w is NoteCell n) _app.ClearNotes(n.Line, n.Step);
         else if (w is SongCell s) _app.SetSong(s.Step, default);
     }
 

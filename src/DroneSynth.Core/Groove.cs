@@ -5,9 +5,13 @@ namespace DroneSynth.Core;
 /// <summary>What a drum does on a step. Maybe plays about half the time.</summary>
 public enum Hit : byte { Off, On, Accent, Maybe }
 
-/// <summary>One step of a synth line. Note is a MIDI number; 0 is a rest.</summary>
-public readonly record struct NoteStep(byte Note, bool Accent = false, bool Slide = false)
+/// <summary>
+/// One note of a synth line. Note is a MIDI number; 0 is a rest. Length is in 64ths of a bar; 0 lets the note fade by the line's DECAY.
+/// </summary>
+public readonly record struct NoteStep(byte Note, bool Accent = false, bool Slide = false, byte Length = 0)
 {
+    /// <summary>A whole bar of 4/4.</summary>
+    public const int Longest = 64;
     public const int Lowest = 24, Highest = 96;
     public bool IsRest => Note == 0;
 }
@@ -22,16 +26,19 @@ public readonly record struct SongSlot(byte Pattern, byte Bars = 1, Parts Parts 
     public override string ToString() => Pattern == 0 ? "-" : $"{(char)('A' + Pattern - 1)}{Bars}{(Parts == Parts.All ? "" : ":" + Parts)}";
 }
 
-/// <summary>One bar: eight drums, four samples and three synth lines, sixteen steps each. Samples are the last drum rows.</summary>
+/// <summary>One bar: eight drums, four samples and three synth lines. Drums have sixteen steps, lines sixty-four. Samples are the last drum rows.</summary>
 public sealed class Pattern
 {
     public Hit[,] Drums { get; } = new Hit[Groove.RowCount, Groove.Steps];
-    public NoteStep[,] Notes { get; } = new NoteStep[Groove.LineCount, Groove.Steps];
+    /// <summary>The lines' notes on every 64th.</summary>
+    public NoteStep[,] Ticks { get; } = new NoteStep[Groove.LineCount, Groove.Ticks];
+    /// <summary>The lines' notes that start on a sixteenth.</summary>
+    public SixteenthNotes Notes => new(Ticks);
 
     public void CopyFrom(Pattern other)
     {
         Array.Copy(other.Drums, Drums, Drums.Length);
-        Array.Copy(other.Notes, Notes, Notes.Length);
+        Array.Copy(other.Ticks, Ticks, Ticks.Length);
     }
 
     /// <summary>Sets a drum from text: x hit, X accent, ? maybe, anything else off. Short text repeats.</summary>
@@ -42,18 +49,27 @@ public sealed class Pattern
         return this;
     }
 
-    /// <summary>Sets a line from text: MIDI numbers with optional ! (accent) and ~ (slide), or - for a rest.</summary>
+    /// <summary>Sets a line from text: MIDI numbers with optional ! (accent), ~ (slide) and :length in 64ths, or - for a rest. A slash splits a sixteenth into 64ths.</summary>
     public Pattern Line(int line, string steps)
     {
         var parts = steps.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         for (int i = 0; i < Groove.Steps && parts.Length > 0; i++)
         {
-            string s = parts[i % parts.Length];
-            bool ok = int.TryParse(s.TrimEnd('!', '~'), out int n) && n is >= NoteStep.Lowest and <= NoteStep.Highest;
-            Notes[line, i] = ok ? new((byte)n, s.Contains('!'), s.Contains('~')) : default;
+            var fine = parts[i % parts.Length].Split('/');
+            for (int t = 0; t < Groove.TicksPerStep; t++) Ticks[line, i * Groove.TicksPerStep + t] = t < fine.Length ? Read(fine[t]) : default;
         }
         return this;
     }
+
+    private static NoteStep Read(string s)
+    {
+        var bits = s.Split(':');
+        if (!int.TryParse(bits[0].TrimEnd('!', '~'), out int n) || n is < NoteStep.Lowest or > NoteStep.Highest) return default;
+        int length = bits.Length > 1 && int.TryParse(bits[1], out int l) ? Math.Clamp(l, 0, NoteStep.Longest) : 0;
+        return new((byte)n, bits[0].Contains('!'), bits[0].Contains('~'), (byte)length);
+    }
+
+    public void ClearLine(int line) { for (int t = 0; t < Groove.Ticks; t++) Ticks[line, t] = default; }
 
     public string DrumText(int drum)
     {
@@ -62,14 +78,31 @@ public sealed class Pattern
         return s.ToString();
     }
 
-    public string LineText(int line) => string.Join(' ', Enumerable.Range(0, Groove.Steps).Select(i => Notes[line, i])
-        .Select(n => n.IsRest ? "-" : $"{n.Note}{(n.Accent ? "!" : "")}{(n.Slide ? "~" : "")}"));
+    public string LineText(int line) => string.Join(' ', Enumerable.Range(0, Groove.Steps).Select(i =>
+        string.Join('/', Enumerable.Range(0, Groove.TicksPerStep).Select(t => Ticks[line, i * Groove.TicksPerStep + t])
+            .Select(n => n.IsRest ? "-" : $"{n.Note}{(n.Accent ? "!" : "")}{(n.Slide ? "~" : "")}{(n.Length > 0 ? $":{n.Length}" : "")}")) is var s
+            && s.EndsWith("/-/-/-") ? s[..^6] : s));
+}
+
+/// <summary>A pattern's notes counted in sixteenths.</summary>
+public readonly struct SixteenthNotes(NoteStep[,] ticks) : IEnumerable<NoteStep>
+{
+    public NoteStep this[int line, int step]
+    {
+        get => ticks[line, step * Groove.TicksPerStep];
+        set => ticks[line, step * Groove.TicksPerStep] = value;
+    }
+    public IEnumerator<NoteStep> GetEnumerator()
+    {
+        for (int l = 0; l < Groove.LineCount; l++) for (int s = 0; s < Groove.Steps; s++) yield return this[l, s];
+    }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 /// <summary>The four patterns and the song that belong to a sound.</summary>
 public sealed class Groove
 {
-    public const int DrumCount = 8, LineCount = 3, Steps = 16, PatternCount = 4, SampleCount = 4, RowCount = DrumCount + SampleCount, SongLength = 16;
+    public const int DrumCount = 8, LineCount = 3, Steps = 16, TicksPerStep = 4, Ticks = Steps * TicksPerStep, PatternCount = 4, SampleCount = 4, RowCount = DrumCount + SampleCount, SongLength = 16;
     public static readonly string[] DrumNames = ["KICK", "SNARE", "CLAP", "HAT", "OPENHAT", "TOM", "RIM", "BELL", "SMP 1", "SMP 2", "SMP 3", "SMP 4"];
     public static readonly string[] LineNames = ["BASS", "LEAD", "CHORDS"];
     /// <summary>The note a step gets when it is first switched on.</summary>
@@ -130,7 +163,7 @@ public static class GrooveMaker
     /// <summary>New bass, lead and chords that belong together. See <see cref="Line"/>.</summary>
     public static void Lines(Random r, Pattern p, int scale, int root, bool stray = false)
     {
-        for (int l = 0; l < Groove.LineCount; l++) for (int i = 0; i < Groove.Steps; i++) p.Notes[l, i] = default;
+        for (int l = 0; l < Groove.LineCount; l++) p.ClearLine(l);
         foreach (int l in new[] { 2, 0, 1 }) Line(r, p, l, scale, root, stray); // chords first: the others follow them
     }
 
@@ -160,6 +193,8 @@ public static class GrooveMaker
         int[] walk = [0, r.Next(size)];
         for (int half = 0; half < 2 && line != 1; half++)
             if (p.Notes[line == 0 ? 2 : 0, half * 8] is { IsRest: false } other) walk[half] = Degree(other.Note);
+        p.ClearLine(line);
+        var notes = p.Notes;
         double busy = 0.25 + r.NextDouble() * 0.45;
         int at = r.Next(size), fifth = Array.FindIndex(Scales.All[scale].Notes, n => n is >= 5 and <= 7);
         for (int i = 0; i < Groove.Steps; i++)
@@ -170,18 +205,18 @@ public static class GrooveMaker
             {
                 case 0:
                     int jump = Chance(0.2) ? size : Chance(0.2) && fifth > 0 ? fifth : Chance(0.15) ? 1 : 0;
-                    p.Notes[0, i] = i % 8 == 0 ? new(Note(half), Chance(0.5)) : Chance(beat ? busy + 0.2 : busy) ? new(Note(half + jump), beat && Chance(0.4), Chance(0.2)) : default;
+                    notes[0, i] = i % 8 == 0 ? new(Note(half), Chance(0.5)) : Chance(beat ? busy + 0.2 : busy) ? new(Note(half + jump), beat && Chance(0.4), Chance(0.2)) : default;
                     break;
                 case 1:
                     at = Math.Clamp(at + r.Next(-2, 3), -2, size + 2);
                     if (i == 0 && Chance(0.5)) at = 0;
-                    p.Notes[1, i] = Chance(i % 2 == 0 ? busy + 0.15 : busy * 0.5) ? new(Note(at), Chance(0.2), Chance(0.12)) : default;
+                    notes[1, i] = Chance(i % 2 == 0 ? busy + 0.15 : busy * 0.5) ? new(Note(at), Chance(0.2), Chance(0.12)) : default;
                     break;
                 default:
-                    p.Notes[2, i] = i % 8 == 0 ? new(Note(half)) : i % 8 == 6 && Chance(busy * 0.4) ? new(Note(half)) : default;
+                    notes[2, i] = i % 8 == 0 ? new(Note(half)) : i % 8 == 6 && Chance(busy * 0.4) ? new(Note(half)) : default;
                     break;
             }
         }
-        if (line == 1 && Enumerable.Range(0, Groove.Steps).All(i => p.Notes[1, i].IsRest)) p.Notes[1, 0] = new(Note(at));
+        if (line == 1 && Enumerable.Range(0, Groove.Steps).All(i => notes[1, i].IsRest)) notes[1, 0] = new(Note(at));
     }
 }

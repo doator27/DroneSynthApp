@@ -98,6 +98,54 @@ public sealed class GrooveTests : IDisposable
         Assert.InRange(crossings, hz - 1.5f, hz + 1.5f);
     }
 
+    private static float[] Held(string notes, int bpm, float seconds, Action<Patch>? change = null)
+    {
+        var p = Quiet(bpm);
+        p.Groove[0].Line(1, notes);
+        p[ParamId.LineWave2] = 0.5f; p[ParamId.LineChord2] = 0; p[ParamId.LineDecay2] = 0.3f; p[ParamId.LineCutoff2] = 0.9f; p[ParamId.LineReso2] = 0; p[ParamId.LineAttack2] = 0;
+        change?.Invoke(p);
+        return Render(p, seconds);
+    }
+
+    [Fact]
+    public void LongNotesHoldTheirLevelThenEnd()
+    {
+        // At 60 bpm a 64th is 1/16 s, or 3000 samples.
+        var x = Held("69:32 - - - - - - - - - - - - - - -", 60, 3);
+        float early = Peak(x[60000..62000]), late = Peak(x[92000..94000]);
+        Assert.InRange(late, early * 0.97f, early * 1.03f);
+        Assert.True(early > 0.02f && Peak(x[110000..]) < early * 0.01f);
+        Assert.True(Peak(Held("69 - - - - - - - - - - - - - - -", 60, 3)[92000..94000]) < early * 0.05f); // without a length it fades
+        // A slow attack ends on time as well, and a whole bar runs into the next.
+        Assert.True(Peak(Held("69:4 - - - - - - - - - - - - - - -", 60, 2, p => p[ParamId.LineAttack2] = 1)[40000..]) < 0.001f);
+        Assert.True(Peak(Held("69:64 - - - - - - - - - - - - - - -", 60, 5)[185000..191000]) > early * 0.9f);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(1f)]
+    public void SixtyFourthsStartOnTimeAndSwingWithTheirSixteenth(float swing)
+    {
+        // Notes on the 1st, 2nd and 4th 64ths of step 1, and the 3rd of step 2.
+        var x = Held("69:1/69:1/-/69:1 -/-/69:1 - - - - - - - - - - - - - -", 60, 0.6f, p => p[ParamId.Swing] = swing);
+        float shift = swing * 0.6f, first = (1 + shift) * 3000, second = (1 - shift) * 3000, step2 = (1 + shift) * 12000;
+        // Each one is louder just after it starts than just before.
+        foreach (float at in new[] { first, 3 * first, step2 + 2 * second })
+            Assert.True(Peak(x[(int)(at + 100)..(int)(at + 700)]) > 1.15f * Peak(x[(int)(at - 400)..(int)at]), $"nothing starts at {at}");
+    }
+
+    [Fact]
+    public void StoppingEndsAHeldNote()
+    {
+        var p = Quiet(60);
+        p.Groove[0].Line(1, "69:64 - - - - - - - - - - - - - - -");
+        var e = new SynthEngine();
+        Assert.True(Peak(Render(p, 1, e)[40000..]) > 0.01f);
+        p[ParamId.Play] = 0;
+        Render(p, 0.5f, e);
+        Assert.True(Peak(Render(p, 0.5f, e)) < 0.001f);
+    }
+
     [Fact]
     public void LoopPlaysPatternsInTurnAndPatternChangesWaitForTheBar()
     {
@@ -179,11 +227,14 @@ public sealed class GrooveTests : IDisposable
     public void PatternsSurviveSavingAndOldOrDamagedFilesLoad()
     {
         var p = new Patch();
-        p.Groove[2].Drum(4, "x.X?").Line(1, "60! - 62~ 64!~");
+        p.Groove[2].Drum(4, "x.X?").Line(1, "60! - 62~ 64!~ 50:12 -/61:1/-/63!:64");
         var q = Patch.FromJson(p.ToJson());
-        for (int i = 0; i < 4; i++) { Assert.Equal(p.Groove[i].Drums, q.Groove[i].Drums); Assert.Equal(p.Groove[i].Notes, q.Groove[i].Notes); }
+        for (int i = 0; i < 4; i++) { Assert.Equal(p.Groove[i].Drums, q.Groove[i].Drums); Assert.Equal(p.Groove[i].Ticks, q.Groove[i].Ticks); }
         Assert.Equal(Hit.Maybe, q.Groove[2].Drums[4, 3]);
         Assert.Equal(new NoteStep(64, true, true), q.Groove[2].Notes[1, 3]);
+        Assert.Equal(new NoteStep(50, Length: 12), q.Groove[2].Notes[1, 4]);
+        Assert.Equal(new NoteStep(61, Length: 1), q.Groove[2].Ticks[1, 21]);
+        Assert.Equal(new NoteStep(63, true, Length: 64), q.Groove[2].Ticks[1, 23]);
 
         Assert.True(Patch.FromJson("""{"Name":"OLD","Values":{}}""").Groove[0].Notes[0, 0].IsRest);
         var odd = Patch.FromJson("""{"Patterns":[null,{"Drums":{"KICK":null,"GONG":"x"},"Lines":{"BASS":"999 abc 40"}}]}""");

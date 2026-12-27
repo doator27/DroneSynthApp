@@ -49,7 +49,7 @@ public enum ParamId
     GroupReverb1, GroupReverb2, GroupReverb3, GroupReverb4, GroupReverb5, GroupReverb6,
     GroupMute1, GroupMute2, GroupMute3, GroupMute4, GroupMute5, GroupMute6,
     GroupSolo1, GroupSolo2, GroupSolo3, GroupSolo4, GroupSolo5, GroupSolo6,
-    KeyLock,
+    KeyLock, NoteGrid,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -259,6 +259,7 @@ public static class Params
         Each(ParamId.GroupMute1, "MUTE", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Silences the group"));
         Each(ParamId.GroupSolo1, "SOLO", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Only groups with solo on are heard"));
         Sel(ParamId.KeyLock, "STAY IN KEY", 0, onOff, "Keeps everything you play, write or make at random in the chosen key");
+        Sel(ParamId.NoteGrid, "GRID", 0, ["1/16", "1/32", "1/64"], "The shortest step shown on the note pages and used when recording");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
@@ -295,5 +296,5 @@ public static class Params
     private static string SecondsText(float s) => s < 10f ? $"{s:0.0}s" : s < 100f ? $"{s:0}s" : $"{s / 60:0.0}m";
 
     /// <summary>Settings about how you listen and play, left alone when another sound is loaded.</summary>
-    public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep, ParamId.LiveRecord, ParamId.Hold];
+    public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep, ParamId.LiveRecord, ParamId.Hold, ParamId.NoteGrid];
 }

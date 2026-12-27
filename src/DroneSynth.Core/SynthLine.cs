@@ -59,9 +59,10 @@ internal sealed class SynthLine(float sampleRate)
         if (!slide) _filterEnv = accent ? 1.25f : 1f;
     }
 
-    /// <summary>Lets the note go: it fades within the given time, or sooner if DECAY is shorter.</summary>
-    public void Release(float seconds)
+    /// <summary>Lets the note go: it fades within the given time, or sooner if DECAY is shorter. With <paramref name="now"/> a slow attack stops where it has got to.</summary>
+    public void Release(float seconds, bool now = false)
     {
+        if (now) _attacking = false;
         _held = false;
         _release = MathF.Exp(-4.6f / (seconds * sampleRate));
     }

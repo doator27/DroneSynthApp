@@ -173,6 +173,36 @@ public sealed class PhoneTests : IDisposable
     }
 
     [Fact]
+    public void NotesStretchSidewaysAndGoDownTo64ths()
+    {
+        Go(3, 1);
+        Tap("note:2");
+        byte note = _app.EditPattern.Ticks[1, 8].Note;
+        float cell = Area("note:3").Left - Area("note:2").Left;
+        var n = Mid(Area("note:2"));
+        Drag(0, n, new(n.X + 3 * cell + 9, n.Y));
+        Assert.Equal(new NoteStep(note, Length: 16), _app.EditPattern.Ticks[1, 8]);
+        n = Mid(Area("note:4")); // its tail can be dragged too
+        Drag(0, n, new(n.X - cell - 9, n.Y));
+        Assert.Equal(12, _app.EditPattern.Ticks[1, 8].Length);
+        Tap("undo");
+        Assert.Equal(16, _app.EditPattern.Ticks[1, 8].Length);
+
+        Tap("NoteGrid:2");
+        Tap("part:3");
+        Tap("note:15");
+        Assert.False(_app.EditPattern.Ticks[1, 63].IsRest);
+        Tap("longer");
+        Assert.Equal(1, _app.EditPattern.Ticks[1, 63].Length);
+        Tap("shorter");
+        Assert.Equal(0, _app.EditPattern.Ticks[1, 63].Length);
+        Tap("NoteGrid:0"); // still there, and the first tap would choose it
+        Assert.Equal(["1/64", "1/16", "3/16", "1 bar", "Fade"], new[] { 1, 4, 12, 64, 0 }.Select(PhoneApp.LengthName));
+        Tap("remove");
+        Assert.True(_app.EditPattern.Ticks[1, 63].IsRest);
+    }
+
+    [Fact]
     public void ChordsAndSlidesOnTheKeyboard()
     {
         Go(5, 0);

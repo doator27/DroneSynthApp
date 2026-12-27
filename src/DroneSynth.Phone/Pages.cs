@@ -413,7 +413,9 @@ public sealed partial class PhoneApp
 
     // ---- Lines ----------------------------------------------------------------------------------------------
 
-    private int _note;
+    /// <summary>The chosen note, counted in 64ths, and the part of the bar on screen when the grid is finer than sixteenths.</summary>
+    private int _note, _part;
+    private int Grid => Groove.TicksPerStep >> (int)_app.Get(ParamId.NoteGrid);
 
     private void LinePage(SKRect r, int l)
     {
@@ -421,7 +423,7 @@ public sealed partial class PhoneApp
         ParamId P(ParamId first) => first + l * Params.LineStride;
         SKRect notes, sound;
         if (_wide) { var s = r.Share(true, 8, 1.1f, 1); (notes, sound) = (s[0], s[1]); }
-        else { var s = r.Share(false, 8, 1, 1); (notes, sound) = (s[0], s[1]); }
+        else { var s = r.Share(false, 8, 1.2f, 1); (notes, sound) = (s[0], s[1]); }
 
         PatternBar(notes.CutTop(38), c, null);
         notes.Top += 5;
@@ -435,48 +437,11 @@ public sealed partial class PhoneApp
         var a = _kit.Card(notes);
         var tools = a.CutBottom(38);
         a.Bottom -= 6;
-        var p = _app.EditPattern;
-        int now = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) ? _app.Engine.Groove.Step : -1, length = (int)_app.Get(ParamId.GrooveLength) + 1;
-        for (int i = 0; i < Groove.Steps; i++)
-        {
-            int s = i;
-            var cell = StepCell(a, s);
-            var note = p.Notes[l, s];
-            _kit.Box(cell, s / 4 % 2 == 0 ? Theme.Raised : Theme.Mix(Theme.Raised, Theme.Card, 0.45f), 9);
-            if (note.IsRest) _kit.Text($"{s + 1}", cell, 12, s < length ? Theme.Muted : Theme.Line);
-            else
-            {
-                // Higher notes sit higher in the cell.
-                float high = Math.Clamp((note.Note - Groove.HomeNotes[l] + 12) / 36f, 0, 1), h = Math.Min(24, cell.Height), y = cell.Bottom - h - (cell.Height - h) * high;
-                var block = new SKRect(cell.Left, y, cell.Right, y + h);
-                _kit.Box(block, note.Accent ? c : c.WithAlpha(165), 8);
-                _kit.Text(NoteNames.Of(_app.InKey(note.Note)), block.Inset(1, 0), 13, note.Accent ? Theme.Ink : Theme.Text, true);
-                if (note.Slide) _kit.Box(new(cell.Left - 5, y + h / 2 - 2, cell.Left + 3, y + h / 2 + 2), Theme.Text, 2);
-            }
-            if (s == now) _kit.Outline(cell, Theme.Text, 9);
-            else if (s == _note) _kit.Outline(cell, c, 9);
-            _kit.Zone(new($"note:{s}", cell)
-            {
-                Tap = _ =>
-                {
-                    if (p.Notes[l, s].IsRest || _note == s) _app.ToggleNote(l, s);
-                    _note = s;
-                },
-                Down = f => f.Memory = (note, 0f, false),
-                Move = f =>
-                {
-                    var (from, moved, changed) = ((NoteStep, float, bool))f.Memory!;
-                    moved -= f.Step.Y;
-                    var to = _app.Moved(l, from, (int)(moved / 13));
-                    if (from.IsRest || to != _app.EditPattern.Notes[l, s]) { _app.SetNote(l, s, to, !changed); changed = true; }
-                    _note = s;
-                    f.Memory = (from, moved, changed);
-                },
-                Long = () => { _app.SetNote(l, s, default); _note = s; },
-            });
-        }
-        var chosen = p.Notes[l, _note];
-        void Change(NoteStep n) { if (!chosen.IsRest) _app.SetNote(l, _note, n); }
+        LengthBar(a.CutTop(32), l, c);
+        a.Top += 6;
+        NoteCells(a, l, c);
+        var chosen = _app.EditPattern.Ticks[l, _note];
+        void Change(NoteStep n) { if (!chosen.IsRest) _app.SetTick(l, _note, n); }
         _kit.Button(tools.Cell(0, 5), "lower", "Lower", () => Change(_app.Moved(l, chosen, -1)));
         _kit.Button(tools.Cell(1, 5), "higher", "Higher", () => Change(_app.Moved(l, chosen, 1)));
         _kit.Button(tools.Cell(2, 5), "accent", "Accent", () => Change(chosen with { Accent = !chosen.Accent }), chosen.Accent ? c : null);
@@ -492,6 +457,154 @@ public sealed partial class PhoneApp
         _kit.Button(bottom.Cell(1, 2), "line-on", on ? "Line is on" : "Line is off", () => _app.Cycle(P(ParamId.LineOn1)), on ? c : null);
         _kit.Knobs(b, 5, c, (P(ParamId.LineWave1), "Shape"), (P(ParamId.LineCutoff1), "Cutoff"), (P(ParamId.LineReso1), "Resonance"), (P(ParamId.LineEnv1), "Envelope"), (P(ParamId.LineLevel1), "Level"),
             (P(ParamId.LineAttack1), "Attack"), (P(ParamId.LineDecay1), "Decay"), (P(ParamId.LineEcho1), "Echo"), (P(ParamId.LineReverb1), "Reverb"), (ParamId.EchoRepeats, "Repeats"));
+    }
+
+    /// <summary>A length in words: 64ths as the simplest fraction of a bar.</summary>
+    public static string LengthName(int length)
+    {
+        if (length == 0) return "Fade";
+        int under = NoteStep.Longest;
+        while (length % 2 == 0 && under > 1) (length, under) = (length / 2, under / 2);
+        return under == 1 ? "1 bar" : $"{length}/{under}";
+    }
+
+    /// <summary>The next length on the grid; below the shortest, the note fades by itself.</summary>
+    private static int NextLength(int length, int by, int grid) =>
+        Math.Clamp(by > 0 ? (length / grid + 1) * grid : (length + grid - 1) / grid * grid - grid, 0, NoteStep.Longest);
+
+    /// <summary>The grid, the part of the bar on screen, and the chosen note's length.</summary>
+    private void LengthBar(SKRect r, int l, SKColor c)
+    {
+        int views = Groove.TicksPerStep / Grid;
+        var length = r.CutRight(Math.Min(r.Width * 0.34f, 130));
+        r.Right -= 5;
+        if (views > 1)
+        {
+            var parts = r.CutRight(r.Width * 0.44f);
+            r.Right -= 5;
+            int at = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) && _app.Engine.Groove.Tick is >= 0 and var t ? t / (Groove.Steps * Grid) : -1;
+            _part = Math.Min(_part, views - 1);
+            for (int i = 0; i < views; i++)
+            {
+                int part = i;
+                var cell = parts.Cell(i, views, gap: 3);
+                _kit.Button(cell, $"part:{i}", $"{i + 1}", () => { _part = part; _note = part * Groove.Steps * Grid; }, i == _part ? c : null);
+                if (i == at) _kit.Outline(cell, Theme.Text, 9);
+            }
+        }
+        else _part = 0;
+        var names = Params.Get(ParamId.NoteGrid).Options!;
+        _kit.Box(r, Theme.Raised);
+        for (int i = 0; i < names.Length; i++)
+        {
+            var cell = r.Cell(i, names.Length, gap: 0);
+            int grid = i;
+            bool on = grid == (int)_app.Get(ParamId.NoteGrid);
+            if (on) _kit.Box(cell.Inset(2), c, 8);
+            _kit.Text(names[i], cell.Inset(1, 0), 12, on ? Theme.Ink : Theme.Text, on);
+            _kit.Zone(new($"{ParamId.NoteGrid}:{i}", cell) { Tap = _ => { _app.Set(ParamId.NoteGrid, grid); _part = _note / (Groove.Steps * Grid); } });
+        }
+
+        var note = _app.EditPattern.Ticks[l, _note];
+        void Change(int by) { if (!note.IsRest) _app.SetTick(l, _note, note with { Length = (byte)NextLength(note.Length, by, Grid) }); }
+        _kit.Box(length, Theme.Raised);
+        var (minus, plus) = (length.CutLeft(length.Width * 0.28f), length.CutRight(length.Width * 0.39f));
+        _kit.Text(note.IsRest ? "–" : LengthName(note.Length), length, 13, note.IsRest ? Theme.Muted : Theme.Text, true);
+        _kit.Text("−", minus, 20, c, true);
+        _kit.Text("+", plus, 20, c, true);
+        _kit.Zone(new("shorter", minus) { Tap = _ => Change(-1) });
+        _kit.Zone(new("longer", plus) { Tap = _ => Change(1) });
+    }
+
+    /// <summary>A finger on the notes: which note it has, how far it has gone, and whether it changes the pitch or the length.</summary>
+    private sealed record NoteDrag(int Tick, NoteStep From, float Far, bool? Sideways, bool Changed);
+
+    /// <summary>Sixteen steps of the grid. Notes are drawn where they start and as long as they last.</summary>
+    private void NoteCells(SKRect a, int l, SKColor c)
+    {
+        var ticks = _app.EditPattern.Ticks;
+        int grid = Grid, first = _part * Groove.Steps * grid;
+        int used = ((int)_app.Get(ParamId.GrooveLength) + 1) * Groove.TicksPerStep;
+        int now = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) ? _app.Engine.Groove.Tick : -1;
+        // The tick of the first note that starts in a cell, or -1.
+        int Starts(int tick) { for (int t = tick; t < tick + grid; t++) if (!ticks[l, t].IsRest) return t; return -1; }
+        // The held note still sounding on a tick, or -1.
+        int Sounding(int tick)
+        {
+            for (int t = tick - 1; t >= 0; t--) if (ticks[l, t] is { IsRest: false } n) return t + n.Length > tick ? t : -1;
+            return -1;
+        }
+        for (int i = 0; i < Groove.Steps; i++)
+        {
+            int tick = first + i * grid;
+            var cell = StepCell(a, i);
+            _kit.Box(cell, i / 4 % 2 == 0 ? Theme.Raised : Theme.Mix(Theme.Raised, Theme.Card, 0.45f), 9);
+            if (Starts(tick) < 0 && Sounding(tick) < 0)
+                _kit.Text(tick % Groove.TicksPerStep == 0 ? $"{tick / Groove.TicksPerStep + 1}" : "·", cell, 12, tick < used ? Theme.Muted : Theme.Line);
+        }
+        for (int t = 0; t < Math.Min(first + Groove.Steps * grid, Groove.Ticks); t++)
+        {
+            if (ticks[l, t] is not { IsRest: false } note) continue;
+            // A fading note has no set end: it fills the rest of its cell. Any note stops where the next one starts.
+            int end = Math.Min(Groove.Ticks, note.Length > 0 ? t + note.Length : t - t % grid + grid);
+            for (int n = t + 1; n < end; n++) if (!ticks[l, n].IsRest) end = n;
+            for (int i = Math.Max(0, (t - first) / grid); i < Groove.Steps && first + i * grid < end; i++)
+            {
+                int from = first + i * grid;
+                if (from + grid <= t) continue;
+                var cell = StepCell(a, i);
+                float X(int at) => cell.Left + cell.Width * Math.Clamp((at - from) / (float)grid, 0, 1);
+                // Higher notes sit higher in the cell.
+                float high = Math.Clamp((note.Note - Groove.HomeNotes[l] + 12) / 36f, 0, 1), h = Math.Min(24, cell.Height), y = cell.Bottom - h - (cell.Height - h) * high;
+                bool starts = t >= from, onward = end > from + grid && i % 8 < 7;
+                var block = new SKRect(X(t), y, onward ? StepCell(a, i + 1).Left : X(end), y + h);
+                var colour = note.Accent ? c : Theme.Mix(Theme.Card, c, 0.65f); // solid, so the pieces of a long note join without a seam
+                _kit.Box(block, colour, starts && !onward ? Math.Min(8, block.Width / 2) : 2);
+                if (starts && block.Width > 24) _kit.Text(NoteNames.Of(_app.InKey(note.Note)), block.Inset(1, 0), 13, note.Accent ? Theme.Ink : Theme.Text, true);
+                if (starts && note.Slide) _kit.Box(new(block.Left - 5, y + h / 2 - 2, block.Left + 3, y + h / 2 + 2), Theme.Text, 2);
+            }
+        }
+        for (int i = 0; i < Groove.Steps; i++)
+        {
+            int tick = first + i * grid;
+            var cell = StepCell(a, i);
+            if (now >= tick && now < tick + grid) _kit.Outline(cell, Theme.Text, 9);
+            else if (_note >= tick && _note < tick + grid) _kit.Outline(cell, c, 9);
+            _kit.Zone(new($"note:{i}", cell)
+            {
+                Tap = _ =>
+                {
+                    int at = Starts(tick);
+                    if (at < 0 || _note == at) _app.ToggleTick(l, at < 0 ? tick : at);
+                    _note = at < 0 ? tick : at;
+                },
+                Down = f =>
+                {
+                    int at = Starts(tick) is >= 0 and var s ? s : Sounding(tick) is >= 0 and var h ? h : tick;
+                    f.Memory = new NoteDrag(at, ticks[l, at], 0, null, false);
+                },
+                Move = f =>
+                {
+                    var d = (NoteDrag)f.Memory!;
+                    bool sideways = d.Sideways ?? MathF.Abs(f.At.X - f.Start.X) > MathF.Abs(f.At.Y - f.Start.Y);
+                    d = d with { Sideways = sideways, Far = d.Far + (sideways ? f.Step.X : -f.Step.Y) };
+                    var to = _app.Moved(l, d.From, sideways ? 0 : (int)(d.Far / 13));
+                    if (sideways)
+                    {
+                        int length = d.From.Length > 0 ? d.From.Length : grid;
+                        to = (d.From.IsRest ? to : d.From) with { Length = (byte)Math.Clamp(length + (int)MathF.Round(d.Far / (cell.Width + 4)) * grid, Math.Min(grid, length), NoteStep.Longest) };
+                    }
+                    if (d.From.IsRest || to != _app.EditPattern.Ticks[l, d.Tick]) { _app.SetTick(l, d.Tick, to, !d.Changed); d = d with { Changed = true }; }
+                    _note = d.Tick;
+                    f.Memory = d;
+                },
+                Long = () =>
+                {
+                    if (Starts(tick) is >= 0 and var at) _app.SetTick(l, at, default);
+                    _note = tick;
+                },
+            });
+        }
     }
 
     // ---- Song -----------------------------------------------------------------------------------------------
