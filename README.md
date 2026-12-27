@@ -43,7 +43,7 @@ cd src/DroneSynth.Android && dotnet build -c Release
 
 ## Releases
 
-Pushing a tag such as `v0.2.0` tests, builds and publishes all three (`.github/workflows/release.yml`).
+Pushing a tag such as `v0.2.0`, or publishing a release with a new tag on GitHub, tests, builds and adds all three downloads (`.github/workflows/release.yml`).
 
 Android only installs an update signed with the same key as the installed app. Until the repository has the secrets
 `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, each APK gets a one-time key, and you must uninstall the
