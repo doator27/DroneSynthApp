@@ -74,6 +74,7 @@ public sealed class PhoneTests : IDisposable
             Look();
             if (s == 2 && t < 2)
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
+            for (int g = 0; s == 6 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
         var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern" };
         Assert.Empty(Params.All.Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
@@ -241,6 +242,43 @@ public sealed class PhoneTests : IDisposable
         Assert.Equal(4, _app.Get(ParamId.Chain));
         Tap("slot-pattern:0");
         Assert.Equal(default, _app.Patch.Groove.Song[2]);
+    }
+
+    [Fact]
+    public void MixerFadersMuteSoloAndEffects()
+    {
+        Go(6, 0);
+        var f = Mid(Area("GroupLevel2"));
+        Tap(new SKPoint(f.X, Area("GroupLevel2").Bottom - 15)); // touching the bottom must not drop the level
+        Assert.Equal(0.75f, _app.Get(ParamId.GroupLevel2));
+        Drag(0, f, new(f.X, f.Y + 80));
+        Assert.InRange(_app.Get(ParamId.GroupLevel2), 0.3f, 0.7f);
+        Assert.Equal(0.75f, _app.Get(ParamId.GroupLevel1));
+        Tap("GroupMute2"); Tap("GroupSolo4");
+        Assert.Equal((1, 1), (_app.Get(ParamId.GroupMute2), _app.Get(ParamId.GroupSolo4)));
+        Tap("open:3");
+        var k = Mid(Area("GroupReverb4"));
+        Drag(0, k, new(k.X, k.Y - 60));
+        Assert.True(_app.Get(ParamId.GroupReverb4) > 0.1f);
+    }
+
+    [Fact]
+    public void InstrumentsMoveBetweenNamedGroupsAndKeepTheirOwnLevel()
+    {
+        Go(6, 2);
+        Tap("group:4");
+        _typed = "  Low end\n";
+        Tap("rename"); Tap("TrackGroup1"); Tap($"TrackGroup{Mix.Lines + 1}");
+        Assert.Equal("Low end", _app.Patch.GroupNames[4]);
+        Assert.Equal([0, Mix.Lines], Enumerable.Range(0, Mix.Tracks).Where(t => Mix.GroupOf(_app.Patch, t) == 4));
+        float before = _app.Get(ParamId.DrumLevel1);
+        var k = Mid(Area("TrackGroup1"));
+        Drag(0, k, new(k.X - 60, k.Y));
+        Assert.InRange(_app.Get(ParamId.DrumLevel1), before - 0.35f, before - 0.15f);
+        Assert.Equal(4, _app.Get(ParamId.TrackGroup1));
+        Tap("undo"); Tap("undo"); Tap("undo"); Tap("undo");
+        Assert.Equal("Group 5", _app.Patch.GroupNames[4]);
+        Assert.Equal(0, Mix.Members(_app.Patch, 4));
     }
 
     // ---- Updates --------------------------------------------------------------------------------------------

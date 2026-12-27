@@ -10,6 +10,8 @@ public static class Theme
         Drone1 = new(0x45, 0xD6, 0xC0), Drone2 = new(0xA9, 0x8F, 0xFF), Motion = new(0xF7, 0xC9, 0x48), Beat = new(0xFF, 0x8A, 0x5B),
         Song = new(0x5B, 0xB8, 0xFF), Play = new(0xFF, 0x7A, 0xB6), Danger = new(0xFF, 0x5D, 0x5D), Go = new(0x55, 0xD9, 0x7A);
     public static readonly SKColor[] Lines = [new(0x5B, 0xB8, 0xFF), new(0xFF, 0x7A, 0xB6), new(0xB6, 0xE0, 0x5A)];
+    /// <summary>One colour per mixer group.</summary>
+    public static readonly SKColor[] Groups = [Drone1, Beat, Motion, Lines[0], Play, Drone2];
 
     /// <summary>Set before the first draw to use fonts other than the phone's own.</summary>
     public static SKTypeface? Regular { get; set; }

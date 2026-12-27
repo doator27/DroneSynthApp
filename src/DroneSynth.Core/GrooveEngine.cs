@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace DroneSynth.Core;
 
-/// <summary>The clock, song, drum machine, sampler, arpeggiator and synth lines, with their own echo and reverb. Runs on the audio thread.</summary>
+/// <summary>The clock, song, drum machine, sampler, arpeggiator and synth lines, then the mixer with its shared echo and reverb. Runs on the audio thread.</summary>
 public sealed class GrooveEngine
 {
     private const float Rate = SynthEngine.SampleRate;
@@ -11,13 +11,15 @@ public sealed class GrooveEngine
     private readonly SynthLine[] _lines = [new(Rate), new(Rate), new(Rate)];
     private readonly Delay _echo = new(Rate);
     private readonly Reverb _reverb = new(Rate);
+    internal GroupMixer Mixer { get; } = new(Rate);
+    private readonly float[] _left = new float[Groove.RowCount], _right = new float[Groove.RowCount];
     private Noise _chance = new((uint)Environment.TickCount * 31u | 1);
     private volatile Groove _groove = new();
 
     private bool _playing;
     private double _position; // in sixteenths since play was pressed
     private long _next;       // the next sixteenth to start
-    private int _length = 16, _step = -1, _bar, _pattern, _quiet = int.MaxValue;
+    private int _length = 16, _step = -1, _bar, _pattern, _quiet = int.MaxValue, _dry = int.MaxValue; // samples since the instruments, and the effects, were last heard
     private float _duck, _drumLevel, _drumReverb, _echoSeconds = 0.3f, _repeats, _pump, _swing;
     private double _speed;
     private int _algo, _scale, _root;
@@ -65,6 +67,8 @@ public sealed class GrooveEngine
     /// <summary>Sixteenths since play was pressed, or -1 when stopped.</summary>
     internal long Sixteenths => _playing ? _next - 1 : -1;
 
+    /// <summary>A mixer group's loudest moment since the last call, for its meter.</summary>
+    public float TakePeak(int group) => Mixer.TakePeak(group);
     /// <summary>1 at each kick, falling quickly to 0.</summary>
     internal float Kick => _duck;
     /// <summary>High for the first half of each beat.</summary>
@@ -86,18 +90,20 @@ public sealed class GrooveEngine
             if (!play && _arpSounding) StopArp();
         }
         _playing = play;
+        Mixer.Set(p);
+        _repeats = V(ParamId.EchoRepeats) * 0.8f;
+        _echoSeconds = Params.EchoSeconds((int)V(ParamId.EchoTime), Params.Bpm(V(ParamId.Tempo)));
+        _algo = (int)V(ParamId.ReverbAlgo);
+        _pump = V(ParamId.Pump);
         if (!play && _quiet > Rate * 3 && _requests.IsEmpty && _keys.Count == 0) return;
         _quiet = Math.Min(_quiet, _requests.IsEmpty && _keys.Count == 0 ? _quiet : 0);
 
         _speed = Params.Bpm(V(ParamId.Tempo)) / 60.0 * 4.0 / Rate;
         _swing = V(ParamId.Swing) * 0.6f;
         _length = (int)V(ParamId.GrooveLength) + 1;
-        _pump = V(ParamId.Pump);
         _drumLevel = V(ParamId.DrumLevel) * V(ParamId.DrumLevel) * 1.4f;
         _drumReverb = V(ParamId.DrumReverb) * V(ParamId.DrumReverb);
-        _repeats = V(ParamId.EchoRepeats) * 0.8f;
-        _echoSeconds = Params.EchoSeconds((int)V(ParamId.EchoTime), Params.Bpm(V(ParamId.Tempo)));
-        (_algo, _scale, _root) = ((int)V(ParamId.ReverbAlgo), (int)V(ParamId.Scale), (int)V(ParamId.ScaleRoot));
+        (_scale, _root) = ((int)V(ParamId.Scale), (int)V(ParamId.ScaleRoot));
         for (int d = 0; d < Groove.DrumCount; d++)
             _drums.Set(d, V(ParamId.DrumLevel1 + d), V(ParamId.DrumTune1 + d), V(ParamId.DrumDecay1 + d));
         for (int l = 0; l < Groove.LineCount; l++)
@@ -122,7 +128,26 @@ public sealed class GrooveEngine
         while (_requests.TryDequeue(out var r)) Handle(r, p);
     }
 
-    internal (float L, float R) Sample(float[] p)
+    /// <summary>One sample of the whole mix, given both drones after their own effects. A broken value comes back as is, for the engine to recover from.</summary>
+    internal (float L, float R) Sample(float[] p, (float L, float R) drone1, (float L, float R) drone2)
+    {
+        _duck *= 0.99985f; // about 0.15 s
+        Instruments(p);
+        float gain = DroneGain;
+        Mixer.Add(Mix.Drones, drone1.L * gain, drone1.R * gain);
+        Mixer.Add(Mix.Drones + 1, drone2.L * gain, drone2.R * gain);
+
+        var (left, right, echo, room) = Mixer.Finish();
+        if (MathF.Abs(echo) + MathF.Abs(room) > 1e-6f) _dry = 0;
+        if (_dry > Rate * 3) return (left, right); // nothing in the effects
+        float wet = _echo.Step(echo, _echoSeconds, _repeats, false);
+        var (rl, rr) = _reverb.Step(room + wet * 0.3f, _algo);
+        float wl = wet * 0.8f + rl, wr = wet * 0.8f + rr;
+        _dry = MathF.Abs(wl) + MathF.Abs(wr) > 1e-4f ? 0 : _dry + 1;
+        return (left + wl, right + wr);
+    }
+
+    private void Instruments(float[] p)
     {
         if (_playing)
         {
@@ -130,29 +155,27 @@ public sealed class GrooveEngine
             if (_position >= _next + ((_next & 1) == 1 ? _swing : 0f)) StartStep(p);
             _position += _speed;
         }
-        else if (_quiet > Rate * 3) return (0f, 0f); // nothing left to hear: rest until play is pressed
+        else if (_quiet > Rate * 3) { Mixer.Begin(_duck); return; } // nothing left to hear: rest until play is pressed
 
         if (_arpMode > 0) StepArp();
 
-        _duck *= 0.99985f; // about 0.15 s
-        _drums.Step(out float left, out float right);
-        _samples.Step(ref left, ref right);
-        left *= _drumLevel; right *= _drumLevel;
-        float room = (left + right) * 0.5f * _drumReverb, echo = 0f;
+        Mixer.Begin(_duck);
+        float loud = 0f;
+        _drums.Step(_left, _right);
+        _samples.Step(_left.AsSpan(Groove.DrumCount), _right.AsSpan(Groove.DrumCount));
+        for (int d = 0; d < Groove.RowCount; d++)
+        {
+            float l = _left[d] * _drumLevel, r = _right[d] * _drumLevel;
+            loud += MathF.Abs(l) + MathF.Abs(r);
+            Mixer.Add(d, l, r, 0f, _drumReverb);
+        }
         for (int i = 0; i < _lines.Length; i++)
         {
             float x = _lines[i].Step();
-            left += x; right += x;
-            echo += x * _echoSend[i];
-            room += x * _reverbSend[i];
+            loud += MathF.Abs(x);
+            Mixer.Add(Mix.Lines + i, x, x, _echoSend[i], _reverbSend[i]);
         }
-        float wet = _echo.Step(echo, _echoSeconds, _repeats, false);
-        var (rl, rr) = _reverb.Step(room + wet * 0.3f, _algo);
-        left += wet * 0.8f + rl; right += wet * 0.8f + rr;
-
-        if (!float.IsFinite(left + right)) { Reset(); return (0f, 0f); }
-        _quiet = _playing || MathF.Abs(left) + MathF.Abs(right) > 1e-4f ? 0 : _quiet + 1;
-        return (left, right);
+        _quiet = _playing || loud > 1e-4f ? 0 : _quiet + 1;
     }
 
     private void StartStep(float[] p)
@@ -177,6 +200,7 @@ public sealed class GrooveEngine
             if (hit == Hit.Off || (hit == Hit.Maybe && _chance.Next() < 0f)) continue;
             if (d == 0) _duck = 1f; // a silenced kick still pumps the drones
             float velocity = hit == Hit.Accent ? 1f : 0.7f;
+            Mixer.Hit(d);
             if (d >= Groove.DrumCount) _samples.Trigger(d - Groove.DrumCount, velocity);
             else if (p[(int)ParamId.DrumOn1 + d] < 0.5f) _drums.Trigger(d, velocity);
         }
@@ -189,7 +213,7 @@ public sealed class GrooveEngine
             if (note.IsRest) continue;
             int count = SynthLine.Chord(note.Note, (int)p[(int)ParamId.LineChord1 + l * Params.LineStride], _scale, _root, _chord);
             if (_arpMode > 0 && l == _arpLine) { SetArp(_chord.AsSpan(0, count)); _arpIndex = 0; }
-            else _lines[l].Play(_chord.AsSpan(0, count), note.Accent, note.Slide, false);
+            else { Mixer.Hit(Mix.Lines + l); _lines[l].Play(_chord.AsSpan(0, count), note.Accent, note.Slide, false); }
         }
     }
 
@@ -221,7 +245,7 @@ public sealed class GrooveEngine
 
     private void Handle(Request r, float[] p)
     {
-        if (r.Audition >= 0) { _samples.Trigger(r.Audition, 0.7f); return; }
+        if (r.Audition >= 0) { Mixer.Hit(Groove.DrumCount + r.Audition); _samples.Trigger(r.Audition, 0.7f); return; }
         if (r.Line < 0 || (r.On && r.Line != _keyLine))
         {
             _down = 0;
@@ -275,6 +299,7 @@ public sealed class GrooveEngine
             for (int i = 0; i < n; i++) _chord[i] = Scales.SnapMidi(_keys[_keys.Count - n + i], _scale, _root);
         }
         else n = SynthLine.Chord(_keys[^1], (int)p[(int)ParamId.LineChord1 + _keyLine * Params.LineStride], _scale, _root, _chord);
+        if (pressed) Mixer.Hit(Mix.Lines + _keyLine);
         line.Play(_chord.AsSpan(0, n), false, !pressed, true);
     }
 
@@ -306,6 +331,7 @@ public sealed class GrooveEngine
             }
             if (_arpCount == 0) { if (_arpSounding) StopArp(); return; }
             _chord[0] = Math.Min(120, Arpeggiator.Note(_arpNotes.AsSpan(0, _arpCount), _arpMode, _arpOctaves, _arpIndex++, (int)(_chance.Next() * int.MaxValue)));
+            Mixer.Hit(Mix.Lines + _arpLine);
             _lines[_arpLine].Play(_chord.AsSpan(0, 1), false, false, true);
             _arpSounding = true;
         }
@@ -319,6 +345,7 @@ public sealed class GrooveEngine
         foreach (var l in _lines) l.Reset();
         _echo.Reset();
         _reverb.Clear();
+        Mixer.Reset();
         _duck = 0f;
     }
 }

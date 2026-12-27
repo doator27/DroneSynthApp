@@ -152,6 +152,26 @@ public sealed class Kit(Controller app, TouchInput touch)
         Bubble(id, ring, c);
     }
 
+    /// <summary>An upright fader with a level meter in its track. The line marks where the control starts out.</summary>
+    public void Fader(SKRect r, ParamId id, string label, SKColor c, float meter)
+    {
+        var info = Params.Get(id);
+        const float half = 13;
+        float room = r.Height - 2 * half;
+        float Y(float v) => r.Bottom - half - room * v;
+        var track = new SKRect(r.MidX - 5, r.Top + half, r.MidX + 5, r.Bottom - half);
+        Box(track, Theme.Line, 5);
+        float top = Math.Clamp(MathF.Sqrt(meter) * 0.9f, 0, 1); // quiet sounds should show too
+        if (top > 0.02f) Box(new(track.Left, Y(top), track.Right, track.Bottom), meter > 0.9f ? Theme.Danger : c.WithAlpha(170), 5);
+        float zero = Y(info.Default), y = Y(app.Get(id));
+        Canvas.DrawLine(r.MidX - 15, zero, r.MidX + 15, zero, Stroke(Theme.Muted, 1.5f));
+        float w = Math.Min(r.Width - 8, 44) / 2;
+        Box(new(r.MidX - w, y - half + 2, r.MidX + w, y + half - 2), touch.IsHeld(id.ToString()) ? Theme.Text : c, 7);
+        Box(new(r.MidX - w + 6, y - 1, r.MidX + w - 6, y + 1), Theme.Ink, 1);
+        // Follows the finger from where the fader is, so touching it never makes the level jump.
+        touch.Add(new(id.ToString(), r) { Slop = 5, Move = f => app.Set(id, app.Get(id) - f.Step.Y / Math.Max(room, 60)), DoubleTap = () => app.Reset(id), Long = () => Details?.Invoke(id, label) });
+    }
+
     /// <summary>A row or grid of knobs.</summary>
     public void Knobs(SKRect r, int columns, SKColor c, params (ParamId Id, string Label)[] items)
     {
@@ -270,9 +290,17 @@ public sealed class Kit(Controller app, TouchInput touch)
             case Icon.Beat: Bar(-0.95f, -0.95f, -0.12f, -0.12f); Bar(0.12f, -0.95f, 0.95f, -0.12f); Bar(-0.95f, 0.12f, -0.12f, 0.95f); Bar(0.12f, 0.12f, 0.95f, 0.95f); break;
             case Icon.Lines: Bar(-1, 0.35f, -0.35f, 0.75f); Bar(-0.3f, -0.2f, 0.3f, 0.2f); Bar(0.35f, -0.75f, 1, -0.35f); break;
             case Icon.Song: Bar(-1, -0.85f, 0.3f, -0.4f); Bar(-0.4f, -0.2f, 1, 0.25f); Bar(-1, 0.45f, 0, 0.9f); break;
+            case Icon.Mix:
+                for (int i = -1; i <= 1; i++)
+                {
+                    float x = i * 0.75f, y = i == 0 ? 0.4f : i * 0.4f - 0.05f;
+                    Bar(x - 0.08f, -1, x + 0.08f, 1);
+                    Bar(x - 0.32f, y - 0.2f, x + 0.32f, y + 0.2f);
+                }
+                break;
             case Icon.Keys: Bar(-1, -0.8f, -0.4f, 0.8f); Bar(-0.3f, -0.8f, 0.3f, 0.8f); Bar(0.4f, -0.8f, 1, 0.8f); break;
         }
     }
 }
 
-public enum Icon { Play, Stop, More, Close, Down, Undo, Sound, Mute, Drones, Motion, Beat, Lines, Song, Keys }
+public enum Icon { Play, Stop, More, Close, Down, Undo, Sound, Mute, Drones, Motion, Beat, Lines, Song, Keys, Mix }

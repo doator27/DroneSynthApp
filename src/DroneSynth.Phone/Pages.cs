@@ -11,7 +11,7 @@ public sealed partial class PhoneApp
         switch (_section)
         {
             case 0 when tab < 2: DronePage(r, tab); break;
-            case 0 when tab == 2: MixPage(r); break;
+            case 0 when tab == 2: MainPage(r); break;
             case 0: SpacePage(r); break;
             case 1 when tab == 0: LfoPage(r); break;
             case 1 when tab == 1: StepsPage(r); break;
@@ -22,7 +22,10 @@ public sealed partial class PhoneApp
             case 3: LinePage(r, tab); break;
             case 4: SongPage(r); break;
             case 5 when tab == 0: KeysPage(r); break;
-            default: ArpPage(r); break;
+            case 5: ArpPage(r); break;
+            case 6 when tab == 0: FadersPage(r); break;
+            case 6 when tab == 1: GroupPage(r); break;
+            default: MembersPage(r); break;
         }
     }
 
@@ -66,7 +69,7 @@ public sealed partial class PhoneApp
         }
     }
 
-    private void MixPage(SKRect r)
+    private void MainPage(SKRect r)
     {
         var c = Theme.Drone1;
         var cards = r.Share(_wide, 8, 1, 1);

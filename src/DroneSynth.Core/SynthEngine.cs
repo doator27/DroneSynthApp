@@ -34,8 +34,11 @@ public sealed class SynthEngine
     private volatile Cable[] _cables = [];
     private volatile float _keyVolts;
     private readonly Voice[] _voices = [new(1234567), new(7654321)];
-    private readonly Delay _delay = new(SampleRate);
-    private readonly Reverb _reverb = new(SampleRate);
+    // The second set is only used while the drones are in different mixer groups, and a while after for its tail.
+    private readonly Delay[] _delay = [new(SampleRate), new(SampleRate)];
+    private readonly Reverb[] _reverb = [new(SampleRate), new(SampleRate)];
+    private const int Tail = SampleRate * 10;
+    private int _tail;
     /// <summary>The drum machine and synth lines.</summary>
     public GrooveEngine Groove { get; } = new();
     /// <summary>The last seconds of output, for the sampler's GRAB.</summary>
@@ -164,6 +167,8 @@ public sealed class SynthEngine
             float key = keys is 0 or > 2 || keys == i + 1 ? note : 0f;
             _voices[i].LockTarget = scale == 0 ? key : Scales.Snap(MathF.Log2(Params.PitchHz(knob)) + key, scale, root);
         }
+        bool split = _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones] != _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones + 1];
+        if (split) _tail = Tail;
         bool auxPatched = cables.Any(c => c.To == Jack.AuxIn);
         Span<float> cv = stackalloc float[Jacks.Count];
 
@@ -207,27 +212,34 @@ public sealed class SynthEngine
             // Mixer and effects
             float auxIn = auxPatched ? cv[(int)Jack.AuxIn] / OscVolts : aux.IsEmpty ? 0f : aux[s];
             float level = P(ParamId.AuxLevel);
-            float x = (d1 + d2) * 0.5f + auxIn * level * level;
-            if (analog) x = 1.8f * MathF.Tanh(x / 1.8f);
+            auxIn *= level * level;
+            float x1 = (split ? d1 : d1 + d2) * 0.5f + auxIn, x2 = split ? d2 * 0.5f : 0f;
 
             float dm = P(ParamId.DelayMix);
             float mod = (On(ParamId.DelayWave) ? l2 : l1) * Params.Bipolar(P(ParamId.DelayDepth));
-            float wet = _delay.Step(x, Params.DelaySeconds(P(ParamId.DelayTime)) * MathF.Pow(2f, mod), P(ParamId.DelayRepeats), analog);
-            if (dm > 0.0005f) x = Mix(x, wet, dm);
-
-            float rm = P(ParamId.ReverbMix), left = x, right = x;
-            var (rl, rr) = _reverb.Step(x, algo);
-            if (rm > 0.0005f)
+            float time = Params.DelaySeconds(P(ParamId.DelayTime)) * MathF.Pow(2f, mod), rm = P(ParamId.ReverbMix);
+            (float L, float R) Space(int set, float x)
             {
+                if (analog) x = 1.8f * MathF.Tanh(x / 1.8f);
+                float wet = _delay[set].Step(x, time, P(ParamId.DelayRepeats), analog);
+                if (dm > 0.0005f) x = Mix(x, wet, dm);
+                var (rl, rr) = _reverb[set].Step(x, algo);
+                if (rm <= 0.0005f) return (x, x);
                 if (!stereo) rl = rr = (rl + rr) * 0.5f;
-                left = Mix(x, rl, rm);
-                right = Mix(x, rr, rm);
+                return (Mix(x, rl, rm), Mix(x, rr, rm));
+            }
+            var one = Space(0, x1);
+            (float L, float R) two = default;
+            if (_tail > 0)
+            {
+                two = Space(1, x2);
+                float fade = MathF.Min(1f, _tail / (float)SampleRate);
+                two = (two.L * fade, two.R * fade);
+                if (!split && --_tail == 0) { _delay[1].Reset(); _reverb[1].Clear(); }
             }
 
-            // The groove joins after the drones' effects; its kick can duck the drones.
-            var (gl, gr) = Groove.Sample(_target);
-            left = left * Groove.DroneGain + gl;
-            right = right * Groove.DroneGain + gr;
+            // The drones join the groove in the mixer, after their own effects.
+            var (left, right) = Groove.Sample(_target, one, two);
 
             if (!float.IsFinite(left + right)) { Recover(); left = right = 0f; }
             _startup = MathF.Min(1f, _startup + 1f / (0.05f * SampleRate)); // fade in, no click at launch
@@ -356,8 +368,8 @@ public sealed class SynthEngine
     {
         foreach (var v in _voices) { v.Filter.Reset(); v.DcIn = v.DcOut = 0; for (int i = 0; i < 64; i++) v.Decimator.Push(0); }
         Array.Clear(_volts);
-        _delay.Reset();
-        _reverb.Clear();
+        foreach (var d in _delay) d.Reset();
+        foreach (var r in _reverb) r.Clear();
         Groove.Reset();
     }
 }

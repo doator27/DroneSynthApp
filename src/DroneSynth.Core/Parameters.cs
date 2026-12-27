@@ -35,6 +35,20 @@ public enum ParamId
     SampleTune1, SampleTune2, SampleTune3, SampleTune4,
     SampleDecay1, SampleDecay2, SampleDecay3, SampleDecay4,
     ArpMode, ArpLine, ArpRate, ArpOctaves, ArpGate, LiveRecord, Hold, SongEnd,
+
+    // Mixer: which group each instrument is in, and each group's controls
+    TrackGroup1, TrackGroup2, TrackGroup3, TrackGroup4, TrackGroup5, TrackGroup6, TrackGroup7, TrackGroup8, TrackGroup9,
+    TrackGroup10, TrackGroup11, TrackGroup12, TrackGroup13, TrackGroup14, TrackGroup15, TrackGroup16, TrackGroup17,
+    GroupLevel1, GroupLevel2, GroupLevel3, GroupLevel4, GroupLevel5, GroupLevel6,
+    GroupPan1, GroupPan2, GroupPan3, GroupPan4, GroupPan5, GroupPan6,
+    GroupSpread1, GroupSpread2, GroupSpread3, GroupSpread4, GroupSpread5, GroupSpread6,
+    GroupFilter1, GroupFilter2, GroupFilter3, GroupFilter4, GroupFilter5, GroupFilter6,
+    GroupDrive1, GroupDrive2, GroupDrive3, GroupDrive4, GroupDrive5, GroupDrive6,
+    GroupPump1, GroupPump2, GroupPump3, GroupPump4, GroupPump5, GroupPump6,
+    GroupEcho1, GroupEcho2, GroupEcho3, GroupEcho4, GroupEcho5, GroupEcho6,
+    GroupReverb1, GroupReverb2, GroupReverb3, GroupReverb4, GroupReverb5, GroupReverb6,
+    GroupMute1, GroupMute2, GroupMute3, GroupMute4, GroupMute5, GroupMute6,
+    GroupSolo1, GroupSolo2, GroupSolo3, GroupSolo4, GroupSolo5, GroupSolo6,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -229,6 +243,21 @@ public static class Params
         Sel(ParamId.Hold, "HOLD", 0, ["OFF", "ON"], "Keys stay down on a synth line; play one again to let it go");
         Sel(ParamId.SongEnd, "SONG END", 0, ["LOOP", "STOP"], "What happens after the last slot of the song");
 
+        string[] groups = Enumerable.Range(1, Mix.Groups).Select(n => n.ToString()).ToArray();
+        for (int t = 0; t < Mix.Tracks; t++) Sel(ParamId.TrackGroup1 + t, Mix.TrackName(t) + " GROUP", Mix.DefaultGroup(t), groups, "The mixer group this instrument is in");
+        void Each(ParamId first, string name, Action<ParamId, string> add) { for (int g = 0; g < Mix.Groups; g++) add(first + g, $"GROUP {g + 1} {name}"); }
+        void Middle(ParamId id, string name, Func<float, string> f, string help) => list.Add(new(id, name, ParamKind.Bipolar, 0.5f, null, f, help));
+        Each(ParamId.GroupLevel1, "LEVEL", (id, n) => Knob(id, n, GroupUnity, v => v < 0.005f ? "OFF" : $"{20 * MathF.Log10(GroupGain(v)):+0.0;-0.0;0} dB", "How loud the whole group is; 0 dB leaves it as it is"));
+        Each(ParamId.GroupPan1, "PAN", (id, n) => Middle(id, n, v => MathF.Round(v * 200 - 100) switch { < 0 and var l => $"L{-l:0}", > 0 and var r => $"R{r:0}", _ => "MID" }, "Moves the group left or right"));
+        Each(ParamId.GroupSpread1, "RANDOM PAN", (id, n) => Knob(id, n, 0f, Pct, "Every hit or note lands somewhere new between left and right, this far out at most; drones wander slowly"));
+        Each(ParamId.GroupFilter1, "FILTER", (id, n) => Middle(id, n, v => MathF.Abs(v - 0.5f) < 0.01f ? "OFF" : (v < 0.5f ? "under " : "over ") + Hz(SweepHz(v * 2 - 1)), "Left takes away the highs, right takes away the lows"));
+        Each(ParamId.GroupDrive1, "DRIVE", (id, n) => Knob(id, n, 0f, Pct, "Adds grit and loudness"));
+        Each(ParamId.GroupPump1, "PUMP", (id, n) => Knob(id, n, 0f, Pct, "How far each kick ducks the group (the kick itself is never ducked)"));
+        Each(ParamId.GroupEcho1, "DELAY", (id, n) => Knob(id, n, 0f, Pct, "How much of the group goes to the shared delay, on top of what its instruments send"));
+        Each(ParamId.GroupReverb1, "REVERB", (id, n) => Knob(id, n, 0f, Pct, "How much of the group goes to the shared reverb, on top of what its instruments send"));
+        Each(ParamId.GroupMute1, "MUTE", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Silences the group"));
+        Each(ParamId.GroupSolo1, "SOLO", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Only groups with solo on are heard"));
+
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
         return list.ToArray();
@@ -237,6 +266,11 @@ public static class Params
     public static int SampleSemitones(float v) => (int)MathF.Round((v - 0.5f) * 48f);
     /// <summary>The on/off control of a drum or sample row.</summary>
     public static ParamId RowOn(int row) => row < Groove.DrumCount ? ParamId.DrumOn1 + row : ParamId.SampleOn1 + row - Groove.DrumCount;
+    private const float GroupUnity = 0.75f;
+    /// <summary>A group fader's gain: 1 at three quarters, up to 1.8.</summary>
+    public static float GroupGain(float v) => v / GroupUnity * (v / GroupUnity);
+    /// <summary>Where the filter sweep cuts, from -1 (only the lowest lows left) through 0 (open) to +1 (only the highs left).</summary>
+    public static float SweepHz(float x) => x < 0f ? Exp(-x, 18000f, 90f) : Exp(x, 20f, 7000f);
     private const int MinBpm = 40;
     public static float Bpm(float option) => MinBpm + option;
     public static float AttackSeconds(float x) => Exp(x, 0.002f, 2f);

@@ -29,7 +29,8 @@ public sealed class PanelTests : IDisposable
     public void EveryControlAndJackIsOnThePanelOnce(bool compact, bool touch)
     {
         var widgets = new PanelLayout(compact, touch).Build(Commands, () => 60, Tools, Tools[..4]);
-        Assert.Equal(Enum.GetValues<ParamId>(), widgets.OfType<ParamWidget>().Select(w => w.Id).Distinct().Order());
+        // The mixer's groups are edited on the phone only.
+        Assert.Equal(Enum.GetValues<ParamId>().Where(p => p < ParamId.TrackGroup1), widgets.OfType<ParamWidget>().Select(w => w.Id).Distinct().Order());
         Assert.Equal(Enum.GetValues<Jack>(), widgets.OfType<JackWidget>().Select(w => w.Jack).Order());
     }
 

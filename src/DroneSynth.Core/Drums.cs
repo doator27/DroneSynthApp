@@ -46,9 +46,9 @@ internal sealed class DrumKit(float sampleRate)
         if (drum == 3) _d[4].Env = 0f; // closing the hat stops the open one
     }
 
-    public void Step(out float left, out float right)
+    /// <summary>Fills in this sample's output of every drum.</summary>
+    public void Step(Span<float> left, Span<float> right)
     {
-        left = right = 0f;
         // The hats share six clashing oscillators; the one that is sounding sets their pitch.
         if (_d[3].Env >= 1e-4f || _d[4].Env >= 1e-4f)
         {
@@ -62,12 +62,13 @@ internal sealed class DrumKit(float sampleRate)
         for (int i = 0; i < _d.Length; i++)
         {
             ref var d = ref _d[i];
+            left[i] = right[i] = 0f;
             if (d.Env < 1e-4f) continue;
             float x = Voice(i, ref d) * d.Level * d.Velocity * MathF.Min(1f, ++d.Age / 24f); // half a millisecond in, no click
             d.Env *= d.Fall;
             d.Sweep *= _sweepFall;
-            left += x * (1f - MathF.Max(0f, Pan[i]));
-            right += x * (1f + MathF.Min(0f, Pan[i]));
+            left[i] = x * (1f - MathF.Max(0f, Pan[i]));
+            right[i] = x * (1f + MathF.Min(0f, Pan[i]));
         }
     }
 

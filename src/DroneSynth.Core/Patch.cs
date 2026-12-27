@@ -24,7 +24,7 @@ public static class Jacks
         or Jack.RandomOut or Jack.DriftOut or Jack.ClockOut or Jack.KickOut or Jack.BassOut;
 }
 
-/// <summary>A complete sound: every control, the patch cables and the groove's patterns.</summary>
+/// <summary>A complete sound: every control, the patch cables, the groove's patterns and the mixer's groups.</summary>
 public sealed class Patch
 {
     public string Name { get; set; } = "INIT";
@@ -40,7 +40,10 @@ public sealed class Patch
         set => Values[(int)id] = Params.Get(id).Clamp(value);
     }
 
-    public Patch Clone() => new() { Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables], Groove = Groove.Clone(), Samples = (string?[])Samples.Clone() };
+    /// <summary>What the mixer's groups are called.</summary>
+    public string[] GroupNames { get; private set; } = [.. Mix.GroupNames];
+
+    public Patch Clone() => new() { Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables], Groove = Groove.Clone(), Samples = (string?[])Samples.Clone(), GroupNames = [.. GroupNames] };
 
     /// <summary>
     /// Connects two jacks in either order. An output can feed several inputs; an input takes one cable,
@@ -58,7 +61,7 @@ public sealed class Patch
     /// <summary>Unplugs an input's cable, or every cable on an output.</summary>
     public bool Disconnect(Jack j) => Cables.RemoveAll(c => c.From == j || c.To == j) > 0;
 
-    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples);
+    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups);
     private sealed record PatternDto(Dictionary<string, string>? Drums, Dictionary<string, string>? Lines);
     private sealed record CableDto(string? From, string? To, float Level);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -69,7 +72,7 @@ public sealed class Patch
         Enumerable.Range(0, Groove.PatternCount).Select(i => new PatternDto(
             Groove.DrumNames.Select((n, d) => (n, d)).ToDictionary(x => x.n, x => Groove[i].DrumText(x.d)),
             Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)))).ToList(),
-        Groove.SongText, [.. Samples]), Json);
+        Groove.SongText, [.. Samples], [.. GroupNames]), Json);
 
     /// <summary>Reads a preset. Unknown or missing entries fall back to defaults so old files keep loading.</summary>
     public static Patch FromJson(string text)
@@ -84,6 +87,7 @@ public sealed class Patch
                 p.Connect(f, t, c.Level);
         p.Groove.SongText = dto.Song ?? "";
         for (int i = 0; i < Math.Min(Groove.SampleCount, dto.Samples?.Count ?? 0); i++) p.Samples[i] = dto.Samples![i];
+        for (int i = 0; i < Math.Min(Mix.Groups, dto.Groups?.Count ?? 0); i++) p.GroupNames[i] = Mix.CleanName(dto.Groups![i]) ?? Mix.GroupNames[i];
         for (int i = 0; i < Math.Min(Groove.PatternCount, dto.Patterns?.Count ?? 0); i++)
         {
             foreach (var (name, steps) in dto.Patterns![i]?.Drums ?? [])

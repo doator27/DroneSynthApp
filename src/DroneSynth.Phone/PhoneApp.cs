@@ -25,12 +25,13 @@ public sealed partial class PhoneApp
     private sealed record Section(string Name, Icon Icon, SKColor Color, string[] Tabs);
     private static readonly Section[] Sections =
     [
-        new("Drones", Icon.Drones, Theme.Drone1, ["Drone I", "Drone II", "Mix", "Space"]),
+        new("Drones", Icon.Drones, Theme.Drone1, ["Drone I", "Drone II", "Main", "Space"]),
         new("Motion", Icon.Motion, Theme.Motion, ["LFO", "Steps", "Cables", "Evolve"]),
         new("Beat", Icon.Beat, Theme.Beat, ["Drums", "Samples", "Clock"]),
         new("Lines", Icon.Lines, Theme.Lines[0], ["Bass", "Lead", "Chords"]),
         new("Song", Icon.Song, Theme.Song, ["Song"]),
         new("Play", Icon.Keys, Theme.Play, ["Keys", "Arp"]),
+        new("Mix", Icon.Mix, Theme.Lines[2], ["Faders", "Effects", "Groups"]),
     ];
     private int _section;
     private readonly int[] _tab = new int[Sections.Length];
@@ -112,7 +113,7 @@ public sealed partial class PhoneApp
             var cell = _wide ? r.Cell(0, 1, i, Sections.Length, 0) : r.Cell(i, Sections.Length, gap: 0);
             bool here = i == _section;
             int pick = i;
-            if (here) _kit.Box(new(cell.MidX - 26, cell.MidY - 23, cell.MidX + 26, cell.MidY + 4), Theme.Raised, 13);
+            if (here) _kit.Box(new(cell.MidX - 24, cell.MidY - 23, cell.MidX + 24, cell.MidY + 4), Theme.Raised, 13);
             _kit.Draw(Sections[i].Icon, new(cell.MidX, cell.MidY - 9), 9, here ? Sections[i].Color : Theme.Muted);
             _kit.Text(Sections[i].Name, new(cell.Left, cell.MidY + 6, cell.Right, cell.MidY + 24), 12, here ? Theme.Text : Theme.Muted, here);
             _kit.Zone(new($"nav:{Sections[i].Name}", cell) { Tap = _ => { Touch.CancelAll(); _section = pick; } });

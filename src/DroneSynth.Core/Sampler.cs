@@ -138,7 +138,8 @@ internal sealed class SamplePlayer(float sampleRate)
         (v.At, v.Env, v.Velocity, v.Age) = (0, 1f, velocity, 0);
     }
 
-    public void Step(ref float left, ref float right)
+    /// <summary>Fills in this sample's output of every slot.</summary>
+    public void Step(Span<float> left, Span<float> right)
     {
         for (int i = 0; i < _v.Length; i++)
         {
@@ -159,7 +160,7 @@ internal sealed class SamplePlayer(float sampleRate)
             }
             v.TailL *= _tailFall; v.TailR *= _tailFall;
             v.LastL = l + v.TailL; v.LastR = r + v.TailR;
-            left += v.LastL; right += v.LastR;
+            left[i] = v.LastL; right[i] = v.LastR;
         }
     }
 

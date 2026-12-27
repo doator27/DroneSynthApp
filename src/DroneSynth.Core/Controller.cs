@@ -250,6 +250,17 @@ public sealed class Controller : IDisposable
         }
     }
 
+    /// <summary>Renames a mixer group.</summary>
+    public void NameGroup(int group, string name)
+    {
+        if (Mix.CleanName(name) is not { } clean) { Say("Type a name first"); return; }
+        if (clean == Patch.GroupNames[group]) return;
+        PushUndo();
+        FinishMorph();
+        Patch.GroupNames[group] = clean;
+        _dirty = true;
+    }
+
     // ---- Sampler --------------------------------------------------------------------------------------------
 
     private readonly string?[] _loaded = new string?[Groove.SampleCount];

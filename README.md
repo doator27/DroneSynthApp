@@ -113,6 +113,14 @@ The GROOVE tab adds a rhythm section around the drones. NEW BEAT and NEW LINES m
 
 Patterns are saved in presets and sessions. NIGHT TRAIN, DUB TEMPLE, GLASS CLOCK and BROKEN MACHINE show it off.
 
+## Mixer (phone)
+
+The **Mix** button on a phone has three pages. Each preset remembers its own groups and mix; Windows and Linux play them but can't edit them.
+
+- **Faders**: up to six groups, each with a level, a meter, mute and solo. Double-tap a fader for 0 dB. Tap a group's name to open its effects.
+- **Effects**: pan, random pan (every hit or note lands somewhere new; drones wander), a filter sweep (left takes away highs, right takes away lows), delay and reverb amounts, drive, and pump (ducks the group on each kick, except the kick itself). One tempo-synced delay and one reverb are shared by every group. The drones also keep their own delay and reverb from the Drones pages.
+- **Groups**: tap an instrument to move it to the chosen group: any drum, sample, bass, lead, chords or either drone. Drag sideways to set its own level. Groups can be renamed. The live input goes with Drone I.
+
 ## Studio page
 
 - **Sampler:** four sample rows, stepped like the drums. GRAB samples the last bar you heard (the last four seconds when the
