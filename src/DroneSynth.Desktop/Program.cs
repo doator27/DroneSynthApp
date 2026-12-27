@@ -35,9 +35,15 @@ try
         .IsStartingScreenFocused(true));
     Game.Instance.Run();
 }
+catch (Exception e)
+{
+    CrashReport.Show(e, root);
+    return 1;
+}
 finally
 {
     app?.Dispose();
     audio?.Dispose();
     Game.Instance?.Dispose();
 }
+return 0;
