@@ -86,7 +86,7 @@ public sealed class Kit(Controller app, TouchInput touch)
     public static string Value(ParamId id, float v)
     {
         string s = Params.Get(id).Format(v);
-        if (id is ParamId.Pitch1 or ParamId.Pitch2 or ParamId.Cutoff1 or ParamId.Cutoff2 or ParamId.LfoRate or ParamId.LineCutoff1 or ParamId.LineCutoff2 or ParamId.LineCutoff3)
+        if (id is ParamId.Pitch1 or ParamId.Pitch2 or ParamId.Cutoff1 or ParamId.Cutoff2 or ParamId.LfoRate or ParamId.LfoRate2 or ParamId.LineCutoff1 or ParamId.LineCutoff2 or ParamId.LineCutoff3)
             return s.EndsWith('k') ? s[..^1] + " kHz" : s + " Hz";
         return id is ParamId.Volume1 or ParamId.Volume2 && s[0] == 'D' ? $"Drive {s[1..]}" : Nice(s);
     }

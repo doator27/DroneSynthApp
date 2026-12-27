@@ -61,7 +61,9 @@ public sealed class PanelLayout(bool compact, bool touch)
         w.Add(new JackWidget(Jack.Wave2Out, 23, 2, 0, "WAVII"));
         w.Add(new Knob(ParamId.LfoWave1, 4, 5, 0, "WAVE I"));
         w.Add(new Knob(ParamId.LfoWave2, 19, 5, 0, "WAVE II"));
-        w.Add(new Knob(ParamId.LfoRate, 8, 11, 0, "RATE", large: true));
+        w.Add(new Knob(ParamId.LfoRate, 2, 11, 0, "RATE", large: true));
+        w.Add(new Knob(ParamId.LfoRate2, 19, 11, 0, "RATE II"));
+        w.Add(new Switch(ParamId.LfoSync, 16, 16, 0, "SYNC", 5, 4));
         w.Add(new Switch(ParamId.DestOsc1, 3, 18, 0, "OSC I", 14, 5));
         w.Add(new Switch(ParamId.DestOsc2, 3, 19, 0, "OSC II", 14, 5));
         w.Add(new Switch(ParamId.DestFilter1, 3, 20, 0, "FILTER I", 14, 5));

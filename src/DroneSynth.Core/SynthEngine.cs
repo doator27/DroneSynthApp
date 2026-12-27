@@ -46,7 +46,9 @@ public sealed class SynthEngine
     private int _bar = -1;
     private readonly Evolver _evolver = new((uint)Environment.TickCount | 1);
     private readonly float[] _volts = new float[Jacks.Count];
-    private double _lfoPhase;
+    private double _lfoPhase, _lfoPhase2;
+    private float _rate2 = -1f; // LFO II's own speed, smoothed
+    private static readonly double Rejoin = Math.Exp(-1.0 / (0.05 * SampleRate)); // how quickly LFO II falls back into step
     private float _resetPrev, _startup;
     private Noise _random = new((uint)Environment.TickCount * 7919u | 1);
     private float _held, _heldPrev;
@@ -64,6 +66,7 @@ public sealed class SynthEngine
     public float Lfo1 { get; private set; }
     public float Lfo2 { get; private set; }
     public float LfoPhase => (float)_lfoPhase;
+    public float LfoPhase2 => (float)_lfoPhase2;
     private float _peakL, _peakR;
     /// <summary>Optional receiver for the main out (before the VOLUME knob); called on the audio thread.</summary>
     public WavRecorder? Recorder { get => _recorder; set => _recorder = value; }
@@ -155,6 +158,8 @@ public sealed class SynthEngine
         bool analog = On(ParamId.Analog), stereo = !On(ParamId.ReverbStereo);
         bool sync = On(ParamId.HardSync), link = On(ParamId.PitchLink);
         int wave1 = (int)_target[(int)ParamId.LfoWave1], wave2 = (int)_target[(int)ParamId.LfoWave2];
+        bool together = !On(ParamId.LfoSync);
+        if (_rate2 < 0f) _rate2 = Effective[(int)ParamId.LfoRate2];
         int algo = (int)_target[(int)ParamId.ReverbAlgo], keys = (int)_target[(int)ParamId.KeyTarget];
         float glide = Params.GlideSeconds(_target[(int)ParamId.Glide]);
         float glideCoef = glide < 0.002f ? 1f : 1f - MathF.Exp(-4f / (glide * SampleRate));
@@ -182,12 +187,23 @@ public sealed class SynthEngine
 
             // LFO
             float reset = cv[(int)Jack.LfoResetIn];
-            if (reset >= 0.7f && _resetPrev < 0.7f) { _lfoPhase = 0; NewRandom(); }
+            if (reset >= 0.7f && _resetPrev < 0.7f) { _lfoPhase = _lfoPhase2 = 0; NewRandom(); }
             _resetPrev = reset;
-            float rate = Params.RateHz(P(ParamId.LfoRate)) * MathF.Pow(2f, Math.Clamp(cv[(int)Jack.LfoRateIn], -7.5f, 7.5f));
-            _lfoPhase += Math.Clamp(rate, 0.006f, 140f) / (double)SampleRate;
+            float faster = MathF.Pow(2f, Math.Clamp(cv[(int)Jack.LfoRateIn], -7.5f, 7.5f)); // the RATE jack moves both
+            _rate2 += (Effective[(int)ParamId.LfoRate2] - _rate2) * 0.004f;
+            double apart = _lfoPhase2 - _lfoPhase;
+            _lfoPhase += Math.Clamp(Params.RateHz(P(ParamId.LfoRate)) * faster, 0.006f, 140f) / (double)SampleRate;
             if (_lfoPhase >= 1) { _lfoPhase -= 1; NewRandom(); }
-            float l1 = LfoWaves.Eval(1, wave1, (float)_lfoPhase), l2 = LfoWaves.Eval(2, wave2, (float)_lfoPhase);
+            if (!together) _lfoPhase2 += Math.Clamp(Params.RateHz(_rate2) * faster, 0.006f, 140f) / (double)SampleRate;
+            else if (apart != 0)
+            {
+                // Take the short way round, smoothly, so switching SYNC on doesn't click.
+                apart = (apart - Math.Round(apart)) * Rejoin;
+                _lfoPhase2 = Math.Abs(apart) < 1e-5 ? _lfoPhase : _lfoPhase + apart + 1;
+            }
+            else _lfoPhase2 = _lfoPhase;
+            while (_lfoPhase2 >= 1) _lfoPhase2 -= 1;
+            float l1 = LfoWaves.Eval(1, wave1, (float)_lfoPhase), l2 = LfoWaves.Eval(2, wave2, (float)_lfoPhase2);
             Lfo1 = l1; Lfo2 = l2;
             _volts[(int)Jack.Wave1Out] = l1 * LfoVolts;
             _volts[(int)Jack.Wave2Out] = l2 * LfoVolts;

@@ -96,6 +96,8 @@ clock), Lines, Song, Play and Mix.
   remembered. Arab, Iranian, gamelan and Thai scales use their own in-between tuning (gamelan tunings differ from place to place; these are typical).
 - **Random** on Lines makes a new bass, lead or chords that fits the other lines; **Random all** redoes the three together. With **Any note**,
   some of the notes step outside the key. Motion > Steps has the same for the drones.
+- **LFO speed** (Motion > LFO): the two LFOs run in sync at one speed. Tap **In sync** to let them go and give LFO II its own speed, over the same
+  0.02-70 Hz. The LFO speed and restart cables move both. On the panel these are SYNC and RATE II.
 - **Note lengths** on Lines: drag a note sideways to stretch it, from a 64th up to a whole bar, or use − and + at the top right. A stretched note
   holds its level and then ends; **Fade** lets it die away by Decay as before. Drag up or down for the pitch.
 - **1/16, 1/32, 1/64** sets the grid of the note page and of recording. On the finer ones the numbers beside it choose which part of the bar you

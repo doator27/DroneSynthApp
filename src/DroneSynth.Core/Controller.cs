@@ -72,6 +72,9 @@ public sealed class Controller : IDisposable
         Engine.SetParam(id, value);
         _dirty = true;
         if (id == ParamId.Scale && value > 0 && Patch[ParamId.KeyLock] > 0) Quietly(ParamId.KeyLock, 0); // choosing a scale means wanting to hear it
+        // LFO II starts out at LFO I's speed, so switching sync off doesn't make it jump. Moving its own speed means wanting it apart.
+        if (id == ParamId.LfoSync && value > 0 && Patch[ParamId.LfoRate2] == Params.Get(ParamId.LfoRate2).Default) Quietly(ParamId.LfoRate2, Patch[ParamId.LfoRate]);
+        if (id == ParamId.LfoRate2 && Patch[ParamId.LfoSync] == 0) Quietly(ParamId.LfoSync, 1);
         if (id == ParamId.Sleep) SleepChanged(value);
     }
 

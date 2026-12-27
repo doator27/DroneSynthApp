@@ -104,7 +104,14 @@ public sealed partial class PhoneApp
     {
         var c = Theme.Motion;
         var parts = r.Share(_wide, 8, _wide ? 0.6f : 0.75f, 1, 1);
-        _kit.Knob(_kit.Card(parts[0], "Speed", c), ParamId.LfoRate, "Both LFOs follow this", c);
+        var speed = _kit.Card(parts[0], "Speed", c);
+        bool together = _app.Get(ParamId.LfoSync) == 0;
+        SKRect button;
+        if (_wide) { button = speed.CutBottom(40); speed.Bottom -= 6; }
+        else { button = speed.CutRight(110); button = button.Inset(0, Math.Max(0, (button.Height - 44) / 2)); speed.Right -= 6; }
+        _kit.Button(button, nameof(ParamId.LfoSync), together ? "In sync" : "Not in sync", () => _app.Cycle(ParamId.LfoSync), together ? c : null);
+        if (together) _kit.Knob(speed, ParamId.LfoRate, "Both LFOs", c);
+        else _kit.Knobs(speed, _wide ? 1 : 2, c, (ParamId.LfoRate, "LFO I"), (ParamId.LfoRate2, "LFO II"));
         for (int tap = 1; tap <= 2; tap++)
         {
             var id = tap == 1 ? ParamId.LfoWave1 : ParamId.LfoWave2;
@@ -128,7 +135,7 @@ public sealed partial class PhoneApp
                 _kit.Canvas.DrawPath(path, _kit.Stroke(on ? Theme.Ink : Theme.Text, 2));
                 if (on)
                 {
-                    float phase = _app.Engine.LfoPhase % 1f;
+                    float phase = (tap == 1 ? _app.Engine.LfoPhase : _app.Engine.LfoPhase2) % 1f;
                     _kit.Canvas.DrawCircle(picture.Left + picture.Width * phase, picture.MidY - LfoWaves.Eval(tap, w, phase) * picture.Height * 0.46f, 4, _kit.Fill(Theme.Ink));
                 }
                 _kit.Zone(new($"{id}:{w}", cell) { Tap = _ => _app.Set(id, pick) });

@@ -333,5 +333,8 @@ public sealed class Evolver
             float v = target[id] + (_from[i] + (_to[i] - _from[i]) * s) * Targets[i].Range * amount;
             effective[id] = Math.Clamp(v, 0f, 1f);
         }
+        // LFO II's own speed wanders along with LFO I's.
+        int one = (int)ParamId.LfoRate, two = (int)ParamId.LfoRate2;
+        effective[two] = Math.Clamp(target[two] + effective[one] - target[one], 0f, 1f);
     }
 }

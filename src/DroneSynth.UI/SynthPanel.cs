@@ -722,7 +722,7 @@ public sealed class SynthPanel : ScreenSurface
             {
                 float v = LfoWaves.Eval(tap, wave, (i + 0.5f) / 12f);
                 int y = Math.Clamp((int)((0.5f - v * 0.5f) * 6), 0, 5);
-                bool here = (int)(_app.Engine.LfoPhase * 12) == i;
+                bool here = (int)((tap == 1 ? _app.Engine.LfoPhase : _app.Engine.LfoPhase2) * 12) == i;
                 for (int j = 0; j < 3; j++) _canvas.Put(x0 + i, 23 + j, ' ', Dos.Gray, Dos.Black);
                 _canvas.Put(x0 + i, 23 + y / 2, (y & 1) == 0 ? '▀' : '▄', here ? Dos.White : Dos.BrightRed, Dos.Black);
             }

@@ -72,6 +72,7 @@ public sealed class PhoneTests : IDisposable
             _line = t;
             Go(s, t);
             Look();
+            if (s == 1 && t == 0) { Tap("LfoSync"); Look(); }
             if (s == 2 && t < 2)
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 6 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
@@ -170,6 +171,27 @@ public sealed class PhoneTests : IDisposable
         Assert.Equal(36, _app.EditPattern.Notes[0, 4].Note);
         Tap("remove");
         Assert.True(_app.EditPattern.Notes[0, 4].IsRest);
+    }
+
+    [Fact]
+    public void TheSecondLfoGetsItsOwnSpeedOnlyWhenOutOfSync()
+    {
+        _app.Set(ParamId.LfoRate, 0.4f);
+        Go(1, 0);
+        Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id == "LfoRate2");
+        Tap("LfoSync");
+        Assert.Equal(0.4f, _app.Get(ParamId.LfoRate2)); // no jump
+        var k = Mid(Area("LfoRate2"));
+        Drag(0, k, new(k.X, k.Y - 40));
+        Assert.True(_app.Get(ParamId.LfoRate2) > 0.45f && _app.Get(ParamId.LfoRate) == 0.4f);
+        float own = _app.Get(ParamId.LfoRate2);
+        Tap("LfoSync");
+        Assert.Equal(0, _app.Get(ParamId.LfoSync));
+        Tap("LfoSync");
+        Assert.Equal(own, _app.Get(ParamId.LfoRate2)); // remembered
+        _app.Set(ParamId.LfoSync, 0);
+        _app.Set(ParamId.LfoRate2, 0.7f); // as the panel's knob does
+        Assert.Equal(1, _app.Get(ParamId.LfoSync));
     }
 
     [Fact]

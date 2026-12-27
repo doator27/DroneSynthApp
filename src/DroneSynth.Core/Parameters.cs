@@ -50,6 +50,7 @@ public enum ParamId
     GroupMute1, GroupMute2, GroupMute3, GroupMute4, GroupMute5, GroupMute6,
     GroupSolo1, GroupSolo2, GroupSolo3, GroupSolo4, GroupSolo5, GroupSolo6,
     KeyLock, NoteGrid,
+    LfoSync, LfoRate2,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -260,6 +261,8 @@ public static class Params
         Each(ParamId.GroupSolo1, "SOLO", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Only groups with solo on are heard"));
         Sel(ParamId.KeyLock, "STAY IN KEY", 0, onOff, "Keeps everything you play, write or make at random in the chosen key");
         Sel(ParamId.NoteGrid, "GRID", 0, ["1/16", "1/32", "1/64"], "The shortest step shown on the note pages and used when recording");
+        Sel(ParamId.LfoSync, "LFO SYNC", 0, ["ON", "OFF"], "ON runs both LFOs together at RATE; OFF gives LFO II its own RATE II");
+        Knob(ParamId.LfoRate2, "RATE II", 0.18f, v => Hz(RateHz(v)), "Speed of LFO II with SYNC off, 0.02 Hz to 70 Hz");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");

@@ -173,6 +173,42 @@ public class EngineTests
     }
 
     [Fact]
+    public void LfosRunTogetherUntilSyncIsOffAndRejoinSmoothly()
+    {
+        static float Rate(float hz) => Params.ExpInverse(hz, Params.RateMin, Params.RateMax);
+        var p = Bare();
+        p[ParamId.LfoRate] = Rate(5);
+        p[ParamId.LfoRate2] = Rate(2); // ignored while in sync
+        var e = new SynthEngine();
+        var one = new float[64];
+        (int One, int Two, float Jump, bool Same) Count(float seconds)
+        {
+            int a = 0, b = 0; float jump = 0; bool same = true;
+            for (int i = 0; i < seconds * 1500; i++)
+            {
+                float x = e.LfoPhase, y = e.LfoPhase2;
+                e.Process(one);
+                if (e.LfoPhase < x - 0.5f) a++;
+                if (e.LfoPhase2 < y - 0.5f) b++;
+                float moved = e.LfoPhase2 - y;
+                jump = MathF.Max(jump, MathF.Abs(moved - MathF.Round(moved)));
+                same &= e.LfoPhase == e.LfoPhase2;
+            }
+            return (a, b, jump, same);
+        }
+        e.Load(p);
+        Assert.True(Count(1).Same);
+        e.SetParam(ParamId.LfoSync, 1);
+        var free = Count(4.25f);
+        Assert.InRange(free.One, 20, 22);
+        Assert.InRange(free.Two, 8, 9);
+        Assert.False(free.Same);
+        e.SetParam(ParamId.LfoSync, 0);
+        Assert.True(Count(1).Jump < 0.02f, "LFO II jumped");
+        Assert.True(Count(1).Same);
+    }
+
+    [Fact]
     public void EveryLfoWaveStaysInRangeAndMoves()
     {
         for (int tap = 1; tap <= 2; tap++)
