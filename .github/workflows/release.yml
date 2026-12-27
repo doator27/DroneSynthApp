@@ -6,9 +6,18 @@ on:
     branches: ['**']
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, such as 0.1.0 (leave empty to only build and test)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
+
+env:
+  # From the Run workflow button, or from the tag
+  RELEASE: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
 
 jobs:
   desktop:
@@ -20,7 +29,8 @@ jobs:
       - run: dotnet test -c Release
       - name: Publish
         run: |
-          VERSION=0.0.0; [[ $GITHUB_REF == refs/tags/v* ]] && VERSION=${GITHUB_REF_NAME#v}
+          VERSION=${RELEASE#v}; VERSION=${VERSION:-0.0.0}
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The version must look like 0.1.0"; exit 1; }
           # SDL and OpenAL must stay as files beside the program: MonoGame can't find SDL inside a single-file build.
           for rid in win-x64 linux-x64; do
             dotnet publish src/DroneSynth.Desktop -c Release -r $rid --self-contained -p:Version=$VERSION \
@@ -84,7 +94,8 @@ jobs:
         working-directory: src/DroneSynth.Android
         run: |
           dotnet build -t:InstallAndroidDependencies -p:AndroidSdkDirectory=$ANDROID_HOME -p:AcceptAndroidSDKLicenses=true
-          VERSION=0.0.0; [[ $GITHUB_REF == refs/tags/v* ]] && VERSION=${GITHUB_REF_NAME#v}
+          VERSION=${RELEASE#v}; VERSION=${VERSION:-0.0.0}
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The version must look like 0.1.0"; exit 1; }
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 -d > $RUNNER_TEMP/release.keystore
           else
@@ -131,7 +142,7 @@ jobs:
         with: { name: android-check, path: check }
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.version || startsWith(github.ref, 'refs/tags/v')
     needs: [desktop, windows-check, android, android-check]
     runs-on: ubuntu-latest
     permissions:
@@ -143,10 +154,12 @@ jobs:
         with: { name: android, path: dist }
       - name: Publish, or add the files to a release made on the website
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          TAG="v${RELEASE#v}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --draft=false
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --title "Drone Synth $GITHUB_REF_NAME" --generate-notes
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Drone Synth $TAG" --generate-notes
           fi
         env:
           GH_TOKEN: ${{ github.token }}
