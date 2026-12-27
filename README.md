@@ -87,8 +87,8 @@ The app can only see releases while the repository is public.
 
 ### On a phone
 
-Works upright or sideways. Six pages along the bottom: Drones, Motion (LFO, steps, cables, evolve), Beat (drums, samples,
-clock), Lines, Song and Play.
+Works upright or sideways. Seven pages along the bottom: Drones, Motion (LFO, steps, cables, evolve), Beat (drums, samples,
+clock), Lines, Song, Play and Mix.
 
 - Drag a knob up or down; move slowly for fine changes. Double-tap resets it. Hold it for help, fine buttons and MIDI linking.
 - Drum steps: tap for hit, loud, maybe, off; swipe to paint. Notes: tap to add, drag up or down for pitch, hold to remove.
