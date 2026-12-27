@@ -5,35 +5,45 @@ using Android.Provider;
 using Android.Views;
 using DroneSynth.Core;
 using DroneSynth.Desktop;
-using DroneSynth.UI;
-using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input.Touch;
-using SadConsole.Configuration;
-using Point = SadRogue.Primitives.Point;
+using DroneSynth.Phone;
+using SkiaSharp;
+using SkiaSharp.Views.Android;
 
 namespace DroneSynth.Android;
 
-/// <summary>The app window: hosts the panel full screen and feeds it touches.</summary>
+/// <summary>The app window: hosts the phone interface full screen, feeds it touches and installs updates.</summary>
 [Activity(Label = "Drone Synth", MainLauncher = true, Exported = true, AlwaysRetainTaskState = true,
-    LaunchMode = LaunchMode.SingleInstance, ScreenOrientation = ScreenOrientation.SensorLandscape,
+    LaunchMode = LaunchMode.SingleInstance, ScreenOrientation = ScreenOrientation.FullUser,
     Theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation
         | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.Density)]
-public class MainActivity : AndroidGameActivity
+public class MainActivity : Activity, IPhoneHost
 {
     /// <summary>The running synth, for the playback service.</summary>
     internal static SynthEngine? Engine { get; private set; }
     internal static bool Visible { get; private set; }
+    internal static MainActivity? Current { get; private set; }
 
+    private static readonly HttpClient Http = new();
+    private readonly Handler _handler = new(Looper.MainLooper!);
+    /// <summary>Drawing happens on the graphics thread, touches and timers on the main one; they take turns.</summary>
+    private readonly object _turn = new();
     private OpenAlAudio? _audio;
     private AndroidMidi? _midi;
     private Controller? _app;
-    private SynthPanel? _panel;
-    private Point _lastTouch;
+    private PhoneApp? _phone;
+    private Updates? _updates;
+    private SKGLSurfaceView? _view;
+    private SKRect _safe;
+    private Intent? _confirmInstall;
+
+    private float Density => Resources!.DisplayMetrics!.Density;
+    public string AudioStatus => _audio?.Status ?? "";
 
     protected override void OnCreate(Bundle? state)
     {
         base.OnCreate(state);
+        Current = this;
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
         Window.Attributes!.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
 
@@ -45,60 +55,144 @@ public class MainActivity : AndroidGameActivity
         _app.RecordingSaved += file => Task.Run(() => PublishRecording(file));
         Engine.Muted = false;
 
-        var size = Resources!.DisplayMetrics!;
-        float aspect = Math.Max(size.WidthPixels, size.HeightPixels) / (float)Math.Min(size.WidthPixels, size.HeightPixels);
-        var layout = new PanelLayout(compact: aspect > 1.65f, touch: true); // phones are wide, tablets squarer
+        string version = PackageManager!.GetPackageInfo(PackageName!, (PackageInfoFlags)0)!.VersionName ?? "0.0.0";
+        _updates = new Updates(Http, version, Path.Combine(CacheDir!.AbsolutePath, "update"), Install);
+        _phone = new PhoneApp(_app, this, _updates);
 
-        SadConsole.Settings.ResizeMode = SadConsole.Settings.WindowResizeOptions.Fit;
-        SadConsole.Settings.Input.DoMouse = false; // touches go straight to the panel
-        SadConsole.Game.Create(new Builder()
-            .SetWindowSizeInCells(PanelLayout.Width, layout.Height)
-            .ConfigureFonts(true)
-            .WithMonoGameCtor(g =>
-            {
-                var graphics = (GraphicsDeviceManager)g.Services.GetService(typeof(IGraphicsDeviceManager))!;
-                graphics.IsFullScreen = true;
-                graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
-            })
-            .SetStartingScreen(_ => _panel = new SynthPanel(_app, layout, new(() => _audio.Status)
-            {
-                AskText = async (title, text) => await Microsoft.Xna.Framework.Input.KeyboardInput.Show(title, "", text),
-            }))
-            .IsStartingScreenFocused(true)
-            .AddFrameUpdateEvent((_, _) => ReadTouch()));
-
-        // SadConsole's own Run() would close the game at once: on Android, MonoGame's Run returns immediately.
-        var game = SadConsole.Game.Instance.MonoGameInstance;
-        SetContentView((View)game.Services.GetService(typeof(View))!);
-        game.Run();
+        _view = new SKGLSurfaceView(this);
+        _view.PaintSurface += Paint;
+        _view.Touch += (_, e) => { if (e.Event is { } touch) OnTouch(touch); e.Handled = true; };
+        _view.RenderMode = global::Android.Opengl.Rendermode.WhenDirty;
+        SetContentView(_view);
+        Tick();
     }
 
-    private void ReadTouch()
+    private void Paint(object? sender, SKPaintGLSurfaceEventArgs e)
     {
-        var touches = TouchPanel.GetState();
-        bool down = touches.Count > 0 && touches[0].State is TouchLocationState.Pressed or TouchLocationState.Moved;
-        if (touches.Count > 0)
+        lock (_turn)
         {
-            var at = touches[0].Position;
-            var r = SadConsole.Settings.Rendering.RenderRect;
-            var (sx, sy) = SadConsole.Settings.Rendering.RenderScale;
-            _lastTouch = new((int)((at.X - r.X) * sx), (int)((at.Y - r.Y) * sy));
+            float d = Density;
+            var size = e.BackendRenderTarget;
+            e.Surface.Canvas.Save();
+            e.Surface.Canvas.Scale(d);
+            _phone?.Draw(e.Surface.Canvas, size.Width / d, size.Height / d, new(_safe.Left / d, _safe.Top / d, _safe.Right / d, _safe.Bottom / d));
+            e.Surface.Canvas.Restore();
         }
-        _panel?.Touch(_lastTouch, down);
     }
+
+    private void OnTouch(MotionEvent e)
+    {
+        lock (_turn)
+        {
+            if (_phone?.Touch is not { } touch) return;
+            float d = Density;
+            SKPoint At(int i) => new(e.GetX(i) / d, e.GetY(i) / d);
+            int index = e.ActionIndex, finger = e.GetPointerId(index);
+            switch (e.ActionMasked)
+            {
+                case MotionEventActions.Down or MotionEventActions.PointerDown: touch.Down(finger, At(index)); break;
+                case MotionEventActions.Up or MotionEventActions.PointerUp: touch.Up(finger, At(index)); break;
+                case MotionEventActions.Cancel: touch.CancelAll(); break;
+                case MotionEventActions.Move: for (int i = 0; i < e.PointerCount; i++) touch.Move(e.GetPointerId(i), At(i)); break;
+            }
+        }
+        _view?.RequestRender();
+    }
+
+    /// <summary>Thirty pictures a second on screen; in the background only timers such as morphing and sleep carry on.</summary>
+    private void Tick()
+    {
+        if (_app is null) return;
+        lock (_turn)
+        {
+            _app.Update();
+            var cut = Window!.DecorView.RootWindowInsets?.DisplayCutout;
+            _safe = cut is null ? default : new(cut.SafeInsetLeft, cut.SafeInsetTop, cut.SafeInsetRight, cut.SafeInsetBottom);
+        }
+        if (Visible) _view!.RequestRender();
+        _handler.PostDelayed(Tick, Visible ? 33 : 200);
+    }
+
+    public void AskText(string title, string text, Action<string> done)
+    {
+        var input = new global::Android.Widget.EditText(this) { Text = text };
+        input.SetSingleLine(true);
+        input.SelectAll();
+        var dialog = new AlertDialog.Builder(this).SetTitle(title)!.SetView(input)!
+            .SetPositiveButton("Save", (_, _) => { lock (_turn) done(input.Text ?? ""); })!
+            .SetNegativeButton("Cancel", (_, _) => { })!.Create()!;
+        dialog.DismissEvent += (_, _) => HideSystemBars();
+        dialog.Window!.SetSoftInputMode(SoftInput.StateVisible);
+        dialog.Show();
+        input.RequestFocus();
+    }
+
+    // ---- Updates --------------------------------------------------------------------------------------------
+
+    /// <summary>Hands a downloaded APK to Android, which checks the signature and asks the user.</summary>
+    private void Install(string apk)
+    {
+        try
+        {
+            var installer = PackageManager!.PackageInstaller;
+            var options = new PackageInstaller.SessionParams(PackageInstallMode.FullInstall);
+            options.SetAppPackageName(PackageName);
+            int id = installer.CreateSession(options);
+            using var session = installer.OpenSession(id);
+            using (var to = session.OpenWrite("app", 0, new FileInfo(apk).Length))
+            {
+                using (var from = File.OpenRead(apk)) from.CopyTo(to);
+                session.Fsync(to);
+            }
+            File.Delete(apk);
+            var flags = PendingIntentFlags.UpdateCurrent | (OperatingSystem.IsAndroidVersionAtLeast(31) ? PendingIntentFlags.Mutable : 0); // Android adds its answer
+            var reply = PendingIntent.GetBroadcast(this, 2, new Intent(this, typeof(InstallReply)), flags)!;
+            session.Commit(reply.IntentSender);
+        }
+        catch (Exception e) when (e is Java.Lang.Exception or IOException or UnauthorizedAccessException) { _updates?.Fail($"Couldn't start the installer: {e.Message}"); }
+    }
+
+    internal void OnInstallReply(Intent reply)
+    {
+        var status = (PackageInstallStatus)reply.GetIntExtra(PackageInstaller.ExtraStatus, (int)PackageInstallStatus.Failure);
+        string detail = reply.GetStringExtra(PackageInstaller.ExtraStatusMessage) ?? "";
+        if (status == PackageInstallStatus.PendingUserAction)
+        {
+#pragma warning disable CA1422 // the typed version needs Android 13
+            _confirmInstall = reply.GetParcelableExtra(Intent.ExtraIntent) as Intent;
+#pragma warning restore CA1422
+            if (Visible) ConfirmInstall();
+        }
+        else if (status == PackageInstallStatus.FailureAborted) _updates?.Cancelled();
+        else if (status == PackageInstallStatus.FailureConflict || detail.Contains("signature", StringComparison.OrdinalIgnoreCase))
+            _updates?.Fail("The copy on this phone was signed with a different key. Uninstall it once, then install the new version from GitHub");
+        else if (status != PackageInstallStatus.Success) _updates?.Fail($"Android didn't install it: {(detail.Length > 0 ? detail : status.ToString())}");
+    }
+
+    private void ConfirmInstall()
+    {
+        if (_confirmInstall is not { } ask) return;
+        _confirmInstall = null;
+        StartActivity(ask);
+    }
+
+    // ---- Life cycle -----------------------------------------------------------------------------------------
 
     protected override void OnResume()
     {
         base.OnResume();
         Visible = true;
+        _view?.OnResume();
         HideSystemBars();
         StartForegroundService(new Intent(this, typeof(PlaybackService)));
+        ConfirmInstall();
     }
 
     protected override void OnPause()
     {
         Visible = false;
-        _app?.SaveSession();
+        _view?.OnPause();
+        lock (_turn) { _phone?.Touch.CancelAll(); _app?.SaveSession(); }
         base.OnPause();
     }
 
@@ -114,23 +208,31 @@ public class MainActivity : AndroidGameActivity
         | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutStable;
 #pragma warning restore CA1422
 
-    /// <summary>Back leaves the drones playing, like Home. Swiping the app away stops it.</summary>
+    /// <summary>Back closes what is open, and otherwise leaves the drones playing, like Home. Swiping the app away stops it.</summary>
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
         if (e?.KeyCode != Keycode.Back) return base.DispatchKeyEvent(e);
-        if (e.Action == KeyEventActions.Up) MoveTaskToBack(true);
+        if (e.Action != KeyEventActions.Up) return true;
+        bool closed;
+        lock (_turn) closed = _phone?.Back() == true;
+        if (!closed) MoveTaskToBack(true);
         return true;
     }
 
     protected override void OnDestroy()
     {
-        _app?.Dispose();
+        _handler.RemoveCallbacksAndMessages(null);
+        lock (_turn)
+        {
+            _phone = null;
+            _app?.Dispose();
+            _app = null;
+        }
         _audio?.Dispose();
         _midi?.Dispose();
         StopService(new Intent(this, typeof(PlaybackService)));
+        if (Current == this) Current = null;
         base.OnDestroy();
-        // SadConsole can only be created once per process, so the next launch needs a new one.
-        Process.KillProcess(Process.MyPid());
     }
 
     /// <summary>Moves a finished recording (and any extra parts) to the phone's Music/DroneSynth folder, where other apps can see it.</summary>
@@ -169,9 +271,16 @@ public class MainActivity : AndroidGameActivity
             if (on && activity.CheckSelfPermission(mic) != Permission.Granted)
             {
                 activity.RunOnUiThread(() => activity.RequestPermissions([mic], 1));
-                return "Allow the microphone, then tap LIVE IN again";
+                return "Allow the microphone, then tap Live input again";
             }
             return inner.SetEnabled(on);
         }
     }
+}
+
+/// <summary>Hears from Android how an update went.</summary>
+[BroadcastReceiver(Exported = false)]
+public class InstallReply : BroadcastReceiver
+{
+    public override void OnReceive(Context? context, Intent? intent) { if (intent is not null) MainActivity.Current?.OnInstallReply(intent); }
 }

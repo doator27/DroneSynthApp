@@ -1,0 +1,212 @@
+using DroneSynth.Core;
+using SkiaSharp;
+
+namespace DroneSynth.Phone;
+
+/// <summary>Panels that slide over the page: presets, samples, a control's details, updates and everything else.</summary>
+public sealed partial class PhoneApp
+{
+    private ParamId _detail;
+    private string _detailLabel = "";
+    private float _scroll, _scrollSpeed;
+    private string? _confirmDelete;
+    private List<(string Name, bool User)> _presets = [];
+    private List<string> _samples = [];
+
+    private void DrawSheet(SKRect screen, SKRect safe)
+    {
+        _kit.Canvas.DrawRect(screen, _kit.Fill(new(0, 0, 0, 150)));
+        _kit.Zone(new("shade", screen) { Tap = _ => Close() });
+        float width = Math.Min(screen.Width - safe.Left - safe.Right, 520), top = safe.Top + 12, room = screen.Height - top - safe.Bottom;
+        float height = Math.Min(room, _sheet switch
+        {
+            Sheet.More => _updates is null ? 330 : 440,
+            Sheet.Control => 300,
+            Sheet.Update => 260,
+            _ => Math.Max(room * 0.8f, 330),
+        });
+        var r = new SKRect(screen.MidX - width / 2, screen.Height - safe.Bottom - height, screen.MidX + width / 2, screen.Height - safe.Bottom);
+        _kit.Box(new(r.Left, r.Top, r.Right, r.Bottom + 40), Theme.Card, 22);
+        _kit.Zone(new("sheet", r)); // stops taps reaching the shade
+        r = r.Inset(16, 12);
+        var head = r.CutTop(44);
+        _kit.IconButton(head.CutRight(44), "close", Icon.Close, Close);
+        r.Top += 8;
+        switch (_sheet)
+        {
+            case Sheet.More: Title(head, "More"); More(r); break;
+            case Sheet.Presets: Title(head, "Presets"); Presets(r); break;
+            case Sheet.Samples: Title(head, $"Load sample {_sample + 1}"); Samples(r); break;
+            case Sheet.Control: Title(head, _detailLabel); Control(r); break;
+            case Sheet.Update: Title(head, "Update"); Update(r); break;
+        }
+    }
+
+    private void Title(SKRect r, string s) => _kit.Text(s, r, 20, Theme.Text, true, -1);
+
+    private void More(SKRect r)
+    {
+        var parts = _updates is null ? [r] : r.Share(false, 10, 1.6f, 1);
+        bool recording = _app.Engine.Recorder is not null, live = _app.Aux?.Enabled == true;
+        void Item(int i, string id, string text, Action tap, SKColor? on = null, bool close = true) =>
+            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, 3, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
+        Item(0, "random", "Random sound", _app.Randomize);
+        Item(1, "record", recording ? "Stop recording" : "Record", _app.ToggleRecording, recording ? Theme.Danger : null);
+        Item(2, "save", "Save preset", AskSave);
+        Item(3, "live", live ? "Live input is on" : "Live input", _app.ToggleAux, live ? Theme.Go : null);
+        Item(4, "full", "Full-screen display", () => _fullDisplay = true);
+        Item(5, "presets2", "Presets", OpenPresets);
+        if (_updates is null) return;
+        var b = parts[1];
+        _kit.Text($"Version {_updates.CurrentVersion}", b.CutTop(22), 13, Theme.Muted, align: -1);
+        var row = b.CutTop(46);
+        _kit.Button(row.Cell(0, 2, gap: 8), "check", "Check for updates", () => { CheckForUpdate(); _updateOffered = true; Open(Sheet.Update); }, size: 14);
+        bool auto = _app.Settings.CheckForUpdates;
+        _kit.Button(row.Cell(1, 2, gap: 8), "auto", auto ? "Check daily: on" : "Check daily: off", () =>
+        {
+            _app.Settings.CheckForUpdates = !auto;
+            _app.Try("save settings", () => _app.Store.SaveSettings(_app.Settings));
+        }, auto ? Theme.Drone1 : null, 14);
+        b.Top += 6;
+        _kit.Paragraph("Checking asks GitHub for the newest version. Nothing about you is sent.", b, 12, Theme.Muted);
+    }
+
+    private void AskSave() => _host.AskText("Save preset as", TitleCase(_app.Patch.Name), name =>
+    {
+        // Saving over your own preset of the same name is what "save" means; say so rather than ask.
+        bool existed = _app.Store.Exists(name);
+        if (_app.SavePreset(name)) _app.Say(existed ? $"Replaced {name}" : $"Saved {name}");
+    });
+
+    private void OpenPresets()
+    {
+        _presets = [.. _app.Store.UserPresets().Select(n => (n, true)), .. PresetStore.Factory.Select(p => (p.Name, false))];
+        Open(Sheet.Presets);
+    }
+
+    private void OpenSamples()
+    {
+        _samples = [.. _app.Store.Samples()];
+        if (_samples.Count == 0) { _app.Say("No samples yet. Grab records the last bar you heard"); return; }
+        Open(Sheet.Samples);
+    }
+
+    /// <summary>A list you can fling.</summary>
+    private void List(SKRect r, int count, Action<int, SKRect, SKRect> row)
+    {
+        const float h = 52;
+        float most = Math.Max(0, count * h - r.Height);
+        if (!Touch.IsHeld("list")) { _scroll += _scrollSpeed; _scrollSpeed *= 0.92f; }
+        _scroll = Math.Clamp(_scroll, 0, most);
+        _kit.Zone(new("list", r) { Move = Fling });
+        _kit.Canvas.Save();
+        _kit.Canvas.ClipRect(r);
+        for (int i = Math.Max(0, (int)(_scroll / h)); i < count && i * h - _scroll < r.Height; i++)
+        {
+            var whole = new SKRect(r.Left, r.Top + i * h - _scroll, r.Right, r.Top + (i + 1) * h - _scroll - 6);
+            var seen = whole;
+            if (seen.IntersectsWith(r)) { seen.Intersect(r); row(i, whole, seen); }
+        }
+        _kit.Canvas.Restore();
+        if (most > 0) _kit.Box(new(r.Right - 3, r.Top + r.Height * _scroll / (count * h), r.Right, r.Top + r.Height * (_scroll + r.Height) / (count * h)), Theme.Muted, 1.5f);
+    }
+    private void Fling(Finger f) { _scroll -= f.Step.Y; _scrollSpeed = -f.Step.Y; }
+
+    /// <summary>One line of a list: the name, and buttons at the right end.</summary>
+    private void Row(SKRect whole, SKRect seen, string id, string name, string note, bool here, Action tap, params (string Text, SKColor? Color, Action Tap)[] buttons)
+    {
+        whole.Right -= 8;
+        _kit.Box(whole, here ? Theme.Line : Theme.Raised);
+        _kit.Zone(new(id, seen) { Move = Fling, Tap = _ => tap() });
+        var words = whole.Inset(12, 4);
+        for (int i = buttons.Length - 1; i >= 0; i--)
+        {
+            var b = words.CutRight(76);
+            words.Right -= 4;
+            var (text, color, action) = buttons[i];
+            _kit.Text(text, b, 13, color ?? Theme.Text, true);
+            b.Intersect(seen);
+            _kit.Zone(new($"{id}:{i}", b) { Move = Fling, Tap = _ => action() });
+        }
+        if (note.Length > 0) { _kit.Text(note, words.CutBottom(15), 11, Theme.Muted, align: -1); }
+        _kit.Text(name, words, 16, here ? Theme.Drone1 : Theme.Text, true, -1);
+    }
+
+    private void Presets(SKRect r)
+    {
+        var tools = r.CutBottom(46);
+        r.Bottom -= 8;
+        _kit.Button(tools.Cell(0, 2, gap: 8), "save", "Save this sound", () => { Close(); AskSave(); }, Theme.Drone1, 15);
+        _kit.Button(tools.Cell(1, 2, gap: 8), "random", "Random sound", _app.Randomize, size: 15);
+        List(r, _presets.Count, (i, whole, seen) =>
+        {
+            var (name, user) = _presets[i];
+            void With(Action<Patch> use) => _app.Try("load preset", () => use(user ? _app.Store.LoadUser(name) : PresetStore.Factory.First(p => p.Name == name)));
+            var morph = ("Morph", (SKColor?)Theme.Motion, (Action)(() => With(_app.Morph)));
+            bool here = _app.Patch.Name == name;
+            if (user) Row(whole, seen, $"preset:{i}", TitleCase(name), "Yours", here, () => With(_app.Load), morph,
+                (_confirmDelete == name ? "Sure?" : "Delete", Theme.Danger, () => Delete(name, () => _app.Store.DeleteUser(name), OpenPresets)));
+            else Row(whole, seen, $"preset:{i}", TitleCase(name), "Built in", here, () => With(_app.Load), morph);
+        });
+    }
+
+    private void Samples(SKRect r) => List(r, _samples.Count, (i, whole, seen) =>
+    {
+        string name = _samples[i];
+        Row(whole, seen, $"sample:{i}", name, "", _app.Patch.Samples[_sample] == name, () => { _app.SetSample(_sample, name); _app.Engine.Groove.Audition(_sample); },
+            (_confirmDelete == name ? "Sure?" : "Delete", Theme.Danger, () => Delete(name, () => _app.Store.DeleteSample(name), () => { Close(); OpenSamples(); })));
+    });
+
+    /// <summary>The first tap asks, the second deletes.</summary>
+    private void Delete(string name, Action delete, Action refresh)
+    {
+        if (_confirmDelete != name) { _confirmDelete = name; return; }
+        float keep = _scroll;
+        _app.Try("delete it", delete);
+        refresh();
+        _scroll = keep;
+    }
+
+    private void Control(SKRect r)
+    {
+        var info = Params.Get(_detail);
+        r.Top += _kit.Paragraph(info.Help + ".", r, 15, Theme.Muted) + 8;
+        var row = r.CutTop(56);
+        r.Top += 10;
+        void Fine(int by) => _app.Nudge(_detail, by * 0.005f, by);
+        _kit.Button(row.CutLeft(64), "fine-", "−", () => Fine(-1), size: 24);
+        _kit.Button(row.CutRight(64), "fine+", "+", () => Fine(1), size: 24);
+        _kit.Text(Kit.Value(_detail, _app.Get(_detail)), row, 26, Theme.Text, true);
+        var tools = r.CutTop(46);
+        bool midi = _app.Midi is not null;
+        _kit.Button(tools.Cell(0, midi ? 2 : 1, gap: 8), "reset", "Reset", () => _app.Reset(_detail), size: 15);
+        if (midi) _kit.Button(tools.Cell(1, 2, gap: 8), "learn", _app.Learning is null ? "Link a MIDI knob" : "Cancel MIDI link", () => _app.Learn(_detail), _app.Learning is null ? null : Theme.Motion, 15);
+    }
+
+    private void Update(SKRect r)
+    {
+        var u = _updates!;
+        string text = u.State switch
+        {
+            UpdateState.Checking => "Looking for a newer version…",
+            UpdateState.UpToDate => $"You have the newest version, {u.CurrentVersion}.",
+            UpdateState.Available => $"Version {u.NewVersion} is ready. You have {u.CurrentVersion}. Your presets and samples stay as they are.",
+            UpdateState.Downloading => $"Downloading version {u.NewVersion}…",
+            UpdateState.Installing => "Your phone will now ask whether to install it. The sound stops while it updates.",
+            UpdateState.Failed => u.Problem + ".",
+            _ => "",
+        };
+        r.Top += _kit.Paragraph(text, r, 16, Theme.Text) + 14;
+        if (u.State == UpdateState.Downloading)
+        {
+            var bar = r.CutTop(12);
+            _kit.Box(bar, Theme.Raised, 6);
+            _kit.Box(new(bar.Left, bar.Top, bar.Left + Math.Max(12, bar.Width * u.Progress), bar.Bottom), Theme.Go, 6);
+        }
+        if (u.State is not (UpdateState.Available or UpdateState.Failed)) return;
+        var row = r.CutTop(50);
+        _kit.Button(row.Cell(0, 2, gap: 8), "later", "Not now", Close, size: 16);
+        if (u.State == UpdateState.Available) _kit.Button(row.Cell(1, 2, gap: 8), "update", "Update", () => { _app.SaveSession(); _ = u.Download(); }, Theme.Go, 16);
+        else _kit.Button(row.Cell(1, 2, gap: 8), "retry", "Try again", CheckForUpdate, size: 16);
+    }
+}

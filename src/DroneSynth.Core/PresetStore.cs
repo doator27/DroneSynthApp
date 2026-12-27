@@ -8,6 +8,9 @@ public sealed class AppSettings
     /// <summary>MIDI controller number to parameter name.</summary>
     public Dictionary<int, string> MidiMap { get; set; } = [];
     public bool ShowCables { get; set; } = true;
+    /// <summary>Phone: look for a newer version when the app opens, at most once a day.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
 }
 
 /// <summary>Built-in sounds plus the user's presets, last session and settings on disk.</summary>

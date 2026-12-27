@@ -5,6 +5,8 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <Using Include="Xunit" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
+    <ProjectReference Include="../../src/DroneSynth.Phone/DroneSynth.Phone.csproj" />
     <ProjectReference Include="../../src/DroneSynth.UI/DroneSynth.UI.csproj" />
   </ItemGroup>
 </Project>

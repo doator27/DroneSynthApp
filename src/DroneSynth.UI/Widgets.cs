@@ -78,18 +78,6 @@ public sealed class Knob(ParamId id, int x, int y, int section, string label, bo
     }
 }
 
-public static class NoteNames
-{
-    private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    public static string Of(int midi) => $"{Names[((midi % 12) + 12) % 12]}{(int)Math.Floor(midi / 12.0) - 1}";
-    public static string WithCents(float hz)
-    {
-        float n = 69 + 12 * MathF.Log2(hz / 440f);
-        int near = (int)MathF.Round(n), cents = (int)MathF.Round((n - near) * 100);
-        return $"{Of(near)} {(cents >= 0 ? "+" : "")}{cents}c";
-    }
-}
-
 /// <summary>A slide switch: label and its options on one line.</summary>
 public sealed class Switch(ParamId id, int x, int y, int section, string label, int labelWidth, int optionWidth)
     : ParamWidget(id, x, y, labelWidth + optionWidth * Params.Get(id).Steps, 1, section)

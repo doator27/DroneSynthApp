@@ -1,8 +1,8 @@
 # Drone Synth
 
 A software drone synthesizer with a DOS text-mode front panel, modelled on the controls and ranges of the
-Stylophone CPM DS-2. Written in C# with [SadConsole](https://sadconsole.com/). Runs on Windows, Linux
-and Android.
+Stylophone CPM DS-2. Written in C# with [SadConsole](https://sadconsole.com/). Runs on Windows and Linux, and on
+Android with a touch interface of its own.
 
 This is an independent project, not affiliated with or endorsed by Dubreq/Stylophone.
 
@@ -12,7 +12,8 @@ Windows, Linux and Android builds are on the repository's Releases page. None ne
 
 - **Windows:** unzip everything and run `DroneSynth.exe`. It isn't signed, so SmartScreen may ask: More info > Run anyway.
 - **Linux:** unpack and run `./DroneSynth`.
-- **Android 10 or newer:** open the APK on the phone and allow installing from that source.
+- **Android 10 or newer:** open the APK on the phone and allow installing from that source. Later versions are offered
+  inside the app: it asks GitHub once a day (More > Check daily turns that off) and installs over the old one.
 
 ## Run from source
 
@@ -33,7 +34,7 @@ dotnet publish src/DroneSynth.Desktop -c Release -r win-x64 --self-contained \
 Presets, recordings and settings are kept in `%APPDATA%\DroneSynth` (Windows) or `~/.config/DroneSynth` (Linux).
 Start with `--data <folder>` to use another place.
 
-`--compact --touch` shows the phone version on a computer.
+`--compact --touch` suits small touch screens on a computer.
 
 The Android app is built separately, with the .NET 10 SDK, `dotnet workload install android` and the Android SDK:
 
@@ -43,16 +44,23 @@ cd src/DroneSynth.Android && dotnet build -c Release
 
 ## Releases
 
-On GitHub: Actions > Build > Run workflow, type a version such as `0.2.0` and run it. Pushing a tag such as `v0.2.0`, or publishing a release with a new tag on GitHub, tests, builds and adds all three downloads (`.github/workflows/release.yml`).
+On GitHub: Actions > Build > Run workflow. Leave the version empty for the next number, or type one such as `0.2.0`.
+Everything is tested and built, then released with all three downloads (`.github/workflows/release.yml`). Pushing a tag
+such as `v0.2.0` does the same.
 
-Android only installs an update signed with the same key as the installed app. Until the repository has the secrets
-`ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, each APK gets a one-time key, and you must uninstall the
-old version first, which deletes its presets. To make a key (keep the file and password safe):
+Android only installs an update signed with the same key as the installed app. The key lives in two repository secrets
+(Settings > Secrets and variables > Actions), `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. Without them each
+APK gets a one-time key and can't update an installed one. To make a key:
 
 ```bash
-keytool -genkeypair -keystore dronesynth.keystore -alias dronesynth -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Drone Synth"
-base64 -w0 dronesynth.keystore   # this text is ANDROID_KEYSTORE_BASE64
+source .github/make-key.sh ~/dronesynth-key
+echo "$KEYSTORE"            # ANDROID_KEYSTORE_BASE64
+echo "$KEYSTORE_PASSWORD"   # ANDROID_KEYSTORE_PASSWORD
 ```
+
+Keep both values somewhere safe and private: without them no installed copy can ever be updated again.
+
+The app can only see releases while the repository is public.
 
 ## Controls
 
@@ -77,16 +85,22 @@ base64 -w0 dronesynth.keystore   # this text is ANDROID_KEYSTORE_BASE64
 | F6, then Z-M and Q-P | Play notes; `[` `]` change octave |
 | Ctrl+Z, Ctrl+S, Ctrl+Q | Undo, save preset, quit |
 
-On Android, drag knobs, tap switches, drag between jacks, and hold a jack to unplug it. PAGE switches between the front
-panel and the extras. The drones keep playing with the screen off; mute them from the notification.
-Recordings go to Music/DroneSynth.
+### On a phone
+
+Works upright or sideways. Six pages along the bottom: Drones, Motion (LFO, steps, cables, evolve), Beat (drums, samples,
+clock), Lines, Song and Play.
+
+- Drag a knob up or down; move slowly for fine changes. Double-tap resets it. Hold it for help, fine buttons and MIDI linking.
+- Drum steps: tap for hit, loud, maybe, off; swipe to paint. Notes: tap to add, drag up or down for pitch, hold to remove.
+- Cables: drag from a source to a control, then set its strength below.
+- The name at the top opens presets. The three dots have recording, live input, the full-screen display and updates.
 
 The drones never stop: notes only move their pitch, and middle C leaves the PITCH knobs as set.
 VOLUME is what you hear; MAIN OUT also sets the recorded level.
 
 ## Groove section
 
-The GROOVE tab (DRUMS and LINES on phones) adds a rhythm section around the drones. NEW BEAT and NEW LINES make a starting point.
+The GROOVE tab adds a rhythm section around the drones. NEW BEAT and NEW LINES make a starting point.
 
 - **Drum machine:** kick, snare, clap, hat, open hat, tom, rim and bell, all synthesized. Click a step for hit, accent, maybe
   (plays about half the time) and off; drag along a row to paint; right-click or hold to clear. Click a name to silence it.
@@ -129,5 +143,6 @@ MIDI with learn, clean/analog sound, live input to AUX IN, cable levels, and the
 | `DroneSynth.Core` | Sound engine, patches, presets, recorder. No dependencies |
 | `DroneSynth.UI` | Panel, input and displays. Uses SadConsole only, no desktop code |
 | `DroneSynth.Desktop` | Window, OpenAL audio, Windows and Linux MIDI |
-| `DroneSynth.Android` | Android app: touch, background playback, MIDI |
+| `DroneSynth.Phone` | The phone interface, drawn with SkiaSharp, and the update check |
+| `DroneSynth.Android` | Android app: hosts the phone interface, background playback, MIDI, installing updates |
 | `DroneSynth.Tests` | Pitch, filter, LFO, effects, safety, storage and layout checks |

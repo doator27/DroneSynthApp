@@ -33,3 +33,15 @@ public static class Scales
         return C0 + (octave * 12f + best + root) / 12f;
     }
 }
+
+public static class NoteNames
+{
+    private static readonly string[] Names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    public static string Of(int midi) => $"{Names[((midi % 12) + 12) % 12]}{(int)Math.Floor(midi / 12.0) - 1}";
+    public static string WithCents(float hz)
+    {
+        float n = 69 + 12 * MathF.Log2(hz / 440f);
+        int near = (int)MathF.Round(n), cents = (int)MathF.Round((n - near) * 100);
+        return $"{Of(near)} {(cents >= 0 ? "+" : "")}{cents}c";
+    }
+}

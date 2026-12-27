@@ -9,16 +9,16 @@
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
-    <!-- SadConsole creates its renderers by reflection, which trimming would break. -->
+    <!-- Presets are read and written by reflection, which trimming would break. -->
     <AndroidLinkMode>None</AndroidLinkMode>
     <PublishTrimmed>false</PublishTrimmed>
     <RunAOTCompilation>false</RunAOTCompilation>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="SadConsole.Host.MonoGame" Version="10.10.1" />
-    <PackageReference Include="MonoGame.Framework.Android" Version="3.8.6.1" />
-    <ProjectReference Include="../DroneSynth.UI/DroneSynth.UI.csproj" />
+    <PackageReference Include="SkiaSharp.Views" Version="3.119.4" />
+    <PackageReference Include="MonoGame.Library.OpenAL" Version="1.24.3.2" />
+    <ProjectReference Include="../DroneSynth.Phone/DroneSynth.Phone.csproj" />
     <Compile Include="../DroneSynth.Desktop/OpenAlAudio.cs" Link="OpenAlAudio.cs" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
-using DroneSynth.Core;
 
-namespace DroneSynth.UI;
+namespace DroneSynth.Core;
 
 /// <summary>Everything the user can do, independent of drawing: the panel, keyboard and MIDI all go through here.</summary>
 public sealed class Controller : IDisposable
@@ -183,7 +182,7 @@ public sealed class Controller : IDisposable
     public void Randomize()
     {
         Load(Randomizer.Create(_random, Patch));
-        Say("New random sound. Ctrl+Z goes back");
+        Say("New random sound. Undo goes back");
     }
 
     // ---- Patch cables ---------------------------------------------------------------------------------------
@@ -196,7 +195,7 @@ public sealed class Controller : IDisposable
         FinishMorph();
         Patch.Connect(a, b);
         CablesChanged();
-        Say("Connected. Select the input jack and use +/- to set the cable's level");
+        Say("Connected. Select the input to set the cable's level");
     }
 
     public void Disconnect(Jack j)
@@ -338,7 +337,7 @@ public sealed class Controller : IDisposable
     private void PlayIfStopped(string made)
     {
         if (Get(ParamId.Play) < 0.5f) { Patch[ParamId.Play] = 1; Engine.SetParam(ParamId.Play, 1); }
-        Say($"{made} in pattern {PatternName(Get(ParamId.Pattern))}. Ctrl+Z goes back");
+        Say($"{made} in pattern {PatternName(Get(ParamId.Pattern))}. Undo goes back");
     }
 
     public void CopyPattern()
@@ -356,7 +355,7 @@ public sealed class Controller : IDisposable
     public void ClearPattern()
     {
         Edit(p => p.CopyFrom(new Pattern()));
-        Say($"Cleared pattern {PatternName(Get(ParamId.Pattern))}. Ctrl+Z brings it back");
+        Say($"Cleared pattern {PatternName(Get(ParamId.Pattern))}. Undo brings it back");
     }
 
     // ---- Notes ----------------------------------------------------------------------------------------------
@@ -415,7 +414,7 @@ public sealed class Controller : IDisposable
     public void Learn(ParamId? id)
     {
         Learning = Learning is null ? id : null;
-        if (Learning is { } p) Say($"Move a MIDI knob to control {Params.Get(p).Name}, or press F7 to cancel", 30);
+        if (Learning is { } p) Say($"Move a MIDI knob to control {Params.Get(p).Name}", 30);
         else Say("MIDI learn cancelled");
     }
 

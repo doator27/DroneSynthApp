@@ -10,21 +10,25 @@ adb shell settings put secure immersive_mode_confirmations confirmed # hide Andr
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1
 sleep 25
 first=$(adb shell pidof $app)
-adb exec-out screencap -p > check/1-panel.png
-read -r w h < <(python3 -c "import struct;d=open('check/1-panel.png','rb').read(24);print(*struct.unpack('>II',d[16:24]))")
-echo "Screen $w x $h"
-# PAGE is at column 74 of 128 and PLAY at 82, on the last two of 29 rows
-page() { adb shell input tap $((w * 74 / 128)) $((h * 28 / 29)); sleep 3; }
-page; adb exec-out screencap -p > check/2-extras.png
-page; adb shell input tap $((w * 102 / 128)) $((h * 5 / 58)); sleep 2 # NEW BEAT also starts it
-adb exec-out screencap -p > check/3-drums.png
-page; adb exec-out screencap -p > check/4-lines.png
-page; adb shell input tap $((w * 69 / 128)) $((h * 35 / 58)); sleep 2 # GRAB
-adb exec-out screencap -p > check/5-studio.png
-adb shell input keyevent BACK; sleep 8                     # keeps playing in the background
+shot() { adb exec-out screencap -p > check/$1.png; }
+shot 1-drones
+read -r w h < <(python3 -c "import struct;d=open('check/1-drones.png','rb').read(24);print(*struct.unpack('>II',d[16:24]))")
+dp=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
+echo "Screen $w x $h at $dp dpi"
+tap() { adb shell input tap $1 $2; sleep 2; }
+section() { tap $((w * (2 * $1 + 1) / 12)) $((h - 31 * dp / 160)); } # the six buttons along the bottom
+section 1; shot 2-motion
+section 2; tap $((w * 53 / 100)) $((h * 25 / 100)); shot 3-beat      # NEW makes a beat and starts it
+section 3; shot 4-lines
+section 5; adb shell input swipe $((w / 8)) $((h * 80 / 100)) $((w * 7 / 8)) $((h * 80 / 100)) 1500; shot 5-play
+section 0; adb shell input swipe $((w / 8)) $((h * 34 / 100)) $((w / 8)) $((h * 25 / 100)) 600; shot 6-knob
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1; sleep 4; shot 7-sideways
+adb shell settings put system user_rotation 0; sleep 3
+adb shell input keyevent BACK; sleep 8                               # keeps playing in the background
 adb shell dumpsys activity services $app > check/service.txt
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 5
-adb exec-out screencap -p > check/6-back.png
+shot 8-back
 last=$(adb shell pidof $app)
 echo "Process $first then $last"
 [ -n "$first" ] && [ "$first" = "$last" ]

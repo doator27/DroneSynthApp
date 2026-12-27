@@ -1,0 +1,183 @@
+using DroneSynth.Core;
+using SkiaSharp;
+
+namespace DroneSynth.Phone;
+
+/// <summary>What the interface needs from the phone.</summary>
+public interface IPhoneHost
+{
+    /// <summary>Short state of the sound output, such as "48 kHz".</summary>
+    string AudioStatus { get; }
+    /// <summary>Shows the keyboard and calls back with the text, unless cancelled.</summary>
+    void AskText(string title, string text, Action<string> done);
+}
+
+/// <summary>The whole phone interface: top bar, pages, navigation and sheets. Call from one thread at a time.</summary>
+public sealed partial class PhoneApp
+{
+    private readonly Controller _app;
+    private readonly IPhoneHost _host;
+    private readonly Updates? _updates;
+    private readonly Kit _kit;
+    private readonly Display _display;
+    public TouchInput Touch { get; } = new();
+
+    private sealed record Section(string Name, Icon Icon, SKColor Color, string[] Tabs);
+    private static readonly Section[] Sections =
+    [
+        new("Drones", Icon.Drones, Theme.Drone1, ["Drone I", "Drone II", "Mix", "Space"]),
+        new("Motion", Icon.Motion, Theme.Motion, ["LFO", "Steps", "Cables", "Evolve"]),
+        new("Beat", Icon.Beat, Theme.Beat, ["Drums", "Samples", "Clock"]),
+        new("Lines", Icon.Lines, Theme.Lines[0], ["Bass", "Lead", "Chords"]),
+        new("Song", Icon.Song, Theme.Song, ["Song"]),
+        new("Play", Icon.Keys, Theme.Play, ["Keys", "Arp"]),
+    ];
+    private int _section;
+    private readonly int[] _tab = new int[Sections.Length];
+    private bool _wide;
+
+    private enum Sheet { None, More, Presets, Samples, Control, Update }
+    private Sheet _sheet;
+    private bool _fullDisplay;
+    private bool _updateOffered;
+
+    public PhoneApp(Controller app, IPhoneHost host, Updates? updates = null)
+    {
+        (_app, _host, _updates) = (app, host, updates);
+        _display = new(app.Engine);
+        _kit = new(app, Touch) { Details = (id, label) => { (_detail, _detailLabel) = (id, label); Open(Sheet.Control); } };
+        if (updates is not null && app.Settings.CheckForUpdates && DateTime.UtcNow - app.Settings.LastUpdateCheck > TimeSpan.FromDays(1)) CheckForUpdate();
+    }
+
+    /// <summary>Goes to a page. Used by tests; everyone else taps.</summary>
+    public void Show(int section, int tab) { _section = section; _tab[section] = tab; Close(); }
+    public static int SectionCount => Sections.Length;
+    public static int TabCount(int section) => Sections[section].Tabs.Length;
+
+    /// <summary>The Back button. False when there is nothing to close.</summary>
+    public bool Back()
+    {
+        if (_sheet != Sheet.None) { Close(); return true; }
+        if (_fullDisplay) { _fullDisplay = false; return true; }
+        return false;
+    }
+
+    private void Open(Sheet s) { Touch.CancelAll(); _sheet = s; _scroll = _scrollSpeed = 0; _confirmDelete = null; }
+    private void Close() { Touch.CancelAll(); _sheet = Sheet.None; }
+
+    /// <summary>Draws a frame. Size and safe area are in dp; the canvas must already be scaled to dp.</summary>
+    public void Draw(SKCanvas canvas, float width, float height, SKRect safe)
+    {
+        Touch.CheckLongPress();
+        Touch.Clear();
+        _kit.Canvas = canvas;
+        _kit.Overlay = null;
+        canvas.Clear(Theme.Back);
+        var r = new SKRect(safe.Left, safe.Top, width - safe.Right, height - safe.Bottom);
+        _wide = width > height;
+        if (_fullDisplay) FullDisplay(r);
+        else
+        {
+            Navigation(_wide ? r.CutLeft(68) : r.CutBottom(62));
+            r = r.Inset(10, 0);
+            TopBar(r.CutTop(54));
+            if (!_wide && height > 740)
+            {
+                var strip = r.CutTop(Math.Clamp(height * 0.11f, 84, 120));
+                _display.Draw(_kit, strip, _display.Mode, Current.Color);
+                _kit.Zone(new("display", strip) { Tap = _ => _fullDisplay = true });
+                r.Top += 4;
+            }
+            var s = Current;
+            if (!_wide && s.Tabs.Length > 1) _kit.Tabs(r.CutTop(42), s.Tabs, _tab[_section], TabColor, i => { Touch.CancelAll(); _tab[_section] = i; });
+            else r.Top += 4;
+            r.Bottom -= 8;
+            Page(r);
+        }
+        // Over the display, or the top bar where there is none: never over the controls being used.
+        Toast(new(safe.Left, safe.Top + (!_wide && height > 740 && !_fullDisplay ? 58 : 4), width - safe.Right, height));
+        if (_updates?.State == UpdateState.Available && !_updateOffered) { _updateOffered = true; if (_sheet == Sheet.None) Open(Sheet.Update); }
+        if (_sheet != Sheet.None) DrawSheet(new(0, 0, width, height), safe);
+        _kit.Overlay?.Invoke();
+    }
+
+    private Section Current => Sections[_section];
+    private SKColor TabColor => _section switch { 0 when _tab[0] == 1 => Theme.Drone2, 3 => Theme.Lines[_tab[3]], _ => Current.Color };
+
+    private void Navigation(SKRect r)
+    {
+        _kit.Canvas.DrawRect(_wide ? new(0, 0, r.Right, 9999) : new(0, r.Top, 9999, 9999), _kit.Fill(Theme.Card));
+        for (int i = 0; i < Sections.Length; i++)
+        {
+            var cell = _wide ? r.Cell(0, 1, i, Sections.Length, 0) : r.Cell(i, Sections.Length, gap: 0);
+            bool here = i == _section;
+            int pick = i;
+            if (here) _kit.Box(new(cell.MidX - 26, cell.MidY - 23, cell.MidX + 26, cell.MidY + 4), Theme.Raised, 13);
+            _kit.Draw(Sections[i].Icon, new(cell.MidX, cell.MidY - 9), 9, here ? Sections[i].Color : Theme.Muted);
+            _kit.Text(Sections[i].Name, new(cell.Left, cell.MidY + 6, cell.Right, cell.MidY + 24), 12, here ? Theme.Text : Theme.Muted, here);
+            _kit.Zone(new($"nav:{Sections[i].Name}", cell) { Tap = _ => { Touch.CancelAll(); _section = pick; } });
+        }
+    }
+
+    private void TopBar(SKRect r)
+    {
+        r = r.Inset(0, 5);
+        _kit.IconButton(r.CutRight(44), "more", Icon.More, () => Open(Sheet.More));
+        r.Right -= 6;
+        bool playing = _app.Get(ParamId.Play) > 0;
+        _kit.IconButton(r.CutRight(52), "play", playing ? Icon.Stop : Icon.Play, () => _app.Cycle(ParamId.Play), playing ? Theme.Go : null);
+        r.Right -= 6;
+        bool muted = _app.Engine.Muted;
+        _kit.IconButton(r.CutRight(44), "mute", muted ? Icon.Mute : Icon.Sound, _app.ToggleMute, muted ? Theme.Danger : null);
+        r.Right -= 6;
+        _kit.IconButton(r.CutRight(44), "undo", Icon.Undo, _app.Undo);
+        r.Right -= 6;
+        if (_wide && Current.Tabs.Length > 1)
+        {
+            _kit.Tabs(r.CutLeft(Math.Min(Current.Tabs.Length * 86, r.Width - 150)), Current.Tabs, _tab[_section], TabColor, i => { Touch.CancelAll(); _tab[_section] = i; });
+            r.Left += 8;
+        }
+        // The sound's name opens the presets.
+        bool recording = _app.Engine.Recorder is not null;
+        _kit.Box(r, Touch.IsHeld("presets") ? Theme.Line : Theme.Card, 12);
+        _kit.Draw(Icon.Down, new(r.Right - 18, r.MidY), 8, Theme.Muted);
+        var text = r.Inset(14, 4);
+        text.Right -= 18;
+        string small = _app.MorphProgress is { } m ? $"Morphing {m * 100:0}%" : recording ? "● Recording"
+            : _host.AudioStatus != "48 kHz" ? _host.AudioStatus : _app.Engine.SleepRemaining is { Ticks: > 0 } left ? $"Sleep in {Math.Ceiling(left.TotalMinutes):0} min" : "Preset";
+        _kit.Text(small, text.CutTop(14), 11, recording ? Theme.Danger : Theme.Muted, align: -1);
+        _kit.Text(TitleCase(_app.Patch.Name), text, 16, Theme.Text, true, -1);
+        _kit.Zone(new("presets", r) { Tap = _ => OpenPresets() });
+    }
+
+    /// <summary>Built-in names are in capitals; shown more gently here.</summary>
+    private static string TitleCase(string s) => s.Any(char.IsLower) ? s : string.Join(' ', s.Split(' ').Select(w => w.Length < 2 || w == "PWM" ? w : w[0] + w[1..].ToLowerInvariant()));
+
+    private void Toast(SKRect r)
+    {
+        if (_app.Message is not { Length: > 0 } message) return;
+        float w = Math.Min(r.Width - 24, 440), h = _kit.Paragraph(message, new(0, 0, w - 28, 0), 14, Theme.Text, false) + 18;
+        var box = new SKRect(r.MidX - w / 2, r.Top, r.MidX + w / 2, r.Top + h);
+        _kit.Overlay += () =>
+        {
+            _kit.Box(box, Theme.Line, 12);
+            _kit.Paragraph(message, box.Inset(14, 9), 14, Theme.Text);
+        };
+    }
+
+    private void FullDisplay(SKRect r)
+    {
+        _display.Draw(_kit, r.Inset(8), _display.Mode, Theme.Drone1);
+        _kit.Zone(new("display", r) { Tap = _ => _display.Mode = (DisplayMode)(((int)_display.Mode + 1) % 3) });
+        _kit.Text($"{_display.Mode}  ·  tap to change", new(r.Left, r.Bottom - 40, r.Right, r.Bottom - 16), 13, Theme.Muted);
+        _kit.IconButton(new(r.Right - 60, r.Top + 16, r.Right - 16, r.Top + 60), "close", Icon.Close, () => _fullDisplay = false);
+    }
+
+    private void CheckForUpdate()
+    {
+        _app.Settings.LastUpdateCheck = DateTime.UtcNow;
+        _app.Try("save settings", () => _app.Store.SaveSettings(_app.Settings));
+        _updateOffered = false;
+        _ = _updates!.Check();
+    }
+}
