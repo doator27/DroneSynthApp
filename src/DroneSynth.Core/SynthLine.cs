@@ -1,0 +1,74 @@
+namespace DroneSynth.Core;
+
+/// <summary>One sequenced synth part: up to four oscillators through a shared filter, with a decay envelope.</summary>
+internal sealed class SynthLine(float sampleRate)
+{
+    public static readonly string[] ChordNames = ["ONE", "OCT", "5TH", "MIN", "MAJ", "MIN7", "MAJ7", "SUS4"];
+    private static readonly int[][] Chords = [[0], [0, 12], [0, 7], [0, 3, 7], [0, 4, 7], [0, 3, 7, 10], [0, 4, 7, 11], [0, 5, 7]];
+
+    private readonly Oscillator[] _osc = new Oscillator[4];
+    private readonly float[] _pitch = new float[4], _goal = new float[4]; // octaves above 1 Hz
+    private StateFilter _filter;
+    private int _voices, _count;
+    private float _amp, _filterEnv, _velocity, _glide = 1f, _g = 0.1f, _dc, _level;
+    private bool _attacking;
+    // Settings, updated once per block
+    private float _wave, _cutoff, _k, _env, _attack, _fall, _filterFall, _volume;
+
+    /// <summary>Pitch of the lowest note, in octaves above C2, for the BASS jack.</summary>
+    public float Volts => _voices == 0 ? 0f : _pitch[0] - C2;
+    private static readonly float C2 = MathF.Log2(Scales.MidiHz(36));
+
+    public void Set(float wave, float cutoff, float reso, float env, float attack, float decay, float level)
+    {
+        (_wave, _cutoff, _env) = (wave, Params.CutoffHz(cutoff), env * 5f);
+        _k = 1.4f * (1f - reso) * (1f - reso) + 0.06f;
+        _attack = 1f - MathF.Exp(-3f / (Params.AttackSeconds(attack) * sampleRate));
+        float seconds = Params.DecaySeconds(decay);
+        _fall = MathF.Exp(-4.6f / (seconds * sampleRate));
+        _filterFall = MathF.Exp(-7f / (seconds * sampleRate));
+        _volume = level * level * 1.4f;
+    }
+
+    public void Play(NoteStep n, int chord, int scale, int root)
+    {
+        var shape = Chords[chord];
+        bool slide = n.Slide && _voices > 0;
+        for (int i = 0; i < shape.Length; i++)
+        {
+            int midi = Scales.SnapMidi(n.Note + shape[i], scale, root);
+            _goal[i] = MathF.Log2(Scales.MidiHz(midi));
+            if (!slide || i >= _voices) _pitch[i] = _goal[i];
+        }
+        _voices = shape.Length;
+        _glide = 1f - MathF.Exp(-1f / (0.03f * sampleRate));
+        _velocity = n.Accent ? 1f : 0.7f;
+        _attacking = true; // from the current level, so nothing clicks
+        if (!slide) _filterEnv = n.Accent ? 1.25f : 1f;
+    }
+
+    public float Step()
+    {
+        if (_voices == 0 || (!_attacking && _amp < 1e-4f)) return 0f;
+        if (_attacking) { _amp += (1.05f - _amp) * _attack; if (_amp >= 1f) { _amp = 1f; _attacking = false; } }
+        else _amp *= _fall;
+        _filterEnv *= _filterFall;
+
+        float x = 0f;
+        for (int i = 0; i < _voices; i++)
+        {
+            _pitch[i] += (_goal[i] - _pitch[i]) * _glide;
+            float dt = MathF.Min(0.4f, MathF.Pow(2f, _pitch[i]) / sampleRate);
+            x += _osc[i].Step(dt, _wave, 0.5f, 0f, 1, -1f);
+        }
+        x *= 0.6f / MathF.Sqrt(_voices);
+        if ((_count++ & 7) == 0)
+            _g = MathF.Tan(MathF.PI * MathF.Min(_cutoff * MathF.Pow(2f, _env * _filterEnv), 15000f) / sampleRate);
+        x = MathF.Tanh(1.4f * _filter.Step(x, _g, _k, false, true));
+        _dc += (x - _dc) * 0.001f;
+        _level += (_volume * _velocity - _level) * 0.01f;
+        return (x - _dc) * _amp * _level;
+    }
+
+    public void Reset() { _filter.Reset(); _amp = 0f; _attacking = false; _dc = 0f; }
+}

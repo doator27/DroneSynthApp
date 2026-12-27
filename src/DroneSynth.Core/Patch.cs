@@ -10,6 +10,7 @@ public enum Jack
     Pitch2In, Pwm2In, Cutoff2In, Drone2Out,
     AuxIn, MainOut, PhonesOut,
     RandomOut, DriftOut, // software extras
+    ClockOut, KickOut, BassOut, // from the groove section
 }
 
 /// <summary>A patch cable. Level is the built-in attenuverter, -1..+1.</summary>
@@ -20,15 +21,16 @@ public static class Jacks
     public static readonly int Count = Enum.GetValues<Jack>().Length;
     public static bool IsOutput(Jack j) => j is Jack.Wave1Out or Jack.Wave2Out or Jack.Drone1Out
         or Jack.Drone2Out or Jack.MainOut or Jack.PhonesOut
-        or Jack.RandomOut or Jack.DriftOut;
+        or Jack.RandomOut or Jack.DriftOut or Jack.ClockOut or Jack.KickOut or Jack.BassOut;
 }
 
-/// <summary>A complete sound: every control plus the patch cables.</summary>
+/// <summary>A complete sound: every control, the patch cables and the groove's patterns.</summary>
 public sealed class Patch
 {
     public string Name { get; set; } = "INIT";
     public float[] Values { get; private set; } = Params.Defaults();
     public List<Cable> Cables { get; private set; } = [];
+    public Groove Groove { get; private set; } = new();
 
     public float this[ParamId id]
     {
@@ -36,7 +38,7 @@ public sealed class Patch
         set => Values[(int)id] = Params.Get(id).Clamp(value);
     }
 
-    public Patch Clone() => new() { Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables] };
+    public Patch Clone() => new() { Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables], Groove = Groove.Clone() };
 
     /// <summary>
     /// Connects two jacks in either order. An output can feed several inputs; an input takes one cable,
@@ -54,13 +56,17 @@ public sealed class Patch
     /// <summary>Unplugs an input's cable, or every cable on an output.</summary>
     public bool Disconnect(Jack j) => Cables.RemoveAll(c => c.From == j || c.To == j) > 0;
 
-    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables);
+    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns);
+    private sealed record PatternDto(Dictionary<string, string>? Drums, Dictionary<string, string>? Lines);
     private sealed record CableDto(string? From, string? To, float Level);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public string ToJson() => JsonSerializer.Serialize(new Dto(Name,
         Params.All.ToDictionary(p => p.Id.ToString(), p => Values[(int)p.Id]),
-        Cables.Select(c => new CableDto(c.From.ToString(), c.To.ToString(), c.Level)).ToList()), Json);
+        Cables.Select(c => new CableDto(c.From.ToString(), c.To.ToString(), c.Level)).ToList(),
+        Enumerable.Range(0, Groove.PatternCount).Select(i => new PatternDto(
+            Groove.DrumNames.Select((n, d) => (n, d)).ToDictionary(x => x.n, x => Groove[i].DrumText(x.d)),
+            Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)))).ToList()), Json);
 
     /// <summary>Reads a preset. Unknown or missing entries fall back to defaults so old files keep loading.</summary>
     public static Patch FromJson(string text)
@@ -73,6 +79,13 @@ public sealed class Patch
             if (Enum.TryParse<Jack>(c.From, out var f) && Enum.TryParse<Jack>(c.To, out var t)
                 && Enum.IsDefined(f) && Enum.IsDefined(t) && float.IsFinite(c.Level))
                 p.Connect(f, t, c.Level);
+        for (int i = 0; i < Math.Min(Groove.PatternCount, dto.Patterns?.Count ?? 0); i++)
+        {
+            foreach (var (name, steps) in dto.Patterns![i]?.Drums ?? [])
+                if (Array.IndexOf(Groove.DrumNames, name) is >= 0 and var d) p.Groove[i].Drum(d, steps ?? "");
+            foreach (var (name, steps) in dto.Patterns[i]?.Lines ?? [])
+                if (Array.IndexOf(Groove.LineNames, name) is >= 0 and var l) p.Groove[i].Line(l, steps ?? "");
+        }
         return p;
     }
 }

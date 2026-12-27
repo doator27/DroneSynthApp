@@ -155,6 +155,47 @@ public sealed class PresetStore(string root)
                 p.Connect(Jack.DriftOut, Jack.Cutoff1In, 0.45f); p.Connect(Jack.RandomOut, Jack.Cutoff2In, 0.35f);
                 p.Connect(Jack.DriftOut, Jack.Pwm2In, 0.7f);
             }),
+            Make("NIGHT TRAIN", p =>
+            {
+                p[ParamId.Pitch1] = Hz(55); p[ParamId.Pitch2] = Hz(82.4); p[ParamId.Cutoff1] = Cut(350); p[ParamId.Cutoff2] = Cut(600);
+                p[ParamId.CutDepth1] = 0.7f; p[ParamId.LfoRate] = Rate(0.07); p[ParamId.ReverbMix] = 0.5f; p[ParamId.ReverbAlgo] = 6;
+                p[ParamId.Volume1] = 0.5f; p[ParamId.Volume2] = 0.45f; p[ParamId.Pump] = 0.6f;
+                p[ParamId.Scale] = 3; p[ParamId.ScaleRoot] = 9; p[ParamId.Tempo] = 112 - 40; p[ParamId.Chain] = 1; p[ParamId.Play] = 1;
+                foreach (int i in new[] { 0, 1 })
+                    p.Groove[i].Drum(0, "X...x...X...x...").Drum(2, "....x.......x...").Drum(3, "..x...x...x...x.").Drum(6, i == 0 ? "...?......?....." : "...x..x...?..x..")
+                        .Line(0, i == 0 ? "- - 33 33 - - 33 45~ - - 33 33 - - 31 33~" : "- - 29 29 - - 29 41~ - - 31 31 - - 31 43~")
+                        .Line(2, i == 0 ? "57 - - - - - - - - - - 57 - - - -" : "53 - - - - - - - 55 - - - - - - -");
+                p.Groove[1].Line(1, "- - - - 76 - - 72 - - 74 - - - 69 -");
+            }),
+            Make("DUB TEMPLE", p =>
+            {
+                p[ParamId.Pitch1] = Hz(36.7); p[ParamId.Pitch2] = Hz(73.4); p[ParamId.OscMix1] = 0.5f; p[ParamId.Cutoff1] = Cut(220); p[ParamId.Cutoff2] = Cut(450);
+                p[ParamId.Volume1] = 0.5f; p[ParamId.Volume2] = 0.45f; p[ParamId.ReverbMix] = 0.55f; p[ParamId.ReverbAlgo] = 6; p[ParamId.Evolve] = 0.3f;
+                p[ParamId.Scale] = 3; p[ParamId.ScaleRoot] = 2; p[ParamId.Tempo] = 72 - 40; p[ParamId.Swing] = 0.25f; p[ParamId.Play] = 1;
+                p[ParamId.DrumReverb] = 0.5f; p[ParamId.EchoRepeats] = 0.75f; p[ParamId.LineEcho3] = 0.8f; p[ParamId.LineDecay3] = 0.35f; p[ParamId.LineAttack3] = 0.05f;
+                p[ParamId.LineWave1] = 0.5f; p[ParamId.LineDecay1] = 0.6f;
+                p.Groove[0].Drum(0, "x.......X.......").Drum(1, "........X......?").Drum(3, "x.xxx.x.x.x?x.x.").Drum(6, "...x......x..?..").Drum(5, "..............?.")
+                    .Line(0, "38! - - 38 - - 41 - 38 - 36~ - 33 - 36 -").Line(2, "- - - - 62 - - - - - - - 62 - - -");
+            }),
+            Make("GLASS CLOCK", p =>
+            {
+                p[ParamId.Pitch1] = Hz(65.4); p[ParamId.Pitch2] = Hz(98); p[ParamId.XWave1] = 0.5f; p[ParamId.XWave2] = 0.5f;
+                p[ParamId.Volume1] = 0.45f; p[ParamId.Volume2] = 0.45f; p[ParamId.ReverbMix] = 0.6f; p[ParamId.ReverbAlgo] = 7;
+                p[ParamId.Scale] = 2; p[ParamId.Tempo] = 96 - 40; p[ParamId.Play] = 1; p[ParamId.DroneSync] = 3;
+                p[ParamId.SeqOn] = 1; p[ParamId.Step2] = 9; p[ParamId.Step3] = 17; p[ParamId.Step4] = 7; p[ParamId.Glide] = 0.5f;
+                p[ParamId.LineWave2] = 0.5f; p[ParamId.LineDecay2] = 0.5f; p[ParamId.LineEcho2] = 0.6f; p[ParamId.LineReverb2] = 0.5f; p[ParamId.EchoRepeats] = 0.6f;
+                p.Groove[0].Drum(6, "x..?..x...?.x...").Drum(7, "........?.......").Drum(3, "..?...x...?...x.")
+                    .Line(1, "72 - 79 - 76 - 84! - 83 - 79 - 74 - 76 -");
+            }),
+            Make("BROKEN MACHINE", p =>
+            {
+                p[ParamId.Pitch1] = Hz(41.2); p[ParamId.Pitch2] = Hz(61.7); p[ParamId.Volume1] = 0.8f; p[ParamId.Volume2] = 0.5f; p[ParamId.Cutoff1] = Cut(300);
+                p[ParamId.Reso1] = 0.6f; p[ParamId.ReverbMix] = 0.35f; p[ParamId.ReverbAlgo] = 2; p[ParamId.Pump] = 0.8f; p[ParamId.Tempo] = 132 - 40; p[ParamId.Play] = 1;
+                p[ParamId.LineReso1] = 0.8f; p[ParamId.LineEnv1] = 0.65f; p[ParamId.LineDecay1] = 0.3f; p[ParamId.LineCutoff1] = 0.38f; p[ParamId.LineEcho1] = 0.2f;
+                p.Connect(Jack.KickOut, Jack.Cutoff1In, 0.5f); p.Connect(Jack.BassOut, Jack.Pitch2In, 1f);
+                p.Groove[0].Drum(0, "X..x..x...x..?..").Drum(1, "....X..?.x..X..?").Drum(3, "xxXxxx?xxxXx?xxx").Drum(4, "......x.......x.").Drum(5, "..........?..x..").Drum(7, "...?.......x....")
+                    .Line(0, "28! 28 40~ 28 - 31 28! 43~ 28 - 28 34! 33~ 28 40 26");
+            }),
         ];
     }
 }

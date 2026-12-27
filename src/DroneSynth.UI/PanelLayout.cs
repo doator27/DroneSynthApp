@@ -7,7 +7,8 @@ public sealed record Command(string Key, string Label, string? Short, Action Run
 
 /// <summary>
 /// Where everything sits, following the DS-2 front panel left to right. The full layout shows everything at once.
-/// The compact one, for phones, puts the front panel on page 0 and the extras and displays on page 1.
+/// The compact one, for phones, puts the front panel on page 0 and the extras and displays on page 1. The groove section
+/// follows on a page of its own, or on phones two: drums, then synth lines.
 /// </summary>
 public sealed class PanelLayout(bool compact, bool touch)
 {
@@ -15,11 +16,21 @@ public sealed class PanelLayout(bool compact, bool touch)
     public const int LfoX = 0, LfoW = 30, Drone1X = 30, Drone2X = 62, DroneW = 32, MixX = 94, MixW = 34;
     public const int Top = 1, PanelH = 26, StripH = 6;
     public const int MeterY = 24;
-    public const int Sections = 7;
+    public const int Sections = 12;
+    public const int DrumSection = 8, LineSection = 9;
 
     public bool Compact { get; } = compact;
     public bool Touch { get; } = touch;
-    public int Pages => Compact ? 2 : 1;
+    public string[] PageNames => Compact ? ["DRONES", "EXTRAS", "DRUMS", "LINES"] : ["DRONES", "GROOVE"];
+    public int Pages => PageNames.Length;
+    public int GroovePage => Compact ? 2 : 1;
+    public int LinesPage => Compact ? 3 : 1;
+    public const int TransportY = 1, DrumsY = TransportY + StripH, LineH = 8;
+    private int DrumRow => Touch ? 2 : 1;
+    public int DrumsH => Groove.DrumCount * DrumRow + 2;
+    public int LinesY => Compact ? 1 : DrumsY + DrumsH;
+    /// <summary>First free row under the synth lines.</summary>
+    public int LinesEnd => LinesY + LineH * Groove.LineCount;
     public int Height => Compact ? 29 : 52;
     public int ExtrasPage => Compact ? 1 : 0;
     public int ExtrasY => Compact ? 1 : 27;
@@ -28,9 +39,9 @@ public sealed class PanelLayout(bool compact, bool touch)
     public int StatusY => Height - 2;
     public int VisualH => StatusY - VisualY;
     /// <summary>First column of the touch buttons beside the status lines.</summary>
-    public const int BarX = 79;
+    public const int BarX = 71;
 
-    public List<Widget> Build(IReadOnlyList<Command> commands, Func<int> pianoBase)
+    public List<Widget> Build(IReadOnlyList<Command> commands, Func<int> pianoBase, IReadOnlyList<Command> tools)
     {
         var w = new List<Widget>();
 
@@ -124,6 +135,54 @@ public sealed class PanelLayout(bool compact, bool touch)
         w.Add(new Switch(ParamId.SeqOn, 111, y + 3, 6, "SEQ", 4, 5));
 
         for (int i = front; i < w.Count; i++) w[i].Page = ExtrasPage;
+        int groove = w.Count;
+
+        // Section 7: clock, patterns and links to the drones
+        y = TransportY + 1;
+        w.Add(new Switch(ParamId.Play, 2, y, 7, "GROOVE", 8, 10));
+        w.Add(new Switch(ParamId.Pattern, 2, y + 1, 7, "PATTERN", 8, 5));
+        w.Add(new Switch(ParamId.Chain, 2, y + 2, 7, "LOOP", 8, 5));
+        w.Add(new Switch(ParamId.DroneSync, 2, y + 3, 7, "DRN SEQ", 8, 5));
+        w.Add(new Knob(ParamId.Tempo, 32, y, 7, "TEMPO"));
+        w.Add(new Knob(ParamId.Swing, 40, y, 7, "SWING"));
+        w.Add(new Knob(ParamId.GrooveLength, 48, y, 7, "LENGTH"));
+        w.Add(new Knob(ParamId.Pump, 56, y, 7, "PUMP"));
+        w.Add(new Knob(ParamId.DrumLevel, 64, y, 7, "DRUMS"));
+        w.Add(new Knob(ParamId.DrumReverb, 72, y, 7, "ROOM"));
+        w.Add(new Knob(ParamId.EchoTime, 80, y, 7, "ECHO"));
+        w.Add(new Knob(ParamId.EchoRepeats, 88, y, 7, "REPEATS"));
+        (int X, int Y, int W)[] spots = [(97, y, 11), (97, y + 2, 11), (109, y + 2, 5), (115, y + 2, 5), (121, y + 2, 5)];
+        for (int i = 0; i < tools.Count; i++) w.Add(new Button(spots[i].X, spots[i].Y, spots[i].W, 2, 7, "", tools[i].Label, tools[i].Run));
+        w.Add(new JackWidget(Jack.ClockOut, 109, y, 7, "CLOCK"));
+        w.Add(new JackWidget(Jack.KickOut, 115, y, 7, "KICK"));
+        w.Add(new JackWidget(Jack.BassOut, 121, y, 7, "BASS"));
+
+        // Section 8: drum machine
+        for (int d = 0; d < Groove.DrumCount; d++)
+        {
+            y = DrumsY + 1 + d * DrumRow;
+            w.Add(new DrumLabel(d, 2, y, DrumRow, DrumSection));
+            for (int i = 0; i < Groove.Steps; i++) w.Add(new DrumCell(d, i, 10 + i * 4 + i / 4, y, DrumRow, DrumSection));
+            w.Add(new Slider(ParamId.DrumLevel1 + d, 78, y, DrumRow, DrumSection, "LVL"));
+            w.Add(new Slider(ParamId.DrumTune1 + d, 94, y, DrumRow, DrumSection, "TUN"));
+            w.Add(new Slider(ParamId.DrumDecay1 + d, 110, y, DrumRow, DrumSection, "DEC"));
+        }
+        for (int i = groove; i < w.Count; i++) w[i].Page = GroovePage;
+        int lines = w.Count;
+
+        // Sections 9 to 11: synth lines
+        (ParamId Id, string Label)[] knobs = [(ParamId.LineWave1, "WAVE"), (ParamId.LineCutoff1, "CUTOFF"), (ParamId.LineReso1, "RESO"),
+            (ParamId.LineEnv1, "ENV"), (ParamId.LineAttack1, "ATTACK"), (ParamId.LineDecay1, "DECAY"), (ParamId.LineChord1, "CHORD"),
+            (ParamId.LineEcho1, "ECHO"), (ParamId.LineReverb1, "REVERB"), (ParamId.LineLevel1, "LEVEL")];
+        for (int l = 0; l < Groove.LineCount; l++)
+        {
+            y = LinesY + 1 + l * LineH;
+            int s = LineSection + l, offset = l * Params.LineStride;
+            for (int i = 0; i < knobs.Length; i++) w.Add(new Knob(knobs[i].Id + offset, 5 + i * 10, y, s, knobs[i].Label));
+            w.Add(new Switch(ParamId.LineOn1 + offset, 108, y + 1, s, "LINE", 5, 5));
+            for (int i = 0; i < Groove.Steps; i++) w.Add(new NoteCell(l, i, 5 + i * 7 + i / 4 * 2, y + 4, s));
+        }
+        for (int i = lines; i < w.Count; i++) w[i].Page = LinesPage;
         return w;
     }
 }

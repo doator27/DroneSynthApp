@@ -150,7 +150,7 @@ public sealed class Controller : IDisposable
     }
 
     /// <summary>
-    /// The sound part way between two patches. Knobs slide; switches change half way; the first patch's cables fade
+    /// The sound part way between two patches. Knobs slide; switches and patterns change half way; the first patch's cables fade
     /// out over the first half and the second's fade in over the rest.
     /// </summary>
     public static Patch Blend(Patch a, Patch b, float t)
@@ -159,7 +159,7 @@ public sealed class Controller : IDisposable
         var p = (t < 0.5f ? a : b).Clone();
         float s = t * t * (3f - 2f * t), cable = MathF.Abs(1f - 2f * t);
         foreach (var info in Params.All)
-            if (info.Options is null || info.Id is >= ParamId.Step1 and <= ParamId.Step8)
+            if (info.Options is null || info.Id is >= ParamId.Step1 and <= ParamId.Step8 or ParamId.Tempo)
                 p[info.Id] = a[info.Id] + (b[info.Id] - a[info.Id]) * s;
         for (int i = 0; i < p.Cables.Count; i++) p.Cables[i] = p.Cables[i] with { Level = p.Cables[i].Level * cable };
         return p;
@@ -218,6 +218,83 @@ public sealed class Controller : IDisposable
     private void FinishMorph() => _morphFrom = _morphTo = null;
 
     private void CablesChanged() { Engine.SetCables(Patch.Cables); _dirty = true; }
+
+    // ---- Groove ---------------------------------------------------------------------------------------------
+
+    /// <summary>The pattern on screen.</summary>
+    public Pattern EditPattern => Patch.Groove[(int)Patch[ParamId.Pattern]];
+    private static string PatternName(float i) => ((char)('A' + (int)i)).ToString();
+    private Pattern? _copied;
+    private readonly byte[] _lastNote = [.. Groove.HomeNotes];
+
+    /// <summary>Runs an edit on the shown pattern. Pass false to join it to the previous undo step.</summary>
+    private void Edit(Action<Pattern> edit, bool newUndo = true)
+    {
+        if (newUndo) PushUndo();
+        FinishMorph();
+        edit(EditPattern);
+        _dirty = true;
+    }
+
+    public void SetDrum(int drum, int step, Hit hit, bool newUndo = true)
+    {
+        if (EditPattern.Drums[drum, step] != hit) Edit(p => p.Drums[drum, step] = hit, newUndo);
+    }
+
+    public void SetNote(int line, int step, NoteStep note, bool newUndo = true)
+    {
+        if (!note.IsRest) _lastNote[line] = note.Note;
+        if (EditPattern.Notes[line, step] != note) Edit(p => p.Notes[line, step] = note, newUndo);
+    }
+
+    /// <summary>Switches a step on, with the note last used in that line, or off.</summary>
+    public void ToggleNote(int line, int step) =>
+        SetNote(line, step, EditPattern.Notes[line, step].IsRest ? new(_lastNote[line]) : default);
+
+    /// <summary>The step's note moved by a number of scale notes (semitones with scale lock off). A rest is switched on first.</summary>
+    public NoteStep Moved(int line, NoteStep note, int by)
+    {
+        int scale = (int)Get(ParamId.Scale), root = (int)Get(ParamId.ScaleRoot), n = note.IsRest ? _lastNote[line] : note.Note;
+        n = Scales.SnapMidi(n, scale, root);
+        for (int left = Math.Abs(by); left > 0; left--)
+        {
+            int next = n;
+            do next += Math.Sign(by); while (Scales.SnapMidi(next, scale, root) != next);
+            if (next is < NoteStep.Lowest or > NoteStep.Highest) break;
+            n = next;
+        }
+        return note with { Note = (byte)n };
+    }
+
+    public void NewBeat() { Edit(p => GrooveMaker.Beat(_random, p)); PlayIfStopped("New beat"); }
+    public void NewLines()
+    {
+        Edit(p => GrooveMaker.Lines(_random, p, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot)));
+        PlayIfStopped("New bass, lead and chords");
+    }
+    private void PlayIfStopped(string made)
+    {
+        if (Get(ParamId.Play) < 0.5f) { Patch[ParamId.Play] = 1; Engine.SetParam(ParamId.Play, 1); }
+        Say($"{made} in pattern {PatternName(Get(ParamId.Pattern))}. Ctrl+Z goes back");
+    }
+
+    public void CopyPattern()
+    {
+        _copied = new Pattern();
+        _copied.CopyFrom(EditPattern);
+        Say($"Copied pattern {PatternName(Get(ParamId.Pattern))}. Choose another and paste");
+    }
+    public void PastePattern()
+    {
+        if (_copied is null) { Say("Copy a pattern first"); return; }
+        Edit(p => p.CopyFrom(_copied));
+        Say($"Pasted into pattern {PatternName(Get(ParamId.Pattern))}");
+    }
+    public void ClearPattern()
+    {
+        Edit(p => p.CopyFrom(new Pattern()));
+        Say($"Cleared pattern {PatternName(Get(ParamId.Pattern))}. Ctrl+Z brings it back");
+    }
 
     // ---- Notes ----------------------------------------------------------------------------------------------
 

@@ -18,6 +18,16 @@ public enum ParamId
     Scale, ScaleRoot,
     SeqOn, SeqRate, SeqSteps, Step1, Step2, Step3, Step4, Step5, Step6, Step7, Step8,
     MorphTime, Sleep,
+
+    // Groove section: clock, drum machine and synth lines
+    Play, Pattern, Chain, DroneSync, Tempo, Swing, GrooveLength, Pump, DrumLevel, DrumReverb, EchoTime, EchoRepeats,
+    DrumOn1, DrumOn2, DrumOn3, DrumOn4, DrumOn5, DrumOn6, DrumOn7, DrumOn8,
+    DrumLevel1, DrumLevel2, DrumLevel3, DrumLevel4, DrumLevel5, DrumLevel6, DrumLevel7, DrumLevel8,
+    DrumTune1, DrumTune2, DrumTune3, DrumTune4, DrumTune5, DrumTune6, DrumTune7, DrumTune8,
+    DrumDecay1, DrumDecay2, DrumDecay3, DrumDecay4, DrumDecay5, DrumDecay6, DrumDecay7, DrumDecay8,
+    LineOn1, LineWave1, LineCutoff1, LineReso1, LineEnv1, LineAttack1, LineDecay1, LineChord1, LineEcho1, LineReverb1, LineLevel1,
+    LineOn2, LineWave2, LineCutoff2, LineReso2, LineEnv2, LineAttack2, LineDecay2, LineChord2, LineEcho2, LineReverb2, LineLevel2,
+    LineOn3, LineWave3, LineCutoff3, LineReso3, LineEnv3, LineAttack3, LineDecay3, LineChord3, LineEcho3, LineReverb3, LineLevel3,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -44,6 +54,11 @@ public static class Params
     public const float CutoffMin = 15f, CutoffMax = 12000f;
     public const float RateMin = 0.02f, RateMax = 70f;
     public const float DelayMin = 0.070f, DelayMax = 0.450f;
+
+    /// <summary>Controls before this one belong to the drones and are smoothed for every sample.</summary>
+    public const int DroneCount = (int)ParamId.Play;
+    /// <summary>Distance between the same control on two synth lines.</summary>
+    public const int LineStride = ParamId.LineOn2 - ParamId.LineOn1;
 
     public static readonly int Count = Enum.GetValues<ParamId>().Length;
 
@@ -157,10 +172,61 @@ public static class Params
         Knob(ParamId.MorphTime, "MORPH", 0.5f, v => SecondsText(MorphSeconds(v)), "How long a morph to another preset takes, 2 s to 10 min");
         Sel(ParamId.Sleep, "SLEEP", 0, ["OFF", "15", "30", "60"], "Minutes until the sound fades out and mutes");
 
+        Sel(ParamId.Play, "GROOVE", 0, ["STOP", "PLAY"], "Starts and stops the drums and synth lines; the drones carry on");
+        Sel(ParamId.Pattern, "PATTERN", 0, ["A", "B", "C", "D"], "The pattern shown and played; a change is heard at the next bar");
+        Sel(ParamId.Chain, "LOOP", 0, ["ONE", "A-B", "A-C", "A-D"], "Repeat one pattern, or play several in turn");
+        Sel(ParamId.DroneSync, "DRONE SEQ", 0, ["FREE", "BEAT", "BAR", "2BAR"], "Moves the drones' step sequencer in time with the groove");
+        Sel(ParamId.Tempo, "TEMPO", 90 - MinBpm, Enumerable.Range(MinBpm, 200 - MinBpm + 1).Select(n => n.ToString()).ToArray(), "Beats per minute");
+        Knob(ParamId.Swing, "SWING", 0f, Pct, "Delays every second step for a looser feel");
+        Sel(ParamId.GrooveLength, "LENGTH", 15, Enumerable.Range(1, 16).Select(n => n.ToString()).ToArray(), "Steps in a bar");
+        Knob(ParamId.Pump, "PUMP", 0f, Pct, "How far each kick ducks the drones (works with the kick silenced too)");
+        Knob(ParamId.DrumLevel, "DRUMS", 0.7f, Pct, "Level of the whole drum machine");
+        Knob(ParamId.DrumReverb, "DRUM ROOM", 0.25f, Pct, "Reverb on the drums");
+        Sel(ParamId.EchoTime, "ECHO TIME", 2, EchoNames, "Echo time of the synth lines in notes, following the tempo");
+        Knob(ParamId.EchoRepeats, "ECHO REPEATS", 0.45f, Pct, "How long the synth lines' echo goes on");
+
+        string[] onOff = ["ON", "OFF"];
+        float[] drumDecay = [0.45f, 0.45f, 0.4f, 0.35f, 0.45f, 0.4f, 0.4f, 0.4f];
+        for (int i = 0; i < Groove.DrumCount; i++) Sel(ParamId.DrumOn1 + i, Groove.DrumNames[i], 0, onOff, "Silences this drum");
+        for (int i = 0; i < Groove.DrumCount; i++) Knob(ParamId.DrumLevel1 + i, Groove.DrumNames[i] + " LEVEL", i is 0 or 1 ? 0.75f : 0.6f, Pct, "How loud this drum is");
+        for (int i = 0; i < Groove.DrumCount; i++) Knob(ParamId.DrumTune1 + i, Groove.DrumNames[i] + " TUNE", 0.4f, Pct, "This drum's pitch");
+        for (int i = 0; i < Groove.DrumCount; i++) Knob(ParamId.DrumDecay1 + i, Groove.DrumNames[i] + " DECAY", drumDecay[i], Pct, "How long this drum rings");
+
+        for (int l = 0; l < Groove.LineCount; l++)
+        {
+            ParamId P(ParamId first) => first + l * LineStride;
+            T Pick<T>(T bass, T lead, T chords) => l == 0 ? bass : l == 1 ? lead : chords;
+            Sel(P(ParamId.LineOn1), "LINE", 0, onOff, "Silences this line");
+            Knob(P(ParamId.LineWave1), "WAVE", Pick(1f, 0f, 0.85f), XWaveText, "Crossfade square > triangle > sawtooth");
+            Knob(P(ParamId.LineCutoff1), "CUTOFF", Pick(0.42f, 0.6f, 0.55f), v => Hz(CutoffHz(v)), "Filter cutoff before the envelope opens it");
+            Knob(P(ParamId.LineReso1), "RESONANCE", Pick(0.55f, 0.3f, 0.2f), Pct, "Filter resonance");
+            Knob(P(ParamId.LineEnv1), "ENVELOPE", Pick(0.5f, 0.35f, 0.3f), Pct, "How far each note opens the filter, up to 5 octaves");
+            Knob(P(ParamId.LineAttack1), "ATTACK", Pick(0.05f, 0.05f, 0.3f), v => ShortTime(AttackSeconds(v)), "How slowly each note fades in");
+            Knob(P(ParamId.LineDecay1), "DECAY", Pick(0.4f, 0.4f, 0.7f), v => ShortTime(DecaySeconds(v)), "How long each note takes to die away");
+            Sel(P(ParamId.LineChord1), "CHORD", Pick(0, 0, 3), SynthLine.ChordNames, "Notes added above each step; scale lock keeps them in the scale");
+            Knob(P(ParamId.LineEcho1), "ECHO", Pick(0f, 0.4f, 0.3f), Pct, "Amount sent to the echo");
+            Knob(P(ParamId.LineReverb1), "REVERB", Pick(0f, 0.25f, 0.4f), Pct, "Amount sent to the reverb");
+            Knob(P(ParamId.LineLevel1), "LEVEL", Pick(0.7f, 0.55f, 0.5f), Pct, "How loud this line is");
+        }
+
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
         return list.ToArray();
     }
+
+    private const int MinBpm = 40;
+    public static float Bpm(float option) => MinBpm + option;
+    public static float AttackSeconds(float x) => Exp(x, 0.002f, 2f);
+    public static float DecaySeconds(float x) => Exp(x, 0.05f, 8f);
+    private static string[] EchoNames => ["1/16", "1/8", "3/16", "1/4"];
+    /// <summary>Echo time for a note length, halved until it fits the delay line.</summary>
+    public static float EchoSeconds(int option, float bpm)
+    {
+        float s = 15f / bpm * (option switch { 0 => 1, 1 => 2, 2 => 3, _ => 4 });
+        while (s > 0.9f) s /= 2f;
+        return s;
+    }
+    private static string ShortTime(float s) => s < 0.9995f ? $"{s * 1000:0}ms" : $"{s:0.0}s";
 
     public static float GlideSeconds(float x) => 3f * x * x;
     public static float StepSeconds(float x) => Exp(x, 0.1f, 60f);

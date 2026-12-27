@@ -36,6 +36,8 @@ public sealed class SynthEngine
     private readonly Voice[] _voices = [new(1234567), new(7654321)];
     private readonly Delay _delay = new(SampleRate);
     private readonly Reverb _reverb = new(SampleRate);
+    /// <summary>The drum machine and synth lines.</summary>
+    public GrooveEngine Groove { get; } = new();
     private readonly Evolver _evolver = new((uint)Environment.TickCount | 1);
     private readonly float[] _volts = new float[Jacks.Count];
     private double _lfoPhase;
@@ -68,6 +70,7 @@ public sealed class SynthEngine
     {
         foreach (var info in Params.All) SetParam(info.Id, p[info.Id]);
         SetCables(p.Cables);
+        Groove.SetGroove(p.Groove);
     }
 
     /// <summary>Note control in volts (1 V/oct). 0 V, middle C, leaves the PITCH knobs as set.</summary>
@@ -103,6 +106,7 @@ public sealed class SynthEngine
         {
             int n = Math.Min(ControlBlock, frames - start);
             _evolver.Apply(_target, Effective, (float)n / SampleRate);
+            Groove.Prepare(_target);
             Block(output.Slice(start * 2, n * 2), aux.Length >= start + n ? aux.Slice(start, n) : default);
         }
         _recorder?.Write(output);
@@ -156,7 +160,7 @@ public sealed class SynthEngine
 
         for (int s = 0; s < output.Length / 2; s++)
         {
-            for (int i = 0; i < _smooth.Length; i++) _smooth[i] += (Effective[i] - _smooth[i]) * 0.004f;
+            for (int i = 0; i < Params.DroneCount; i++) _smooth[i] += (Effective[i] - _smooth[i]) * 0.004f;
 
             // Patch bay. Outputs hold last sample's voltage, so feedback patches are fine.
             cv.Clear();
@@ -211,12 +215,20 @@ public sealed class SynthEngine
                 right = Mix(x, rr, rm);
             }
 
+            // The groove joins after the drones' effects; its kick can duck the drones.
+            var (gl, gr) = Groove.Sample(_target);
+            left = left * Groove.DroneGain + gl;
+            right = right * Groove.DroneGain + gr;
+
             if (!float.IsFinite(left + right)) { Recover(); left = right = 0f; }
             _startup = MathF.Min(1f, _startup + 1f / (0.05f * SampleRate)); // fade in, no click at launch
             float main = P(ParamId.MainOut);
             main = main * main * 1.6f * _startup;
             left = Limit(left * main);
             right = Limit(right * main);
+            _volts[(int)Jack.ClockOut] = Groove.Clock ? 5f : 0f;
+            _volts[(int)Jack.KickOut] = Groove.Kick * 5f;
+            _volts[(int)Jack.BassOut] = Groove.BassVolts;
             // 5 Vpp at the MAIN OUT jack
             _volts[(int)Jack.MainOut] = _volts[(int)Jack.PhonesOut] = (left + right) * 1.25f;
 
@@ -235,6 +247,14 @@ public sealed class SynthEngine
     {
         if (!On(ParamId.SeqOn)) { _step = 0; _stepTime = 0; return 0f; }
         int steps = (int)_target[(int)ParamId.SeqSteps] + 1;
+        int sync = (int)_target[(int)ParamId.DroneSync];
+        if (sync > 0 && Groove.Sixteenths >= 0)
+        {
+            int bar = (int)_target[(int)ParamId.GrooveLength] + 1;
+            _step = (int)(Groove.Sixteenths / (sync switch { 1 => 4, 2 => bar, _ => bar * 2 }) % steps);
+            _stepTime = 0;
+            return (_target[(int)ParamId.Step1 + _step] - 12f) / 12f;
+        }
         _stepTime += frames / (double)SampleRate;
         if (_stepTime >= Params.StepSeconds(_target[(int)ParamId.SeqRate])) { _stepTime = 0; _step++; }
         if (_step >= steps) _step = 0;
@@ -329,5 +349,6 @@ public sealed class SynthEngine
         Array.Clear(_volts);
         _delay.Reset();
         _reverb.Clear();
+        Groove.Reset();
     }
 }

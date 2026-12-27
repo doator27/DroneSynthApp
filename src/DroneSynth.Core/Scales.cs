@@ -12,6 +12,12 @@ public static class Scales
         [0, 2, 3, 5, 7, 9, 10], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10], [0, 7],
     ];
 
+    public static float MidiHz(int midi) => 440f * MathF.Pow(2f, (midi - 69) / 12f);
+
+    /// <summary>The nearest scale note to a MIDI note; unchanged when the scale is off.</summary>
+    public static int SnapMidi(int midi, int scale, int root) => scale == 0 ? midi
+        : (int)MathF.Round(69 + 12 * (Snap(MathF.Log2(440f) + (midi - 69) / 12f, scale, root) - MathF.Log2(440f)));
+
     private static readonly float C0 = MathF.Log2(440f) - 4.75f;
 
     /// <summary>Moves a pitch, given as log2 of its frequency, to the nearest note of the scale.</summary>

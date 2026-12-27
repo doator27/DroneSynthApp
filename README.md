@@ -68,7 +68,8 @@ base64 -w0 dronesynth.keystore   # this text is ANDROID_KEYSTORE_BASE64
 
 | Keyboard | |
 |---|---|
-| Arrows, Tab, 1-7 | Select a control or section |
+| G, Space | Groove page; play and stop |
+| Arrows, Tab, 1-9 | Select a control or section |
 | W/S, +/-, PgUp/PgDn | Adjust (Shift fine, Ctrl coarse) |
 | Home, End, Del | Minimum, maximum, default |
 | Enter | Use a switch, button or jack |
@@ -83,6 +84,20 @@ Recordings go to Music/DroneSynth.
 The drones never stop: notes only move their pitch, and middle C leaves the PITCH knobs as set.
 VOLUME is what you hear; MAIN OUT also sets the recorded level.
 
+## Groove section
+
+The GROOVE tab (DRUMS and LINES on phones) adds a rhythm section around the drones. NEW BEAT and NEW LINES make a starting point.
+
+- **Drum machine:** kick, snare, clap, hat, open hat, tom, rim and bell, all synthesized. Click a step for hit, accent, maybe
+  (plays about half the time) and off; drag along a row to paint; right-click or hold to clear. Click a name to silence it.
+- **Synth lines:** bass, lead and chords. Drag a step for its note and click it for on/off. Below the note are ACC (accent) and
+  SLD (slide). CHORD adds notes above each step. Scale lock keeps every line in the scale.
+- **Clock:** tempo, swing, bar length, and four patterns (A to D) that can loop in turn. A pattern change waits for the next bar.
+- **With the drones:** PUMP lets the kick duck them, DRN SEQ moves their step sequencer with the beat, and the CLOCK, KICK and
+  BASS jacks patch into their inputs. BASS follows the bass line's pitch, 1 volt per octave from C2.
+
+Patterns are saved in presets and sessions. NIGHT TRAIN, DUB TEMPLE, GLASS CLOCK and BROKEN MACHINE show it off.
+
 ## What follows the hardware, and what doesn't
 
 From the DS-2 manual: every knob, switch and jack; pitch 27 Hz-1.6 kHz, cutoff 15 Hz-12 kHz, LFO 0.02-70 Hz, delay
@@ -92,7 +107,7 @@ The manual doesn't give these, so they are estimates (some read from its icons):
 each LFO DEPTH knob reaches, the CV scaling of RATE, PWM and CUTOFF, how the X-WAVE blend is levelled, and the reverb
 algorithms' internals. They have not been compared with a real unit.
 
-Added in software: a step sequencer, scale lock, morphing between presets, RANDOM and DRIFT jacks, a sleep timer, presets, WAV recording, random patches, undo, EVOLVE (slow automatic movement), glide, note input,
+Added in software: the groove section, a step sequencer, scale lock, morphing between presets, RANDOM and DRIFT jacks, a sleep timer, presets, WAV recording, random patches, undo, EVOLVE (slow automatic movement), glide, note input,
 MIDI with learn, clean/analog sound, live input to AUX IN, cable levels, and the displays.
 
 ## Code
