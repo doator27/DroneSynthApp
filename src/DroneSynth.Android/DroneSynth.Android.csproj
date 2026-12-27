@@ -16,7 +16,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="SkiaSharp.Views" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Android" Version="3.119.4" />
     <PackageReference Include="MonoGame.Library.OpenAL" Version="1.24.3.2" />
     <ProjectReference Include="../DroneSynth.Phone/DroneSynth.Phone.csproj" />
     <Compile Include="../DroneSynth.Desktop/OpenAlAudio.cs" Link="OpenAlAudio.cs" />

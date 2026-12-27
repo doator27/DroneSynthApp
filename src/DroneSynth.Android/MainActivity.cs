@@ -7,7 +7,6 @@ using DroneSynth.Core;
 using DroneSynth.Desktop;
 using DroneSynth.Phone;
 using SkiaSharp;
-using SkiaSharp.Views.Android;
 
 namespace DroneSynth.Android;
 
@@ -33,7 +32,7 @@ public class MainActivity : Activity, IPhoneHost
     private Controller? _app;
     private PhoneApp? _phone;
     private Updates? _updates;
-    private SKGLSurfaceView? _view;
+    private SkiaView? _view;
     private SKRect _safe;
     private Intent? _confirmInstall;
 
@@ -59,24 +58,21 @@ public class MainActivity : Activity, IPhoneHost
         _updates = new Updates(Http, version, Path.Combine(CacheDir!.AbsolutePath, "update"), Install);
         _phone = new PhoneApp(_app, this, _updates);
 
-        _view = new SKGLSurfaceView(this);
-        _view.PaintSurface += Paint;
+        _view = new SkiaView(this, Paint);
         _view.Touch += (_, e) => { if (e.Event is { } touch) OnTouch(touch); e.Handled = true; };
-        _view.RenderMode = global::Android.Opengl.Rendermode.WhenDirty;
         SetContentView(_view);
         Tick();
     }
 
-    private void Paint(object? sender, SKPaintGLSurfaceEventArgs e)
+    private void Paint(SKCanvas canvas, int width, int height)
     {
         lock (_turn)
         {
             float d = Density;
-            var size = e.BackendRenderTarget;
-            e.Surface.Canvas.Save();
-            e.Surface.Canvas.Scale(d);
-            _phone?.Draw(e.Surface.Canvas, size.Width / d, size.Height / d, new(_safe.Left / d, _safe.Top / d, _safe.Right / d, _safe.Bottom / d));
-            e.Surface.Canvas.Restore();
+            canvas.Save();
+            canvas.Scale(d);
+            _phone?.Draw(canvas, width / d, height / d, new(_safe.Left / d, _safe.Top / d, _safe.Right / d, _safe.Bottom / d));
+            canvas.Restore();
         }
     }
 

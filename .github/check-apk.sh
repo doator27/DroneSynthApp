@@ -3,7 +3,15 @@
 set -euo pipefail
 app=io.github.doator27.dronesynth
 mkdir -p check
-trap 'adb logcat -d > check/logcat.txt' EXIT
+report() {
+  code=$?
+  adb logcat -d > check/logcat.txt
+  if [ $code != 0 ]; then
+    echo "--- Why it stopped"
+    grep -E 'AndroidRuntime|F DEBUG|F libc|MonoDroid|mono-rt|DOTNET|monodroid|Process .*dronesynth.*died' check/logcat.txt | cut -c1-300 | tail -80 || true
+  fi
+}
+trap report EXIT
 adb install DroneSynth-android.apk
 adb logcat -c
 adb shell settings put secure immersive_mode_confirmations confirmed # hide Android's one-time full-screen tip
@@ -18,7 +26,7 @@ echo "Screen $w x $h at $dp dpi"
 tap() { adb shell input tap $1 $2; sleep 2; }
 section() { tap $((w * (2 * $1 + 1) / 12)) $((h - 31 * dp / 160)); } # the six buttons along the bottom
 section 1; shot 2-motion
-section 2; tap $((w * 53 / 100)) $((h * 25 / 100)); shot 3-beat      # NEW makes a beat and starts it
+section 2; tap $((w * 53 / 100)) $((h * 295 / 1000)); shot 3-beat      # NEW makes a beat and starts it
 section 3; shot 4-lines
 section 5; adb shell input swipe $((w / 8)) $((h * 80 / 100)) $((w * 7 / 8)) $((h * 80 / 100)) 1500; shot 5-play
 section 0; adb shell input swipe $((w / 8)) $((h * 34 / 100)) $((w / 8)) $((h * 25 / 100)) 600; shot 6-knob
@@ -29,6 +37,7 @@ adb shell input keyevent BACK; sleep 8                               # keeps pla
 adb shell dumpsys activity services $app > check/service.txt
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 5
 shot 8-back
+adb shell input keyevent HOME; sleep 3; adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 4 # and once more
 last=$(adb shell pidof $app)
 echo "Process $first then $last"
 [ -n "$first" ] && [ "$first" = "$last" ]
