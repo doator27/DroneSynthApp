@@ -21,9 +21,10 @@ jobs:
       - name: Publish
         run: |
           VERSION=0.0.0; [[ $GITHUB_REF == refs/tags/v* ]] && VERSION=${GITHUB_REF_NAME#v}
+          # SDL and OpenAL must stay as files beside the program: MonoGame can't find SDL inside a single-file build.
           for rid in win-x64 linux-x64; do
             dotnet publish src/DroneSynth.Desktop -c Release -r $rid --self-contained -p:Version=$VERSION \
-              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out/$rid
+              -p:PublishSingleFile=true -p:DebugType=none -o out/$rid
             cp README.md out/$rid/
           done
           mkdir dist
@@ -60,6 +61,8 @@ jobs:
           $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
           $shot.Save("$pwd/windows.png")
+          # A copy in the log, readable without downloading the artifact
+          Write-Host "IMAGE windows $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/windows.png")))"
           Stop-Process $p
       - uses: actions/upload-artifact@v4
         with: { name: windows-check, path: windows.png }
@@ -118,6 +121,11 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash .github/check-apk.sh
+      - name: Copy the pictures to the log
+        if: always()
+        run: |
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          for f in check/*.png; do echo "IMAGE $(basename $f .png) $(convert $f -resize 1200x -colors 32 png8:- | base64 -w0)"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-check, path: check }

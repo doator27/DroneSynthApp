@@ -10,7 +10,7 @@ This is an independent project, not affiliated with or endorsed by Dubreq/Stylop
 
 Windows, Linux and Android builds are on the repository's Releases page. None needs .NET installed.
 
-- **Windows:** unzip and run `DroneSynth.exe`. It isn't signed, so SmartScreen may ask: More info > Run anyway.
+- **Windows:** unzip everything and run `DroneSynth.exe`. It isn't signed, so SmartScreen may ask: More info > Run anyway.
 - **Linux:** unpack and run `./DroneSynth`.
 - **Android 10 or newer:** open the APK on the phone and allow installing from that source.
 
@@ -23,11 +23,11 @@ dotnet run -c Release --project src/DroneSynth.Desktop
 dotnet test -c Release
 ```
 
-Build a single file that needs no .NET install (use `linux-x64` for Linux):
+Build a copy that needs no .NET install (use `linux-x64` for Linux). Keep the files in `publish` together:
 
 ```bash
 dotnet publish src/DroneSynth.Desktop -c Release -r win-x64 --self-contained \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+  -p:PublishSingleFile=true -o publish
 ```
 
 Presets, recordings and settings are kept in `%APPDATA%\DroneSynth` (Windows) or `~/.config/DroneSynth` (Linux).
