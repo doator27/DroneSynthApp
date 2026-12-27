@@ -12,10 +12,20 @@ public readonly record struct NoteStep(byte Note, bool Accent = false, bool Slid
     public bool IsRest => Note == 0;
 }
 
-/// <summary>One bar: eight drums and three synth lines, sixteen steps each.</summary>
+/// <summary>Which parts are heard in a song slot. The drones always are.</summary>
+public enum Parts : byte { All, Drums, Lines, Drones }
+
+/// <summary>One place in a song: a pattern (1..4, 0 = empty), how many bars, and what is heard.</summary>
+public readonly record struct SongSlot(byte Pattern, byte Bars = 1, Parts Parts = Parts.All)
+{
+    public const int Longest = 16;
+    public override string ToString() => Pattern == 0 ? "-" : $"{(char)('A' + Pattern - 1)}{Bars}{(Parts == Parts.All ? "" : ":" + Parts)}";
+}
+
+/// <summary>One bar: eight drums, four samples and three synth lines, sixteen steps each. Samples are the last drum rows.</summary>
 public sealed class Pattern
 {
-    public Hit[,] Drums { get; } = new Hit[Groove.DrumCount, Groove.Steps];
+    public Hit[,] Drums { get; } = new Hit[Groove.RowCount, Groove.Steps];
     public NoteStep[,] Notes { get; } = new NoteStep[Groove.LineCount, Groove.Steps];
 
     public void CopyFrom(Pattern other)
@@ -56,22 +66,41 @@ public sealed class Pattern
         .Select(n => n.IsRest ? "-" : $"{n.Note}{(n.Accent ? "!" : "")}{(n.Slide ? "~" : "")}"));
 }
 
-/// <summary>The four patterns that belong to a sound.</summary>
+/// <summary>The four patterns and the song that belong to a sound.</summary>
 public sealed class Groove
 {
-    public const int DrumCount = 8, LineCount = 3, Steps = 16, PatternCount = 4;
-    public static readonly string[] DrumNames = ["KICK", "SNARE", "CLAP", "HAT", "OPENHAT", "TOM", "RIM", "BELL"];
+    public const int DrumCount = 8, LineCount = 3, Steps = 16, PatternCount = 4, SampleCount = 4, RowCount = DrumCount + SampleCount, SongLength = 16;
+    public static readonly string[] DrumNames = ["KICK", "SNARE", "CLAP", "HAT", "OPENHAT", "TOM", "RIM", "BELL", "SMP 1", "SMP 2", "SMP 3", "SMP 4"];
     public static readonly string[] LineNames = ["BASS", "LEAD", "CHORDS"];
     /// <summary>The note a step gets when it is first switched on.</summary>
     public static readonly byte[] HomeNotes = [36, 60, 48];
 
     private readonly Pattern[] _patterns = [new(), new(), new(), new()];
     public Pattern this[int i] => _patterns[i];
+    public SongSlot[] Song { get; } = new SongSlot[SongLength];
+
+    public string SongText
+    {
+        get => string.Join(' ', Song);
+        set
+        {
+            Array.Clear(Song);
+            var parts = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < Math.Min(SongLength, parts.Length); i++)
+            {
+                var bits = parts[i].Split(':');
+                if (bits[0].Length < 2 || bits[0][0] is < 'A' or > 'D' || !int.TryParse(bits[0][1..], out int bars)) continue;
+                var heard = bits.Length > 1 && Enum.TryParse<Parts>(bits[1], out var p) && Enum.IsDefined(p) ? p : Parts.All;
+                Song[i] = new((byte)(bits[0][0] - 'A' + 1), (byte)Math.Clamp(bars, 1, SongSlot.Longest), heard);
+            }
+        }
+    }
 
     public Groove Clone()
     {
         var g = new Groove();
         for (int i = 0; i < PatternCount; i++) g[i].CopyFrom(_patterns[i]);
+        Array.Copy(Song, g.Song, SongLength);
         return g;
     }
 }

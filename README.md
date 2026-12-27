@@ -43,7 +43,7 @@ cd src/DroneSynth.Android && dotnet build -c Release
 
 ## Releases
 
-Pushing a tag such as `v0.2.0`, or publishing a release with a new tag on GitHub, tests, builds and adds all three downloads (`.github/workflows/release.yml`).
+On GitHub: Actions > Build > Run workflow, type a version such as `0.2.0` and run it. Pushing a tag such as `v0.2.0`, or publishing a release with a new tag on GitHub, tests, builds and adds all three downloads (`.github/workflows/release.yml`).
 
 Android only installs an update signed with the same key as the installed app. Until the repository has the secrets
 `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`, each APK gets a one-time key, and you must uninstall the
@@ -68,7 +68,7 @@ base64 -w0 dronesynth.keystore   # this text is ANDROID_KEYSTORE_BASE64
 
 | Keyboard | |
 |---|---|
-| G, Space | Groove page; play and stop |
+| G, Space | Next page; play and stop |
 | Arrows, Tab, 1-9 | Select a control or section |
 | W/S, +/-, PgUp/PgDn | Adjust (Shift fine, Ctrl coarse) |
 | Home, End, Del | Minimum, maximum, default |
@@ -98,6 +98,18 @@ The GROOVE tab (DRUMS and LINES on phones) adds a rhythm section around the dron
 
 Patterns are saved in presets and sessions. NIGHT TRAIN, DUB TEMPLE, GLASS CLOCK and BROKEN MACHINE show it off.
 
+## Studio page
+
+- **Sampler:** four sample rows, stepped like the drums. GRAB samples the last bar you heard (the last four seconds when the
+  groove is stopped) into the selected row. LOAD picks from the `samples` folder beside your presets, where you can put your own
+  WAV files (first 30 seconds used). Presets remember samples by file name, so keep the files.
+- **Song:** 16 slots, each with a pattern, a number of bars and what is heard: everything, drums, lines, or only the drones.
+  Set LOOP to SONG to play it; SONG END loops or stops.
+- **Playing live:** KEYS chooses what the keyboard, letter keys and MIDI control: the drones, or the bass, lead or chord line.
+  Several keys on the chord line make your own chord. HOLD keeps keys down until you play them again. REC writes what you play
+  into the playing pattern, on the nearest step.
+- **Arpeggiator:** plays held keys, or that line's own steps, one note at a time: up, down, both ways or random.
+
 ## What follows the hardware, and what doesn't
 
 From the DS-2 manual: every knob, switch and jack; pitch 27 Hz-1.6 kHz, cutoff 15 Hz-12 kHz, LFO 0.02-70 Hz, delay
@@ -107,7 +119,7 @@ The manual doesn't give these, so they are estimates (some read from its icons):
 each LFO DEPTH knob reaches, the CV scaling of RATE, PWM and CUTOFF, how the X-WAVE blend is levelled, and the reverb
 algorithms' internals. They have not been compared with a real unit.
 
-Added in software: the groove section, a step sequencer, scale lock, morphing between presets, RANDOM and DRIFT jacks, a sleep timer, presets, WAV recording, random patches, undo, EVOLVE (slow automatic movement), glide, note input,
+Added in software: the groove section, sampler, song mode, arpeggiator, a step sequencer, scale lock, morphing between presets, RANDOM and DRIFT jacks, a sleep timer, presets, WAV recording, random patches, undo, EVOLVE (slow automatic movement), glide, note input,
 MIDI with learn, clean/analog sound, live input to AUX IN, cable levels, and the displays.
 
 ## Code

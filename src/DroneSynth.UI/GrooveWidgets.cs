@@ -22,8 +22,8 @@ public sealed class Slider(ParamId id, int x, int y, int h, int section, string 
     }
 }
 
-/// <summary>A drum's name: lights up on each hit; use it to silence the drum.</summary>
-public sealed class DrumLabel(int drum, int x, int y, int h, int section) : ParamWidget(ParamId.DrumOn1 + drum, x, y, 7, h, section)
+/// <summary>A drum's or sample's name: lights up on each hit; use it to silence the row.</summary>
+public sealed class DrumLabel(int drum, int x, int y, int h, int section) : ParamWidget(Params.RowOn(drum), x, y, 7, h, section)
 {
     public override void Draw(DrawContext c)
     {
@@ -32,7 +32,8 @@ public sealed class DrumLabel(int drum, int x, int y, int h, int section) : Para
         bool hit = !off && step >= 0 && c.App.Patch.Groove[c.App.Engine.Groove.PlayingPattern].Drums[drum, step] != Hit.Off;
         var bg = c.Selected ? Dos.Yellow : hit ? c.Accent : off ? Dos.Black : Dos.Gray;
         c.Canvas.Fill(Area.X, Area.Y, Area.Width, 1, bg);
-        c.Canvas.Text(Area.X, Area.Y, Groove.DrumNames[drum], off && !c.Selected ? Dos.DarkGray : Dos.Black, bg);
+        string name = drum >= Groove.DrumCount && c.App.Patch.Samples[drum - Groove.DrumCount] is { } sample ? sample[..Math.Min(7, sample.Length)] : Groove.DrumNames[drum];
+        c.Canvas.Text(Area.X, Area.Y, name, off && !c.Selected ? Dos.DarkGray : Dos.Black, bg);
         if (Area.Height > 1) for (int i = 0; i < Area.Width; i++) c.Canvas.Put(Area.X + i, Area.Y + 1, '▀', bg, Dos.Blue);
     }
 }
@@ -93,5 +94,22 @@ public sealed class NoteCell(int line, int step, int x, int y, int section) : St
         if (n.IsRest) return;
         c.Canvas.Text(Area.X, Area.Y + 1, n.Accent ? "ACC" : " · ", dark ? Dos.Black : n.Accent ? Dos.White : Dos.Gray, bg);
         c.Canvas.Text(Area.X + 3, Area.Y + 1, n.Slide ? "SLD" : " · ", dark ? Dos.Black : n.Slide ? Dos.BrightCyan : Dos.Gray, bg);
+    }
+}
+
+/// <summary>One slot of the song: pattern, number of bars, and which parts are heard.</summary>
+public sealed class SongCell(int slot, int x, int y, int section) : StepWidget(slot, x, y, 6, 3, section)
+{
+    public override void Draw(DrawContext c)
+    {
+        var s = c.App.Patch.Groove.Song[Step];
+        bool on = c.App.Get(ParamId.Chain) == 4, playing = c.App.Engine.Groove.SongPosition == Step;
+        var bg = c.Selected ? Dos.Yellow : playing ? c.Accent : Step / 4 % 2 == 0 ? Dos.Black : Dos.DarkGray;
+        bool dark = c.Selected || playing;
+        c.Canvas.Fill(Area.X, Area.Y, Area.Width, 3, bg);
+        if (s.Pattern == 0) { c.Canvas.Centre(Area.X, Area.Y, Area.Width, "·", dark ? Dos.Black : Dos.Gray, bg); return; }
+        c.Canvas.Centre(Area.X, Area.Y, Area.Width, ((char)('A' + s.Pattern - 1)).ToString(), dark ? Dos.Black : on ? c.Accent : Dos.Gray, bg);
+        c.Canvas.Centre(Area.X, Area.Y + 1, Area.Width, $"x{s.Bars}", dark ? Dos.Black : Dos.White, bg);
+        c.Canvas.Centre(Area.X, Area.Y + 2, Area.Width, s.Parts.ToString().ToUpperInvariant(), dark ? Dos.Black : s.Parts == Parts.All ? Dos.Gray : Dos.BrightCyan, bg);
     }
 }

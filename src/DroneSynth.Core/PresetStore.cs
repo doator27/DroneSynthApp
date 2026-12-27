@@ -15,6 +15,7 @@ public sealed class PresetStore(string root)
 {
     public string Root { get; } = root;
     public string RecordingsFolder => Path.Combine(Root, "recordings");
+    public string SamplesFolder => Path.Combine(Root, "samples");
     private string PresetFolder => Path.Combine(Root, "presets");
     private string LastFile => Path.Combine(Root, "last-session.json");
     private string SettingsFile => Path.Combine(Root, "settings.json");
@@ -49,6 +50,23 @@ public sealed class PresetStore(string root)
     {
         try { return File.Exists(LastFile) ? Patch.FromJson(File.ReadAllText(LastFile)) : null; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    public IReadOnlyList<string> Samples() => Directory.Exists(SamplesFolder)
+        ? Directory.GetFiles(SamplesFolder).Where(f => Path.GetExtension(f).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+            .Select(f => Path.GetFileNameWithoutExtension(f)!).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
+        : [];
+    /// <summary>Finds a sample by the name listed in the folder, so a preset can't point at files elsewhere.</summary>
+    private string SampleFile(string name) => Directory.Exists(SamplesFolder)
+        && Directory.GetFiles(SamplesFolder).FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == name
+            && Path.GetExtension(f).Equals(".wav", StringComparison.OrdinalIgnoreCase)) is { } file ? file : throw new FileNotFoundException($"{name} isn't in the samples folder");
+    public Sample LoadSample(string name) => WavFile.Read(SampleFile(name), name);
+    public void DeleteSample(string name) => File.Delete(SampleFile(name));
+    public void SaveSample(Sample s)
+    {
+        if (CleanName(s.Name) != s.Name || s.Name.Length == 0) throw new ArgumentException("A sample needs a simple name");
+        Directory.CreateDirectory(SamplesFolder);
+        WavFile.Write(Path.Combine(SamplesFolder, s.Name + ".wav"), s);
     }
 
     public void SaveSettings(AppSettings s) => WriteSafely(SettingsFile, JsonSerializer.Serialize(s));
@@ -160,7 +178,8 @@ public sealed class PresetStore(string root)
                 p[ParamId.Pitch1] = Hz(55); p[ParamId.Pitch2] = Hz(82.4); p[ParamId.Cutoff1] = Cut(350); p[ParamId.Cutoff2] = Cut(600);
                 p[ParamId.CutDepth1] = 0.7f; p[ParamId.LfoRate] = Rate(0.07); p[ParamId.ReverbMix] = 0.5f; p[ParamId.ReverbAlgo] = 6;
                 p[ParamId.Volume1] = 0.5f; p[ParamId.Volume2] = 0.45f; p[ParamId.Pump] = 0.6f;
-                p[ParamId.Scale] = 3; p[ParamId.ScaleRoot] = 9; p[ParamId.Tempo] = 112 - 40; p[ParamId.Chain] = 1; p[ParamId.Play] = 1;
+                p[ParamId.Scale] = 3; p[ParamId.ScaleRoot] = 9; p[ParamId.Tempo] = 112 - 40; p[ParamId.Chain] = 4; p[ParamId.Play] = 1;
+                p.Groove.SongText = "A2 B2 A2 B4 A1:Drums B1:Drones B2:Lines";
                 foreach (int i in new[] { 0, 1 })
                     p.Groove[i].Drum(0, "X...x...X...x...").Drum(2, "....x.......x...").Drum(3, "..x...x...x...x.").Drum(6, i == 0 ? "...?......?....." : "...x..x...?..x..")
                         .Line(0, i == 0 ? "- - 33 33 - - 33 45~ - - 33 33 - - 31 33~" : "- - 29 29 - - 29 41~ - - 31 31 - - 31 43~")

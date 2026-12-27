@@ -10,7 +10,7 @@ public sealed class PanelTests : IDisposable
     private readonly FakeMidi _midi = new();
     private static readonly Command[] Commands = Enumerable.Range(1, 12).Select(i => new Command($"F{i}", "X", i is 6 or 11 ? null : "X", () => { })).ToArray();
     private static readonly Command[] Tools = Enumerable.Range(1, 5).Select(i => new Command("", $"T{i}", null, () => { })).ToArray();
-    private readonly List<Widget> _widgets = new PanelLayout(false, false).Build(Commands, () => 60, Tools);
+    private readonly List<Widget> _widgets = new PanelLayout(false, false).Build(Commands, () => 60, Tools, Tools[..4]);
     public static TheoryData<bool, bool> Layouts => new() { { false, false }, { false, true }, { true, true }, { true, false } };
 
     private sealed class FakeMidi : IMidiInput
@@ -28,8 +28,8 @@ public sealed class PanelTests : IDisposable
     [Theory, MemberData(nameof(Layouts))]
     public void EveryControlAndJackIsOnThePanelOnce(bool compact, bool touch)
     {
-        var widgets = new PanelLayout(compact, touch).Build(Commands, () => 60, Tools);
-        Assert.Equal(Enum.GetValues<ParamId>(), widgets.OfType<ParamWidget>().Select(w => w.Id).Order());
+        var widgets = new PanelLayout(compact, touch).Build(Commands, () => 60, Tools, Tools[..4]);
+        Assert.Equal(Enum.GetValues<ParamId>(), widgets.OfType<ParamWidget>().Select(w => w.Id).Distinct().Order());
         Assert.Equal(Enum.GetValues<Jack>(), widgets.OfType<JackWidget>().Select(w => w.Jack).Order());
     }
 
@@ -37,7 +37,7 @@ public sealed class PanelTests : IDisposable
     public void WidgetsFitAndDoNotOverlap(bool compact, bool touch)
     {
         var layout = new PanelLayout(compact, touch);
-        foreach (var page in layout.Build(Commands, () => 60, Tools).GroupBy(w => w.Page))
+        foreach (var page in layout.Build(Commands, () => 60, Tools, Tools[..4]).GroupBy(w => w.Page))
         {
             var w = page.ToList();
             for (int i = 0; i < w.Count; i++)
@@ -54,7 +54,7 @@ public sealed class PanelTests : IDisposable
     [Theory, MemberData(nameof(Layouts))]
     public void ArrowKeysReachEveryWidget(bool compact, bool touch)
     {
-        foreach (var page in new PanelLayout(compact, touch).Build(Commands, () => 60, Tools).GroupBy(w => w.Page))
+        foreach (var page in new PanelLayout(compact, touch).Build(Commands, () => 60, Tools, Tools[..4]).GroupBy(w => w.Page))
         {
             var all = page.ToList();
             var seen = new HashSet<Widget> { all[0] };

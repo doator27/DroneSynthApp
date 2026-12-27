@@ -28,6 +28,13 @@ public enum ParamId
     LineOn1, LineWave1, LineCutoff1, LineReso1, LineEnv1, LineAttack1, LineDecay1, LineChord1, LineEcho1, LineReverb1, LineLevel1,
     LineOn2, LineWave2, LineCutoff2, LineReso2, LineEnv2, LineAttack2, LineDecay2, LineChord2, LineEcho2, LineReverb2, LineLevel2,
     LineOn3, LineWave3, LineCutoff3, LineReso3, LineEnv3, LineAttack3, LineDecay3, LineChord3, LineEcho3, LineReverb3, LineLevel3,
+
+    // Studio: sampler, live playing, arpeggiator and song
+    SampleOn1, SampleOn2, SampleOn3, SampleOn4,
+    SampleLevel1, SampleLevel2, SampleLevel3, SampleLevel4,
+    SampleTune1, SampleTune2, SampleTune3, SampleTune4,
+    SampleDecay1, SampleDecay2, SampleDecay3, SampleDecay4,
+    ArpMode, ArpLine, ArpRate, ArpOctaves, ArpGate, LiveRecord, Hold, SongEnd,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -158,7 +165,7 @@ public static class Params
         Knob(ParamId.Evolve, "EVOLVE", 0f, Pct, "Hands-off drift: how far controls wander from where you set them");
         Knob(ParamId.EvolveSpeed, "SPEED", 0.3f, v => $"{Evolver.Period(v):0}s", "How long one evolve movement takes");
         Knob(ParamId.Glide, "GLIDE", 0.3f, v => $"{GlideSeconds(v):0.00}s", "Slide time between played notes");
-        Sel(ParamId.KeyTarget, "KEYS", 0, ["BOTH", "I", "II"], "Which drones follow played notes");
+        Sel(ParamId.KeyTarget, "KEYS", 0, ["ALL", "I", "II", "BASS", "LEAD", "CHRD"], "What played notes control: both drones, one of them, or a synth line");
         Sel(ParamId.Analog, "SOUND", 1, ["CLEAN", "ANALOG"], "Clean digital, or drift, saturation and gritty delay");
 
         Sel(ParamId.Scale, "SCALE", 0, Scales.Names, "Scale lock: drones and notes snap to this scale");
@@ -174,7 +181,7 @@ public static class Params
 
         Sel(ParamId.Play, "GROOVE", 0, ["STOP", "PLAY"], "Starts and stops the drums and synth lines; the drones carry on");
         Sel(ParamId.Pattern, "PATTERN", 0, ["A", "B", "C", "D"], "The pattern shown and played; a change is heard at the next bar");
-        Sel(ParamId.Chain, "LOOP", 0, ["ONE", "A-B", "A-C", "A-D"], "Repeat one pattern, or play several in turn");
+        Sel(ParamId.Chain, "LOOP", 0, ["ONE", "A-B", "A-C", "A-D", "SONG"], "Repeat one pattern, play several in turn, or follow the song");
         Sel(ParamId.DroneSync, "DRONE SEQ", 0, ["FREE", "BEAT", "BAR", "2BAR"], "Moves the drones' step sequencer in time with the groove");
         Sel(ParamId.Tempo, "TEMPO", 90 - MinBpm, Enumerable.Range(MinBpm, 200 - MinBpm + 1).Select(n => n.ToString()).ToArray(), "Beats per minute");
         Knob(ParamId.Swing, "SWING", 0f, Pct, "Delays every second step for a looser feel");
@@ -209,11 +216,27 @@ public static class Params
             Knob(P(ParamId.LineLevel1), "LEVEL", Pick(0.7f, 0.55f, 0.5f), Pct, "How loud this line is");
         }
 
+        for (int i = 0; i < Groove.SampleCount; i++) Sel(ParamId.SampleOn1 + i, $"SAMPLE {i + 1}", 0, onOff, "Silences this sample");
+        for (int i = 0; i < Groove.SampleCount; i++) Knob(ParamId.SampleLevel1 + i, $"SAMPLE {i + 1} LEVEL", 0.75f, Pct, "How loud this sample is");
+        for (int i = 0; i < Groove.SampleCount; i++) Knob(ParamId.SampleTune1 + i, $"SAMPLE {i + 1} TUNE", 0.5f, v => SampleSemitones(v) is > 0 and var n ? $"+{n}" : SampleSemitones(v).ToString(), "Speed and pitch, -24 to +24 semitones");
+        for (int i = 0; i < Groove.SampleCount; i++) Knob(ParamId.SampleDecay1 + i, $"SAMPLE {i + 1} DECAY", 1f, v => v >= 0.995f ? "FULL" : Pct(v), "How soon this sample fades; FULL plays it to the end");
+        Sel(ParamId.ArpMode, "ARP", 0, Arpeggiator.Modes, "Arpeggiator: plays held keys, or the line's own steps, one note at a time");
+        Sel(ParamId.ArpLine, "ARP LINE", 1, ["BASS", "LEAD", "CHRD"], "The synth line the arpeggiator plays");
+        Sel(ParamId.ArpRate, "ARP RATE", 3, Arpeggiator.Rates, "Length of each arpeggio note");
+        Sel(ParamId.ArpOctaves, "ARP OCTAVES", 1, ["1", "2", "3"], "How many octaves the arpeggio climbs");
+        Knob(ParamId.ArpGate, "ARP GATE", 0.6f, Pct, "How much of each arpeggio note sounds");
+        Sel(ParamId.LiveRecord, "REC", 0, ["OFF", "ON"], "Writes the notes you play on a synth line into the playing pattern");
+        Sel(ParamId.Hold, "HOLD", 0, ["OFF", "ON"], "Keys stay down on a synth line; play one again to let it go");
+        Sel(ParamId.SongEnd, "SONG END", 0, ["LOOP", "STOP"], "What happens after the last slot of the song");
+
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
         return list.ToArray();
     }
 
+    public static int SampleSemitones(float v) => (int)MathF.Round((v - 0.5f) * 48f);
+    /// <summary>The on/off control of a drum or sample row.</summary>
+    public static ParamId RowOn(int row) => row < Groove.DrumCount ? ParamId.DrumOn1 + row : ParamId.SampleOn1 + row - Groove.DrumCount;
     private const int MinBpm = 40;
     public static float Bpm(float option) => MinBpm + option;
     public static float AttackSeconds(float x) => Exp(x, 0.002f, 2f);
@@ -236,5 +259,5 @@ public static class Params
     private static string SecondsText(float s) => s < 10f ? $"{s:0.0}s" : s < 100f ? $"{s:0}s" : $"{s / 60:0.0}m";
 
     /// <summary>Settings about how you listen and play, left alone when another sound is loaded.</summary>
-    public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep];
+    public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep, ParamId.LiveRecord, ParamId.Hold];
 }

@@ -8,7 +8,8 @@ public sealed record Command(string Key, string Label, string? Short, Action Run
 /// <summary>
 /// Where everything sits, following the DS-2 front panel left to right. The full layout shows everything at once.
 /// The compact one, for phones, puts the front panel on page 0 and the extras and displays on page 1. The groove section
-/// follows on a page of its own, or on phones two: drums, then synth lines.
+/// follows on a page of its own, or on phones two: drums, then synth lines. The last page is the studio: sampler, song,
+/// arpeggiator and a big keyboard.
 /// </summary>
 public sealed class PanelLayout(bool compact, bool touch)
 {
@@ -16,16 +17,24 @@ public sealed class PanelLayout(bool compact, bool touch)
     public const int LfoX = 0, LfoW = 30, Drone1X = 30, Drone2X = 62, DroneW = 32, MixX = 94, MixW = 34;
     public const int Top = 1, PanelH = 26, StripH = 6;
     public const int MeterY = 24;
-    public const int Sections = 12;
+    public const int Sections = 15;
+    public const int SamplerSection = 12, SongSection = 13, PlaySection = 14;
     public const int DrumSection = 8, LineSection = 9;
 
     public bool Compact { get; } = compact;
     public bool Touch { get; } = touch;
-    public string[] PageNames => Compact ? ["DRONES", "EXTRAS", "DRUMS", "LINES"] : ["DRONES", "GROOVE"];
+    public string[] PageNames => Compact ? ["DRONES", "EXTRAS", "DRUMS", "LINES", "STUDIO"] : ["DRONES", "GROOVE", "STUDIO"];
     public int Pages => PageNames.Length;
     public int GroovePage => Compact ? 2 : 1;
     public int LinesPage => Compact ? 3 : 1;
     public const int TransportY = 1, DrumsY = TransportY + StripH, LineH = 8;
+    public int StudioPage => Pages - 1;
+    public const int SamplerY = 1, SongH = 5, PianoH = 5;
+    public int SamplerH => Groove.SampleCount * DrumRow + 2;
+    public int SongY => SamplerY + SamplerH;
+    public int PlayY => SongY + SongH;
+    public int PianoY => PlayY + StripH;
+    public int StudioEnd => PianoY + PianoH;
     private int DrumRow => Touch ? 2 : 1;
     public int DrumsH => Groove.DrumCount * DrumRow + 2;
     public int LinesY => Compact ? 1 : DrumsY + DrumsH;
@@ -41,7 +50,7 @@ public sealed class PanelLayout(bool compact, bool touch)
     /// <summary>First column of the touch buttons beside the status lines.</summary>
     public const int BarX = 71;
 
-    public List<Widget> Build(IReadOnlyList<Command> commands, Func<int> pianoBase, IReadOnlyList<Command> tools)
+    public List<Widget> Build(IReadOnlyList<Command> commands, Func<int> pianoBase, IReadOnlyList<Command> tools, IReadOnlyList<Command> samplerTools)
     {
         var w = new List<Widget>();
 
@@ -109,7 +118,7 @@ public sealed class PanelLayout(bool compact, bool touch)
         w.Add(new Knob(ParamId.EvolveSpeed, 11, y, 5, "SPEED"));
         w.Add(new Knob(ParamId.Glide, 20, y, 5, "GLIDE"));
         w.Add(new Switch(ParamId.Analog, 30, y, 5, "SOUND", 6, 8));
-        w.Add(new Switch(ParamId.KeyTarget, 30, y + 1, 5, "KEYS", 6, 5));
+        w.Add(new Switch(ParamId.KeyTarget, 30, y + 1, 5, "KEYS", 6, 3));
         w.Add(new Switch(ParamId.Sleep, 30, y + 3, 5, "SLEEP", 6, 4));
         if (Touch)
         {
@@ -141,7 +150,7 @@ public sealed class PanelLayout(bool compact, bool touch)
         y = TransportY + 1;
         w.Add(new Switch(ParamId.Play, 2, y, 7, "GROOVE", 8, 10));
         w.Add(new Switch(ParamId.Pattern, 2, y + 1, 7, "PATTERN", 8, 5));
-        w.Add(new Switch(ParamId.Chain, 2, y + 2, 7, "LOOP", 8, 5));
+        w.Add(new Switch(ParamId.Chain, 2, y + 2, 7, "LOOP", 8, 4));
         w.Add(new Switch(ParamId.DroneSync, 2, y + 3, 7, "DRN SEQ", 8, 5));
         w.Add(new Knob(ParamId.Tempo, 32, y, 7, "TEMPO"));
         w.Add(new Knob(ParamId.Swing, 40, y, 7, "SWING"));
@@ -183,6 +192,38 @@ public sealed class PanelLayout(bool compact, bool touch)
             for (int i = 0; i < Groove.Steps; i++) w.Add(new NoteCell(l, i, 5 + i * 7 + i / 4 * 2, y + 4, s));
         }
         for (int i = lines; i < w.Count; i++) w[i].Page = LinesPage;
+        int studio = w.Count;
+
+        // Section 12: sampler
+        for (int r = 0; r < Groove.SampleCount; r++)
+        {
+            y = SamplerY + 1 + r * DrumRow;
+            int row = Groove.DrumCount + r;
+            w.Add(new DrumLabel(row, 2, y, DrumRow, SamplerSection));
+            for (int i = 0; i < Groove.Steps; i++) w.Add(new DrumCell(row, i, 10 + i * 4 + i / 4, y, DrumRow, SamplerSection));
+            w.Add(new Slider(ParamId.SampleLevel1 + r, 78, y, DrumRow, SamplerSection, "LVL"));
+            w.Add(new Slider(ParamId.SampleTune1 + r, 94, y, DrumRow, SamplerSection, "TUN"));
+            w.Add(new Slider(ParamId.SampleDecay1 + r, 110, y, DrumRow, SamplerSection, "DEC"));
+        }
+
+        // Section 13: song
+        for (int i = 0; i < Groove.SongLength; i++) w.Add(new SongCell(i, 5 + i * 7 + i / 4 * 2, SongY + 1, SongSection));
+
+        // Section 14: arpeggiator, live playing, sampler buttons. KEYS and LOOP are repeated here within easy reach.
+        y = PlayY + 1;
+        w.Add(new Switch(ParamId.KeyTarget, 2, y, PlaySection, "KEYS", 5, 5));
+        w.Add(new Switch(ParamId.LiveRecord, 2, y + 1, PlaySection, "REC", 5, 5));
+        w.Add(new Switch(ParamId.Hold, 19, y + 1, PlaySection, "HOLD", 5, 5));
+        w.Add(new Switch(ParamId.ArpMode, 2, y + 2, PlaySection, "ARP", 5, 6));
+        w.Add(new Switch(ParamId.ArpLine, 2, y + 3, PlaySection, "PLAYS", 6, 6));
+        w.Add(new Knob(ParamId.ArpRate, 40, y, PlaySection, "RATE"));
+        w.Add(new Knob(ParamId.ArpOctaves, 48, y, PlaySection, "OCTAVES"));
+        w.Add(new Knob(ParamId.ArpGate, 56, y, PlaySection, "GATE"));
+        for (int i = 0; i < samplerTools.Count; i++) w.Add(new Button(65 + i % 2 * 10, y + i / 2 * 2, 9, 2, PlaySection, "", samplerTools[i].Label, samplerTools[i].Run));
+        w.Add(new Switch(ParamId.Chain, 87, y, PlaySection, "LOOP", 9, 5));
+        w.Add(new Switch(ParamId.SongEnd, 87, y + 1, PlaySection, "SONG END", 9, 5));
+        w.Add(new Piano(4, PianoY + 1, PlaySection, pianoBase, 5));
+        for (int i = studio; i < w.Count; i++) w[i].Page = StudioPage;
         return w;
     }
 }

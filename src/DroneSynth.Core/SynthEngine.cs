@@ -38,6 +38,9 @@ public sealed class SynthEngine
     private readonly Reverb _reverb = new(SampleRate);
     /// <summary>The drum machine and synth lines.</summary>
     public GrooveEngine Groove { get; } = new();
+    /// <summary>The last seconds of output, for the sampler's GRAB.</summary>
+    public LoopGrabber Grabber { get; } = new();
+    private int _bar = -1;
     private readonly Evolver _evolver = new((uint)Environment.TickCount | 1);
     private readonly float[] _volts = new float[Jacks.Count];
     private double _lfoPhase;
@@ -108,7 +111,13 @@ public sealed class SynthEngine
             _evolver.Apply(_target, Effective, (float)n / SampleRate);
             Groove.Prepare(_target);
             Block(output.Slice(start * 2, n * 2), aux.Length >= start + n ? aux.Slice(start, n) : default);
+            if (Groove.Bar != _bar)
+            {
+                _bar = Groove.Bar;
+                if (_bar < 0) Grabber.ClearBars(); else Grabber.MarkBar(Grabber.Position + start);
+            }
         }
+        Grabber.Write(output);
         _recorder?.Write(output);
         ApplyListeningVolume(output);
     }
@@ -152,7 +161,7 @@ public sealed class SynthEngine
         {
             float knob = _target[(int)ParamId.Pitch1 + i * (ParamId.XWave2 - ParamId.XWave1)];
             if (i == 1 && link) knob = _target[(int)ParamId.Pitch1] + knob - 0.5f;
-            float key = keys == 0 || keys == i + 1 ? note : 0f;
+            float key = keys is 0 or > 2 || keys == i + 1 ? note : 0f;
             _voices[i].LockTarget = scale == 0 ? key : Scales.Snap(MathF.Log2(Params.PitchHz(knob)) + key, scale, root);
         }
         bool auxPatched = cables.Any(c => c.To == Jack.AuxIn);

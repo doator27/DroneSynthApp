@@ -39,8 +39,9 @@ public sealed class Controller : IDisposable
         (Engine, Store, Midi, Aux) = (engine, store, midi, aux);
         Settings = store.LoadSettings();
         Patch = store.LoadSession() ?? PresetStore.Factory[1].Clone();
-        Patch[ParamId.Sleep] = 0;
+        Patch[ParamId.Sleep] = Patch[ParamId.LiveRecord] = Patch[ParamId.Hold] = 0;
         Engine.Load(Patch);
+        SyncSamples();
         if (midi is not null) midi.Received += OnMidi;
     }
 
@@ -62,6 +63,7 @@ public sealed class Controller : IDisposable
     {
         value = Params.Get(id).Clamp(value);
         if (value == Patch[id]) return;
+        if (id == ParamId.KeyTarget) ReleaseNotes();
         long now = Environment.TickCount64;
         if (id != ParamId.Sleep && (_lastEdit != id || now - _lastEditTime > 1000)) PushUndo();
         (_lastEdit, _lastEditTime) = (id, now);
@@ -105,6 +107,7 @@ public sealed class Controller : IDisposable
         _lastEdit = null;
         _dirty = true;
         Engine.Load(Patch);
+        SyncSamples();
         Say("Undone");
     }
 
@@ -116,6 +119,7 @@ public sealed class Controller : IDisposable
         var next = KeepListening(p);
         Patch = next;
         Engine.Load(next);
+        SyncSamples();
         _dirty = true;
     }
 
@@ -146,6 +150,7 @@ public sealed class Controller : IDisposable
         Patch = Blend(_morphFrom!, _morphTo!, t);
         if (t >= 1f) _morphFrom = _morphTo = null;
         Engine.Load(Patch);
+        SyncSamples();
         _dirty = true;
     }
 
@@ -227,6 +232,64 @@ public sealed class Controller : IDisposable
     private Pattern? _copied;
     private readonly byte[] _lastNote = [.. Groove.HomeNotes];
 
+    public void SetSong(int slot, SongSlot value)
+    {
+        if (Patch.Groove.Song[slot] == value) return;
+        Edit(_ => Patch.Groove.Song[slot] = value);
+        if (Get(ParamId.Chain) != 4) Say("Set LOOP to SONG to hear the song");
+    }
+
+    private long _lastRecorded;
+    /// <summary>Writes notes played with REC on into their pattern.</summary>
+    private void TakeRecordedNotes()
+    {
+        while (Engine.Groove.Recorded.TryDequeue(out var n))
+        {
+            long now = Environment.TickCount64;
+            Edit(_ => Patch.Groove[n.Pattern].Notes[n.Line, n.Step] = new((byte)Math.Clamp(n.Note, NoteStep.Lowest, NoteStep.Highest)), now - _lastRecorded > 3000);
+            _lastRecorded = now;
+        }
+    }
+
+    // ---- Sampler --------------------------------------------------------------------------------------------
+
+    private readonly string?[] _loaded = new string?[Groove.SampleCount];
+
+    /// <summary>Gives the engine the sounds this patch names, reading only what changed.</summary>
+    private void SyncSamples()
+    {
+        for (int i = 0; i < _loaded.Length; i++)
+        {
+            string? name = Patch.Samples[i];
+            if (name == _loaded[i]) continue;
+            _loaded[i] = name;
+            Sample? sound = null;
+            if (name is not null) Try($"load sample {name}", () => sound = Store.LoadSample(name));
+            Engine.Groove.SetSample(i, sound);
+        }
+    }
+
+    public void SetSample(int slot, string? name)
+    {
+        PushUndo();
+        FinishMorph();
+        Patch.Samples[slot] = name;
+        _loaded[slot] = null; // read it again even if the name is the same
+        if (name is null) Engine.Groove.SetSample(slot, null);
+        SyncSamples();
+        _dirty = true;
+    }
+
+    /// <summary>Turns the bar just heard into a sample and puts it in a slot.</summary>
+    public void Grab(int slot)
+    {
+        string name = $"{DateTime.Now:HHmmss} grab {DateTime.Now:MMdd}";
+        if (Engine.Grabber.Take(name) is not { } sound) { Say("Nothing to grab yet: let it play for a moment"); return; }
+        if (!Try("save the sample", () => Store.SaveSample(sound))) return;
+        SetSample(slot, name);
+        Say($"Grabbed {sound.Frames / (float)sound.Rate:0.0} s into sample {slot + 1}. Put a hit on its row to play it");
+    }
+
     /// <summary>Runs an edit on the shown pattern. Pass false to join it to the previous undo step.</summary>
     private void Edit(Action<Pattern> edit, bool newUndo = true)
     {
@@ -298,17 +361,32 @@ public sealed class Controller : IDisposable
 
     // ---- Notes ----------------------------------------------------------------------------------------------
 
-    /// <summary>The MIDI note the drones are following; 60 leaves the PITCH knobs as set.</summary>
-    public int Note { get { lock (_noteLock) return _note; } }
+    /// <summary>The MIDI note the drones are following (60 leaves the PITCH knobs as set), or the last one played on a synth line.</summary>
+    public int Note { get { lock (_noteLock) return KeyLine >= 0 ? _lineNote : _note; } }
+    private int _lineNote = -1;
+    /// <summary>The synth line played notes go to, or -1 when they move the drones.</summary>
+    public int KeyLine => (int)Patch[ParamId.KeyTarget] - 3;
 
     /// <summary>Drones never stop, so notes only move the pitch: the newest held note wins and the last one stays.</summary>
     public void NoteOn(int note)
     {
+        if (KeyLine is >= 0 and var line)
+        {
+            lock (_noteLock) _lineNote = note;
+            Engine.Groove.Key(line, note, true);
+            return;
+        }
         lock (_noteLock) { _held.Remove(note); _held.Add(note); _note = note; UpdatePitch(); }
     }
 
     public void NoteOff(int note)
     {
+        if (KeyLine is >= 0 and var line)
+        {
+            lock (_noteLock) if (_lineNote == note && Patch[ParamId.Hold] < 0.5f) _lineNote = -1;
+            Engine.Groove.Key(line, note, false);
+            return;
+        }
         lock (_noteLock)
         {
             if (!_held.Remove(note) || _held.Count == 0) return;
@@ -318,9 +396,9 @@ public sealed class Controller : IDisposable
     }
 
     /// <summary>Back to middle C, where the PITCH knobs are heard as set.</summary>
-    public void NeutralNote() { lock (_noteLock) { _held.Clear(); _note = 60; UpdatePitch(); } }
+    public void NeutralNote() { if (KeyLine >= 0) { ReleaseNotes(); return; } lock (_noteLock) { _held.Clear(); _note = 60; UpdatePitch(); } }
 
-    public void ReleaseNotes() { lock (_noteLock) _held.Clear(); }
+    public void ReleaseNotes() { Engine.Groove.AllKeysUp(); lock (_noteLock) { _held.Clear(); _lineNote = -1; } }
 
     private void UpdatePitch() => Engine.KeyVolts = (_note - 60 + _bend * 2f) / 12f;
 
@@ -393,7 +471,7 @@ public sealed class Controller : IDisposable
     public bool Try(string what, Action action)
     {
         try { action(); return true; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException or InvalidDataException)
         {
             Say($"Couldn't {what}: {e.Message}", 10);
             return false;
@@ -405,6 +483,13 @@ public sealed class Controller : IDisposable
     {
         while (_controls.TryDequeue(out var m)) HandleControl(m);
         UpdateMorph();
+        TakeRecordedNotes();
+        if (Engine.Groove.Finished && Patch[ParamId.Play] >= 0.5f)
+        {
+            Patch[ParamId.Play] = 0;
+            Engine.SetParam(ParamId.Play, 0);
+            Say("The song has ended");
+        }
         if (_sleeping && Engine.SleepRemaining == TimeSpan.Zero)
         {
             _sleeping = false;

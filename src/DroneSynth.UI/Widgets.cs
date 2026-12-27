@@ -178,24 +178,28 @@ public sealed class Button(int x, int y, int w, int h, int section, string key, 
     }
 }
 
-/// <summary>Two playable octaves, one column per semitone.</summary>
-public sealed class Piano(int x, int y, int section, Func<int> baseNote) : Widget(x, y, 24, 3, section)
+/// <summary>Two playable octaves, one or more columns per semitone.</summary>
+public sealed class Piano(int x, int y, int section, Func<int> baseNote, int keyWidth = 1) : Widget(x, y, 24 * keyWidth, 3, section)
 {
     public static bool IsBlack(int note) => (note % 12) is 1 or 3 or 6 or 8 or 10;
-    public int NoteAt(Point p) => baseNote() + Math.Clamp(p.X - Area.X, 0, 23);
+    public int NoteAt(Point p) => Math.Min(127, baseNote() + Math.Clamp((p.X - Area.X) / keyWidth, 0, 23));
 
     public override void Draw(DrawContext c)
     {
         int playing = c.App.Note;
-        for (int i = 0; i < 24; i++)
+        for (int i = 0; i < Area.Width; i++)
         {
-            int note = baseNote() + i;
-            bool black = IsBlack(note);
+            int note = baseNote() + i / keyWidth;
+            bool black = IsBlack(note), edge = i % keyWidth == 0 && (keyWidth > 1 ? !black && !IsBlack(note + 11) : note % 12 is 0 or 5);
             for (int j = 0; j < 3; j++)
             {
                 var bg = note == playing ? c.Accent : black && j < 2 ? Dos.Black : c.Selected ? Dos.Yellow : Dos.White;
-                c.Canvas.Put(Area.X + i, Area.Y + j, note % 12 is 0 or 5 ? '│' : ' ', black ? Dos.DarkGray : Dos.Gray, bg);
+                c.Canvas.Put(Area.X + i, Area.Y + j, edge ? '│' : ' ', black ? Dos.DarkGray : Dos.Gray, bg);
             }
         }
+        if (keyWidth < 3) return;
+        for (int i = 0; i < 24; i++)
+            if ((baseNote() + i) % 12 == 0)
+                c.Canvas.Text(Area.X + i * keyWidth + 1, Area.Y + 2, NoteNames.Of(baseNote() + i), Dos.Black, baseNote() + i == playing ? c.Accent : c.Selected ? Dos.Yellow : Dos.White);
     }
 }

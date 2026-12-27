@@ -19,10 +19,12 @@ page; adb exec-out screencap -p > check/2-extras.png
 page; adb shell input tap $((w * 102 / 128)) $((h * 5 / 58)); sleep 2 # NEW BEAT also starts it
 adb exec-out screencap -p > check/3-drums.png
 page; adb exec-out screencap -p > check/4-lines.png
+page; adb shell input tap $((w * 69 / 128)) $((h * 35 / 58)); sleep 2 # GRAB
+adb exec-out screencap -p > check/5-studio.png
 adb shell input keyevent BACK; sleep 8                     # keeps playing in the background
 adb shell dumpsys activity services $app > check/service.txt
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 5
-adb exec-out screencap -p > check/5-back.png
+adb exec-out screencap -p > check/6-back.png
 last=$(adb shell pidof $app)
 echo "Process $first then $last"
 [ -n "$first" ] && [ "$first" = "$last" ]
