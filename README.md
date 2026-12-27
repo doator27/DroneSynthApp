@@ -87,8 +87,8 @@ The app can only see releases while the repository is public.
 
 ### On a phone
 
-Works upright or sideways. Seven pages along the bottom: Drones, Motion (LFO, steps, cables, evolve), Beat (drums, samples,
-clock), Lines, Song, Play and Mix.
+Works upright or sideways. Eight pages along the bottom: Drones, Motion (LFO, steps, cables, evolve), Beat (drums, samples,
+clock), Lines, Roll, Song, Play and Mix.
 
 - Drag a knob up or down; move slowly for fine changes. Double-tap resets it. Hold it for help, fine buttons and MIDI linking.
 - **Key** (on Lines, Play, Motion > Evolve): choose a home note and one of 40 scales from around the world. While **In key** is on, everything
@@ -101,8 +101,18 @@ clock), Lines, Song, Play and Mix.
 - **Note lengths** on Lines: drag a note sideways to stretch it, from a 64th up to a whole bar, or use − and + at the top right. A stretched note
   holds its level and then ends; **Fade** lets it die away by Decay as before. Drag up or down for the pitch.
 - **1/16, 1/32, 1/64** sets the grid of the note page and of recording. On the finer ones the numbers beside it choose which part of the bar you
-  see. Recording keeps how long you held each key. The arpeggio goes to 1/64 too. Drums stay on sixteenths.
-- Drum steps: tap for hit, loud, maybe, off; swipe to paint. Notes: tap to add, drag up or down for pitch, hold to remove.
+  see. Recording keeps how long you held each key. The arpeggio goes to 1/64 too.
+- Drum steps: tap for hit, loud, maybe, off; swipe to paint; hold for a roll of two, then four 64ths. Notes: tap to add, drag up or down for pitch, hold to remove.
+- **Roll** is a piano roll for drums, bass, lead and chords, one part at a time with the others faint behind. Tap an empty place to add, tap a
+  note to choose it and again to remove it, drag it to move, drag its end to stretch. Drag an empty place, or the strip on top, to look around.
+  While playing it shows every part; tap one to change it. Up to four notes of a line can start together; they also end together.
+- **1, 2 or 4 bars** (Roll and Beat): how long the pattern is. Making it longer repeats what is there. In a song, give a slot as many bars as its pattern.
+- **Drop in** (Roll): ready-made beats, fills, basslines, melodies and chords in your key, at the bar you choose; **Repeat** fills the rest of the
+  pattern. **Select**, drag, then **Save** keeps your own piece under **Mine**, for every preset.
+- **Kits** and **Sounds** (Beat, Lines, Drones) are ready-made sounds for all drums, one drum, a line or one drone. **Random** beside a drum's name
+  changes that drum only.
+- **MIDI keyboards** (three dots): USB ones connect by themselves; Bluetooth ones are found and connected there. How hard you play counts, the
+  sustain pedal holds notes on the synth lines, and pads on MIDI channel 10 always play the drums. Play > Drums gives sixteen pads on screen.
 - Cables: drag from a source to a control, then set its strength below.
 - The name at the top opens presets. The three dots have recording, live input, the full-screen display and updates.
 - The drones keep playing with the screen off; mute them from the notification. Recordings go to Music/DroneSynth.
@@ -114,13 +124,15 @@ VOLUME is what you hear; MAIN OUT also sets the recorded level.
 
 The GROOVE tab adds a rhythm section around the drones. NEW BEAT and NEW LINES make a starting point.
 
-- **Drum machine:** kick, snare, clap, hat, open hat, tom, rim and bell, all synthesized. Click a step for hit, accent, maybe
+- **Drum machine:** kick, snare, rim, clap, three toms, hat, open hat, ride, crash and bell, all synthesized. Click a step for hit, accent, maybe
   (plays about half the time) and off; drag along a row to paint; right-click or hold to clear. Click a name to silence it.
 - **Synth lines:** bass, lead and chords. Drag a step for its note and click it for on/off. Below the note are ACC (accent) and
   SLD (slide). CHORD adds notes above each step. Scale lock keeps every line in the scale.
 - **Clock:** tempo, swing, bar length, and four patterns (A to D) that can loop in turn. A pattern change waits for the next bar.
 - **With the drones:** PUMP lets the kick duck them, DRN SEQ moves their step sequencer with the beat, and the CLOCK, KICK and
   BASS jacks patch into their inputs. BASS follows the bass line's pitch, 1 volt per octave from C2.
+
+Patterns made on a phone can be four bars long with hits on 64ths. They play here too, but only the first bar's sixteenths are shown and edited.
 
 Patterns are saved in presets and sessions. NIGHT TRAIN, DUB TEMPLE, GLASS CLOCK and BROKEN MACHINE show it off.
 
@@ -139,7 +151,8 @@ The **Mix** button on a phone has three pages. Each preset remembers its own gro
   WAV files (first 30 seconds used). Presets remember samples by file name, so keep the files.
 - **Song:** 16 slots, each with a pattern, a number of bars and what is heard: everything, drums, lines, or only the drones.
   Set LOOP to SONG to play it; SONG END loops or stops.
-- **Playing live:** KEYS chooses what the keyboard, letter keys and MIDI control: the drones, or the bass, lead or chord line.
+- **Playing live:** KEYS chooses what the keyboard, letter keys and MIDI control: the drones, or the bass, lead or chord line,
+  or the drums.
   Several keys on the chord line make your own chord. HOLD keeps keys down until you play them again. REC writes what you play
   into the playing pattern, on the nearest step.
 - **Arpeggiator:** plays held keys, or that line's own steps, one note at a time: up, down, both ways or random.

@@ -266,16 +266,30 @@ public sealed class Controller : IDisposable
     }
 
     private long _lastRecorded;
+    private (int Pattern, int Line, int Tick) _recordedAt;
     /// <summary>Writes notes played with REC on into their pattern.</summary>
     private void TakeRecordedNotes()
     {
         while (Engine.Groove.Recorded.TryDequeue(out var n))
         {
             long now = Environment.TickCount64;
+            if (n.Row >= 0)
+            {
+                Edit(_ => Patch.Groove[n.Pattern].Hits[n.Row, n.Tick] = n.Hard ? Hit.Accent : Hit.On, now - _lastRecorded > 3000);
+                _lastRecorded = now;
+                continue;
+            }
             byte note = (byte)Math.Clamp(n.Note, NoteStep.Lowest, NoteStep.Highest);
             var ticks = Patch.Groove[n.Pattern].Ticks;
-            if (n.Length == 0) Edit(_ => ticks[n.Line, n.Tick] = new(note), now - _lastRecorded > 3000);
-            else if (ticks[n.Line, n.Tick].Note == note) Edit(_ => ticks[n.Line, n.Tick] = ticks[n.Line, n.Tick] with { Length = (byte)n.Length }, false);
+            var at = (n.Pattern, n.Line, n.Tick);
+            if (n.Length == 0)
+            {
+                // Keys pressed together on the chord line are one chord.
+                bool together = n.Line == 2 && at == _recordedAt && now - _lastRecorded < 400;
+                Edit(_ => ticks[n.Line, n.Tick] = together ? ticks[n.Line, n.Tick].With(note) : new(note, n.Hard), now - _lastRecorded > 3000);
+                _recordedAt = at;
+            }
+            else if (ticks[n.Line, n.Tick].Has(note)) Edit(_ => ticks[n.Line, n.Tick] = ticks[n.Line, n.Tick] with { Length = (short)n.Length }, false);
             _lastRecorded = now;
         }
     }
@@ -339,9 +353,70 @@ public sealed class Controller : IDisposable
         _dirty = true;
     }
 
+    /// <summary>Sets a drum on a sixteenth. Switching it off also takes away a roll there.</summary>
     public void SetDrum(int drum, int step, Hit hit, bool newUndo = true)
     {
-        if (EditPattern.Drums[drum, step] != hit) Edit(p => p.Drums[drum, step] = hit, newUndo);
+        int tick = step * Groove.TicksPerStep;
+        if (hit == Hit.Off ? HitsIn(drum, tick) > 0 : EditPattern.Hits[drum, tick] != hit) Edit(p =>
+        {
+            for (int t = 1; t < Groove.TicksPerStep && hit == Hit.Off; t++) p.Hits[drum, tick + t] = Hit.Off;
+            p.Hits[drum, tick] = hit;
+        }, newUndo);
+    }
+    /// <summary>Sets a drum on a 64th.</summary>
+    public void SetHit(int drum, int tick, Hit hit, bool newUndo = true)
+    {
+        if (EditPattern.Hits[drum, tick] != hit) Edit(p => p.Hits[drum, tick] = hit, newUndo);
+    }
+    /// <summary>How many times a drum plays in a sixteenth.</summary>
+    public int HitsIn(int drum, int tick) => Enumerable.Range(tick - tick % Groove.TicksPerStep, Groove.TicksPerStep).Count(t => EditPattern.Hits[drum, t] != Hit.Off);
+    /// <summary>Splits a sixteenth into two hits, then four, then back to one.</summary>
+    public void RollDrum(int drum, int tick)
+    {
+        tick -= tick % Groove.TicksPerStep;
+        int now = HitsIn(drum, tick), next = now switch { 0 or 1 => 2, 2 or 3 => 4, _ => 1 };
+        var first = EditPattern.Hits[drum, tick] is Hit.Off ? Hit.On : EditPattern.Hits[drum, tick];
+        Edit(p => { for (int t = 0; t < Groove.TicksPerStep; t++) p.Hits[drum, tick + t] = t % (Groove.TicksPerStep / next) > 0 ? Hit.Off : t == 0 ? first : first == Hit.Maybe ? Hit.Maybe : Hit.On; });
+    }
+
+    /// <summary>Changes the shown pattern in any way. Pass false to join it to the previous undo step.</summary>
+    public void Change(Action<Pattern> edit, bool newUndo = true) => Edit(edit, newUndo);
+
+    /// <summary>Makes the shown pattern one, two or four bars long.</summary>
+    public void SetBars(int bars)
+    {
+        if (bars == EditPattern.Bars) return;
+        Edit(p => p.SetBars(bars));
+        Say($"Pattern {PatternName(Get(ParamId.Pattern))} is now {bars} bar{(bars > 1 ? "s" : "")} long");
+    }
+
+    /// <summary>A ready-made clip in the chosen key.</summary>
+    public Clip LibraryClip(int index, int line) => ClipLibrary.Make(index, line, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot));
+
+    /// <summary>Puts a clip into the shown pattern. The line is where its notes go.</summary>
+    public void Drop(Clip clip, int line, int at, bool fill)
+    {
+        if (!clip.IsDrums && line < 0) { Say("These are notes: choose Bass, Lead or Chords first"); return; }
+        Edit(p => clip.PutInto(p, line, Math.Clamp(at, 0, Groove.MaxTicks - 1), fill));
+        PlayIfStopped($"{clip.Name} is");
+    }
+
+    public bool SaveClip(string name, Clip clip)
+    {
+        name = PresetStore.CleanName(name);
+        if (name.Length == 0) { Say("Type a name using letters or numbers"); return false; }
+        bool existed = Store.ClipExists(name);
+        return Try("save the clip", () => { Store.SaveClip(name, clip); Say($"{(existed ? "Replaced" : "Saved")} {name}. Find it under Drop in, Mine"); });
+    }
+
+    /// <summary>Gives an instrument a ready-made sound, as one undo step.</summary>
+    public void Use(Tone tone)
+    {
+        PushUndo();
+        FinishMorph();
+        foreach (var (id, value) in tone.Values) Quietly(id, value);
+        _dirty = true;
+        Say($"{tone.Name}. Undo goes back");
     }
 
     /// <summary>Changes the note on a sixteenth.</summary>
@@ -369,18 +444,30 @@ public sealed class Controller : IDisposable
     /// <summary>The step's note moved by a number of scale notes (semitones with scale lock off). A rest is switched on first.</summary>
     public NoteStep Moved(int line, NoteStep note, int by)
     {
-        int scale = ActiveScale, root = (int)Get(ParamId.ScaleRoot), n = note.IsRest ? _lastNote[line] : note.Note;
-        n = Scales.SnapMidi(n, scale, root);
+        if (note.IsRest) note = new(_lastNote[line], note.Accent, note.Slide, note.Length);
+        return by == 0 ? note.Map(InKey) : note.Map(n => Step(n, by));
+    }
+
+    /// <summary>A note moved by scale notes, staying in range.</summary>
+    public int Step(int n, int by)
+    {
+        n = InKey(n);
         for (int left = Math.Abs(by); left > 0; left--)
         {
             int next = n;
-            do next += Math.Sign(by); while (Scales.SnapMidi(next, scale, root) != next);
+            do next += Math.Sign(by); while (InKey(next) != next);
             if (next is < NoteStep.Lowest or > NoteStep.Highest) break;
             n = next;
         }
-        return note with { Note = (byte)n };
+        return n;
     }
 
+    /// <summary>A new random part for one drum or sample; the others stay.</summary>
+    public void NewDrum(int row)
+    {
+        Edit(p => GrooveMaker.Drum(_random, p, row));
+        PlayIfStopped($"New {Groove.DrumNames[row].ToLowerInvariant()} part");
+    }
     public void NewBeat() { Edit(p => GrooveMaker.Beat(_random, p)); PlayIfStopped("New beat"); }
     public void NewLines()
     {
@@ -440,15 +527,18 @@ public sealed class Controller : IDisposable
     public int Note { get { lock (_noteLock) return KeyLine >= 0 ? _lineNote : _note; } }
     private int _lineNote = -1;
     /// <summary>The synth line played notes go to, or -1 when they move the drones.</summary>
-    public int KeyLine => (int)Patch[ParamId.KeyTarget] - 3;
+    public int KeyLine => Patch[ParamId.KeyTarget] is >= 3 and < 6 and var t ? (int)t - 3 : -1;
+    /// <summary>True when played notes are drums.</summary>
+    public bool KeysAreDrums => Patch[ParamId.KeyTarget] >= 6;
 
     /// <summary>Drones never stop, so notes only move the pitch: the newest held note wins and the last one stays.</summary>
-    public void NoteOn(int note)
+    public void NoteOn(int note, float velocity = SynthLine.Normal)
     {
+        if (KeysAreDrums) { Strike(RowFor(note), velocity); return; }
         if (KeyLine is >= 0 and var line)
         {
             lock (_noteLock) _lineNote = note;
-            Engine.Groove.Key(line, note, true);
+            Engine.Groove.Key(line, note, true, velocity);
             return;
         }
         lock (_noteLock) { _held.Remove(note); _held.Add(note); _note = note; UpdatePitch(); }
@@ -470,10 +560,23 @@ public sealed class Controller : IDisposable
         }
     }
 
+    /// <summary>Plays a drum or sample row by hand.</summary>
+    public void Strike(int row, float velocity = SynthLine.Normal) => Engine.Groove.Strike(row, velocity);
+
+    /// <summary>The drum a MIDI note plays: the usual places of drum pads, with samples from middle C.</summary>
+    public static int RowFor(int note) => note switch
+    {
+        35 or 36 => Groove.Kick, 37 => Groove.Rim, 38 or 40 => Groove.Snare, 39 => Groove.Clap, 42 or 44 => Groove.Hat, 46 => Groove.OpenHat,
+        41 or 43 => Groove.LowTom, 45 or 47 => Groove.Tom, 48 or 50 => Groove.HighTom, 49 or 52 or 55 or 57 => Groove.Crash, 51 or 53 or 59 => Groove.Ride,
+        >= 60 and < 60 + Groove.SampleCount => Groove.DrumCount + note - 60,
+        54 or 56 or 58 => Groove.Bell,
+        _ => Groove.RowOrder[note % Groove.RowCount],
+    };
+
     /// <summary>Back to middle C, where the PITCH knobs are heard as set.</summary>
     public void NeutralNote() { if (KeyLine >= 0) { ReleaseNotes(); return; } lock (_noteLock) { _held.Clear(); _note = 60; UpdatePitch(); } }
 
-    public void ReleaseNotes() { Engine.Groove.AllKeysUp(); lock (_noteLock) { _held.Clear(); _lineNote = -1; } }
+    public void ReleaseNotes() { Engine.Groove.AllKeysUp(); lock (_noteLock) { _held.Clear(); _pedalled.Clear(); _lineNote = -1; } }
 
     private void UpdatePitch() => Engine.KeyVolts = (_note - 60 + _bend * 2f) / 12f;
 
@@ -481,10 +584,42 @@ public sealed class Controller : IDisposable
 
     private void OnMidi(MidiMessage m)
     {
-        if (m.IsNoteOn) NoteOn(m.Data1);
-        else if (m.IsNoteOff) NoteOff(m.Data1);
+        LastMidi = Environment.TickCount64;
+        if (m.IsNoteOn)
+        {
+            // Firmness, bent so that ordinary playing is as loud as an ordinary step.
+            float velocity = 0.15f + 0.85f * MathF.Pow(m.Data2 / 127f, 1.5f);
+            if ((m.Status & 0x0F) == 9) { Strike(RowFor(m.Data1), velocity); return; } // channel 10 is always drums
+            lock (_noteLock) _pedalled.Remove(m.Data1);
+            NoteOn(m.Data1, velocity);
+        }
+        else if (m.IsNoteOff)
+        {
+            if ((m.Status & 0x0F) == 9) return;
+            lock (_noteLock) if (_pedal && KeyLine >= 0) { if (!_pedalled.Contains(m.Data1)) _pedalled.Add(m.Data1); return; }
+            NoteOff(m.Data1);
+        }
+        else if (m.IsControlChange && m.Data1 == 64 && Learning is null && !Settings.MidiMap.ContainsKey(64)) Pedal(m.Data2 >= 64);
+        else if (m.IsControlChange && m.Data1 is 120 or 123) ReleaseNotes();
         else if (m.IsPitchBend) lock (_noteLock) { _bend = ((m.Data2 << 7 | m.Data1) - 8192) / 8192f; UpdatePitch(); }
         else if (m.IsControlChange) _controls.Enqueue(m);
+    }
+
+    private bool _pedal;
+    private readonly List<int> _pedalled = []; // let go while the pedal was down
+    /// <summary>When MIDI last arrived, in Environment.TickCount64 time; 0 for never.</summary>
+    public long LastMidi { get; private set; }
+
+    private void Pedal(bool down)
+    {
+        int[] lift;
+        lock (_noteLock)
+        {
+            _pedal = down;
+            lift = down ? [] : [.. _pedalled];
+            if (!down) _pedalled.Clear();
+        }
+        foreach (int n in lift) NoteOff(n);
     }
 
     public void Learn(ParamId? id)
@@ -553,9 +688,34 @@ public sealed class Controller : IDisposable
         }
     }
 
+    /// <summary>The notes heard for a step of a line, with the ones its chord setting adds.</summary>
+    public int[] Sounding(int line, NoteStep note)
+    {
+        if (note.IsRest) return [];
+        if (note.IsChord) return [.. note.All().Select(n => InKey(n))];
+        var notes = new int[4];
+        return notes[..SynthLine.Chord(note.Note, (int)Get(ParamId.LineChord1 + line * Params.LineStride), ActiveScale, (int)Get(ParamId.ScaleRoot), notes)];
+    }
+
+    private (int Line, int Note, long Until) _preview = (-1, 0, 0);
+    /// <summary>Plays a drum (line -1), or a short note on a line.</summary>
+    public void Preview(int line, int row)
+    {
+        EndPreview();
+        if (line < 0) { Engine.Groove.Audition(row); return; }
+        Engine.Groove.Key(line, row, true);
+        _preview = (line, row, Environment.TickCount64 + 250);
+    }
+    private void EndPreview()
+    {
+        if (_preview.Line >= 0) Engine.Groove.Key(_preview.Line, _preview.Note, false);
+        _preview.Line = -1;
+    }
+
     /// <summary>Called every frame.</summary>
     public void Update()
     {
+        if (_preview.Line >= 0 && Environment.TickCount64 >= _preview.Until) EndPreview();
         while (_controls.TryDequeue(out var m)) HandleControl(m);
         UpdateMorph();
         TakeRecordedNotes();

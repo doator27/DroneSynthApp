@@ -3,6 +3,7 @@ namespace DroneSynth.Core;
 /// <summary>One sequenced synth part: up to four oscillators through a shared filter, with a decay envelope.</summary>
 internal sealed class SynthLine(float sampleRate)
 {
+    public const float Normal = 0.7f;
     public static readonly string[] ChordNames = ["ONE", "OCT", "5TH", "MIN", "MAJ", "MIN7", "MAJ7", "SUS4"];
     private static readonly int[][] Chords = [[0], [0, 12], [0, 7], [0, 3, 7], [0, 4, 7], [0, 3, 7, 10], [0, 4, 7, 11], [0, 5, 7]];
 
@@ -42,8 +43,8 @@ internal sealed class SynthLine(float sampleRate)
         return shape.Length;
     }
 
-    /// <summary>Starts up to four notes together. A held one stays on until <see cref="Release"/>.</summary>
-    public void Play(ReadOnlySpan<int> notes, bool accent, bool slide, bool held)
+    /// <summary>Starts up to four notes together. A held one stays on until <see cref="Release"/>. Velocity is 0..1: a normal step is 0.7 and an accent 1.</summary>
+    public void Play(ReadOnlySpan<int> notes, float velocity, bool slide, bool held)
     {
         slide &= _voices > 0;
         for (int i = 0; i < notes.Length; i++)
@@ -54,9 +55,9 @@ internal sealed class SynthLine(float sampleRate)
         _voices = notes.Length;
         (_held, _release) = (held, 1f);
         _glide = 1f - MathF.Exp(-1f / (0.03f * sampleRate));
-        _velocity = accent ? 1f : 0.7f;
+        _velocity = velocity;
         _attacking = true; // from the current level, so nothing clicks
-        if (!slide) _filterEnv = accent ? 1.25f : 1f;
+        if (!slide) _filterEnv = 1f + (velocity - Normal) * (0.25f / (1f - Normal)); // harder is brighter
     }
 
     /// <summary>Lets the note go: it fades within the given time, or sooner if DECAY is shorter. With <paramref name="now"/> a slow attack stops where it has got to.</summary>

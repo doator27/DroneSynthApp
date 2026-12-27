@@ -36,7 +36,7 @@ public sealed class PanelLayout(bool compact, bool touch)
     public int PianoY => PlayY + StripH;
     public int StudioEnd => PianoY + PianoH;
     private int DrumRow => Touch ? 2 : 1;
-    public int DrumsH => Groove.DrumCount * DrumRow + 2;
+    public int DrumsH => Groove.DrumCount + 2;
     public int LinesY => Compact ? 1 : DrumsY + DrumsH;
     /// <summary>First free row under the synth lines.</summary>
     public int LinesEnd => LinesY + LineH * Groove.LineCount;
@@ -120,7 +120,7 @@ public sealed class PanelLayout(bool compact, bool touch)
         w.Add(new Knob(ParamId.EvolveSpeed, 11, y, 5, "SPEED"));
         w.Add(new Knob(ParamId.Glide, 20, y, 5, "GLIDE"));
         w.Add(new Switch(ParamId.Analog, 30, y, 5, "SOUND", 6, 8));
-        w.Add(new Switch(ParamId.KeyTarget, 30, y + 1, 5, "KEYS", 6, 3));
+        w.Add(new Switch(ParamId.KeyTarget, 30, y + 1, 5, "KEY", 3, 3));
         w.Add(new Switch(ParamId.Sleep, 30, y + 3, 5, "SLEEP", 6, 4));
         if (Touch)
         {
@@ -171,12 +171,12 @@ public sealed class PanelLayout(bool compact, bool touch)
         // Section 8: drum machine
         for (int d = 0; d < Groove.DrumCount; d++)
         {
-            y = DrumsY + 1 + d * DrumRow;
-            w.Add(new DrumLabel(d, 2, y, DrumRow, DrumSection));
-            for (int i = 0; i < Groove.Steps; i++) w.Add(new DrumCell(d, i, 10 + i * 4 + i / 4, y, DrumRow, DrumSection));
-            w.Add(new Slider(ParamId.DrumLevel1 + d, 78, y, DrumRow, DrumSection, "LVL"));
-            w.Add(new Slider(ParamId.DrumTune1 + d, 94, y, DrumRow, DrumSection, "TUN"));
-            w.Add(new Slider(ParamId.DrumDecay1 + d, 110, y, DrumRow, DrumSection, "DEC"));
+            y = DrumsY + 1 + Array.IndexOf(Groove.RowOrder, d); // twelve rows only fit at one line each
+            w.Add(new DrumLabel(d, 2, y, 1, DrumSection));
+            for (int i = 0; i < Groove.Steps; i++) w.Add(new DrumCell(d, i, 10 + i * 4 + i / 4, y, 1, DrumSection));
+            w.Add(new Slider(ParamId.DrumLevel1 + d, 78, y, 1, DrumSection, "LVL"));
+            w.Add(new Slider(ParamId.DrumTune1 + d, 94, y, 1, DrumSection, "TUN"));
+            w.Add(new Slider(ParamId.DrumDecay1 + d, 110, y, 1, DrumSection, "DEC"));
         }
         for (int i = groove; i < w.Count; i++) w[i].Page = GroovePage;
         int lines = w.Count;
@@ -213,7 +213,7 @@ public sealed class PanelLayout(bool compact, bool touch)
 
         // Section 14: arpeggiator, live playing, sampler buttons. KEYS and LOOP are repeated here within easy reach.
         y = PlayY + 1;
-        w.Add(new Switch(ParamId.KeyTarget, 2, y, PlaySection, "KEYS", 5, 5));
+        w.Add(new Switch(ParamId.KeyTarget, 2, y, PlaySection, "KEY", 3, 5));
         w.Add(new Switch(ParamId.LiveRecord, 2, y + 1, PlaySection, "REC", 5, 5));
         w.Add(new Switch(ParamId.Hold, 19, y + 1, PlaySection, "HOLD", 5, 5));
         w.Add(new Switch(ParamId.ArpMode, 2, y + 2, PlaySection, "ARP", 5, 6));

@@ -172,6 +172,12 @@ public class MainActivity : Activity, IPhoneHost
         StartActivity(ask);
     }
 
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == AndroidMidi.PermissionRequest && grantResults.Length > 0) _midi?.OnPermission(grantResults.All(g => g == Permission.Granted));
+    }
+
     // ---- Life cycle -----------------------------------------------------------------------------------------
 
     protected override void OnResume()

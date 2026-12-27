@@ -80,7 +80,7 @@ public sealed class SynthPanel : ScreenSurface
         Command Tool(string label, Action run) => new("", label, null, run);
         _widgets = layout.Build(_commands, () => (_octave + 1) * 12,
             [Tool("NEW BEAT", app.NewBeat), Tool("NEW LINES", app.NewLines), Tool("COPY", app.CopyPattern), Tool("PASTE", app.PastePattern), Tool("CLEAR", app.ClearPattern)],
-            [Tool("GRAB", () => app.Grab(_slot)), Tool("LOAD", OpenSamples), Tool("PLAY IT", () => app.Engine.Groove.Audition(_slot)), Tool("EMPTY", () => app.SetSample(_slot, null))]);
+            [Tool("GRAB", () => app.Grab(_slot)), Tool("LOAD", OpenSamples), Tool("PLAY IT", () => app.Engine.Groove.Audition(Groove.DrumCount + _slot)), Tool("EMPTY", () => app.SetSample(_slot, null))]);
         if (layout.Touch)
         {
             void Bar(int slot, string label, Action run, Func<bool>? on = null) =>
@@ -184,7 +184,7 @@ public sealed class SynthPanel : ScreenSurface
         if (_picking)
         {
             _app.SetSample(_slot, name);
-            _app.Engine.Groove.Audition(_slot);
+            _app.Engine.Groove.Audition(Groove.DrumCount + _slot);
             return;
         }
         _app.Try("load preset", () =>

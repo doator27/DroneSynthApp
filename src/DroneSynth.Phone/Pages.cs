@@ -20,13 +20,21 @@ public sealed partial class PhoneApp
             case 2 when tab < 2: DrumPage(r, tab == 1); break;
             case 2: ClockPage(r); break;
             case 3: LinePage(r, tab); break;
-            case 4: SongPage(r); break;
-            case 5 when tab == 0: KeysPage(r); break;
-            case 5: ArpPage(r); break;
-            case 6 when tab == 0: FadersPage(r); break;
-            case 6 when tab == 1: GroupPage(r); break;
+            case RollSection: RollPage(r, tab); break;
+            case 5: SongPage(r); break;
+            case 6 when tab == 0: KeysPage(r); break;
+            case 6: ArpPage(r); break;
+            case 7 when tab == 0: FadersPage(r); break;
+            case 7 when tab == 1: GroupPage(r); break;
             default: MembersPage(r); break;
         }
+    }
+
+    /// <summary>A small button at the right end of a card's heading.</summary>
+    private void TitleButton(SKRect card, string id, string text, Action tap, int fromRight = 0, SKColor? on = null)
+    {
+        float right = card.Right - 8 - fromRight * 78;
+        _kit.Button(new(right - 74, card.Top + 4, right, card.Top + 28), id, text, tap, on, 12);
     }
 
     // ---- Drones ---------------------------------------------------------------------------------------------
@@ -40,6 +48,7 @@ public sealed partial class PhoneApp
         var cards = r.Share(_wide, 8, 1, d == 1 && !_wide ? 1.25f : 1);
 
         var a = _kit.Card(cards[0], "Oscillator", c);
+        TitleButton(cards[0], "sounds", "Sounds", () => OpenTones(d == 0 ? "Drone I sounds" : "Drone II sounds", Tones.ForDrone(d)));
         var choices = a.CutBottom(54);
         a.Bottom -= 6;
         _kit.Knobs(a, 4, c, (P(ParamId.Pitch1), "Pitch"), (P(ParamId.XWave1), "Shape"), (P(ParamId.OscMix1), "Sub mix"), (P(ParamId.OscDepth1), "LFO amount"));
@@ -298,14 +307,13 @@ public sealed partial class PhoneApp
 
     // ---- Beat -----------------------------------------------------------------------------------------------
 
-    private int _drum, _sample;
+    private int _drum, _sample, _drumBar;
     private (int Step, Hit Hit) _paint;
 
     /// <summary>Choosing, filling and copying patterns.</summary>
     private void PatternBar(SKRect r, SKColor c, Action? make)
     {
-        var tools = r.CutRight(r.Width * 0.54f);
-        int n = make is null ? 3 : 4;
+        var tools = r.CutRight(r.Width * (make is null ? 0.54f : 0.6f));
         r.Right -= 6;
         for (int i = 0; i < 4; i++)
         {
@@ -315,10 +323,14 @@ public sealed partial class PhoneApp
             _kit.Button(cell, $"pattern:{i}", ((char)('A' + i)).ToString(), () => _app.Set(ParamId.Pattern, pick), here ? c : null, 15);
             if (playing) _kit.Canvas.DrawCircle(cell.Right - 7, cell.Top + 7, 3, _kit.Fill(here ? Theme.Ink : Theme.Go));
         }
-        if (make is not null) _kit.Button(tools.Cell(0, n, gap: 4), "make", "New", make);
-        _kit.Button(tools.Cell(n - 3, n, gap: 4), "copy", "Copy", _app.CopyPattern);
-        _kit.Button(tools.Cell(n - 2, n, gap: 4), "paste", "Paste", _app.PastePattern);
-        _kit.Button(tools.Cell(n - 1, n, gap: 4), "clear", "Clear", _app.ClearPattern);
+        if (make is not null)
+        {
+            _kit.Button(tools.CutLeft(tools.Width * 0.31f), "make", "Random", make);
+            tools.Left += 4;
+        }
+        _kit.Button(tools.Cell(0, 3, gap: 4), "copy", "Copy", _app.CopyPattern);
+        _kit.Button(tools.Cell(1, 3, gap: 4), "paste", "Paste", _app.PastePattern);
+        _kit.Button(tools.Cell(2, 3, gap: 4), "clear", "Clear", _app.ClearPattern);
     }
 
     private void DrumPage(SKRect r, bool samples)
@@ -326,46 +338,74 @@ public sealed partial class PhoneApp
         var c = Theme.Beat;
         int first = samples ? Groove.DrumCount : 0, count = samples ? Groove.SampleCount : Groove.DrumCount, row = samples ? first + _sample : _drum;
         var p = _app.EditPattern;
-        int now = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) ? _app.Engine.Groove.Step : -1, length = (int)_app.Get(ParamId.GrooveLength) + 1;
+        _drumBar = Math.Min(_drumBar, p.Bars - 1);
+        int from = _drumBar * Groove.Steps, length = (int)_app.Get(ParamId.GrooveLength) + 1;
+        bool showing = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) && _app.Engine.Groove.Step >= 0;
+        int now = showing && _app.Engine.Groove.PatternBar == _drumBar ? _app.Engine.Groove.Step : -1;
+        Hit At(int d, int s) => p.Drums[d, from + s];
+        int Rolls(int d, int s) => _app.HitsIn(d, (from + s) * Groove.TicksPerStep);
 
         SKRect list, edit;
-        if (_wide) { list = r.CutLeft(r.Width * 0.44f); r.Left += 8; PatternBar(r.CutTop(38), c, _app.NewBeat); r.Top += 6; edit = r; }
-        else { PatternBar(r.CutTop(40), c, _app.NewBeat); r.Top += 6; var s = r.Share(false, 8, samples ? 0.7f : 1, 1); (list, edit) = (s[0], s[1]); }
+        void Head(ref SKRect r)
+        {
+            PatternBar(r.CutTop(38), c, _app.NewBeat);
+            r.Top += 5;
+            var row = r.CutTop(32);
+            r.Top += 5;
+            if (!samples) { _kit.Button(row.CutRight(64), "kits", "Kits", () => OpenTones("Drum kits", Tones.Kits), c); row.Right -= 5; }
+            BarsChoice(row.CutLeft(p.Bars > 1 ? row.Width * 0.45f : row.Width), c);
+            if (p.Bars == 1) return;
+            row.Left += 5;
+            for (int i = 0; i < p.Bars; i++)
+            {
+                int bar = i;
+                var cell = row.Cell(i, p.Bars, gap: 3);
+                _kit.Button(cell, $"bar:{i}", $"{i + 1}", () => _drumBar = bar, i == _drumBar ? c : null);
+                if (showing && _app.Engine.Groove.PatternBar == i) _kit.Outline(cell, Theme.Text, 9);
+            }
+        }
+        if (_wide) { list = r.CutLeft(r.Width * 0.44f); r.Left += 8; Head(ref r); edit = r; }
+        else { Head(ref r); var s = r.Share(false, 8, samples ? 0.7f : 1, 1); (list, edit) = (s[0], s[1]); }
 
         // Every row at a glance: tap one to edit it below.
         var a = _kit.Card(list);
         for (int i = 0; i < count; i++)
         {
-            int d = first + i, pick = i;
-            var cell = a.Cell(0, 1, i, count, 3);
+            int d = samples ? first + i : Groove.RowOrder[i], pick = samples ? i : d, columns = samples || _wide ? 1 : 2, rows = count / columns;
+            var cell = a.Cell(i / rows, columns, i % rows, rows, columns > 1 ? 4 : 3);
+            float left = cell.Left;
             bool here = d == row, off = _app.Get(Params.RowOn(d)) > 0;
             if (here) _kit.Box(cell, Theme.Raised, 8);
-            var mute = cell.CutRight(40);
+            var mute = cell.CutRight(columns > 1 ? 28 : 40);
             string name = samples ? _app.Patch.Samples[i] ?? $"Sample {i + 1}" : Kit.Nice(Groove.DrumNames[d]);
-            var words = cell.CutLeft(72).Inset(8, 0);
-            words.Right += 8;
+            if (!samples) name = RowNames[d];
+            var words = cell.CutLeft(columns > 1 ? 56 : 72).Inset(columns > 1 ? 5 : 8, 0);
+            words.Right += 5;
             _kit.Text(name, words, 13, off ? Theme.Muted : here ? c : Theme.Text, here, -1);
             for (int s = 0; s < Groove.Steps; s++)
             {
-                var dot = cell.Cell(s, Groove.Steps, gap: 2);
-                var hit = p.Drums[d, s];
+                var dot = cell.Cell(s, Groove.Steps, gap: columns > 1 ? 1 : 2);
+                var hit = At(d, s);
+                if (hit == Hit.Off && Rolls(d, s) > 0) hit = Hit.On;
                 float h = Math.Min(dot.Height - 6, hit == Hit.Off ? 5 : hit == Hit.On ? 14 : hit == Hit.Accent ? 20 : 9);
                 var colour = s >= length ? Theme.Card : hit == Hit.Off ? (s == now ? Theme.Muted : Theme.Line) : s == now ? Theme.Text : off ? Theme.Muted : c;
                 _kit.Box(new(dot.Left, dot.MidY - h / 2, dot.Right, dot.MidY + h / 2), colour, 2.5f);
             }
-            _kit.Zone(new($"row:{d}", new(a.Left, cell.Top, cell.Right, cell.Bottom)) { Tap = _ => { if (samples) _sample = pick; else _drum = pick; } });
+            _kit.Zone(new($"row:{d}", new(left, cell.Top, cell.Right, cell.Bottom)) { Tap = _ => { if (samples) _sample = pick; else _drum = pick; } });
             _kit.Draw(off ? Icon.Mute : Icon.Sound, new(mute.MidX, mute.MidY), 7, off ? Theme.Danger : Theme.Muted);
             _kit.Zone(new($"mute:{d}", mute) { Tap = _ => _app.Cycle(Params.RowOn(d)) });
         }
 
-        var b = _kit.Card(edit, samples ? $"Sample {_sample + 1}: {_app.Patch.Samples[_sample] ?? "empty"}" : Kit.Nice(Groove.DrumNames[row]), c);
+        var b = _kit.Card(edit, samples ? $"Sample {_sample + 1}: {_app.Patch.Samples[_sample] ?? "empty"}" : RowNames[row], c);
+        TitleButton(edit, "random-one", "Random", () => _app.NewDrum(row));
+        if (!samples) TitleButton(edit, "sounds", "Sounds", () => OpenTones($"{RowNames[row]} sounds", Tones.ForDrum(row), row), 1);
         if (samples)
         {
             var tools = b.CutTop(40);
             b.Top += 6;
             _kit.Button(tools.Cell(0, 4), "grab", "Grab", () => _app.Grab(_sample), c);
             _kit.Button(tools.Cell(1, 4), "load", "Load", OpenSamples);
-            _kit.Button(tools.Cell(2, 4), "try", "Try it", () => _app.Engine.Groove.Audition(_sample));
+            _kit.Button(tools.Cell(2, 4), "try", "Try it", () => _app.Engine.Groove.Audition(Groove.DrumCount + _sample));
             _kit.Button(tools.Cell(3, 4), "empty", "Empty", () => _app.SetSample(_sample, null));
         }
         var knobs = b.CutBottom(Math.Clamp(b.Height * 0.46f, 70, 120));
@@ -373,23 +413,27 @@ public sealed partial class PhoneApp
         for (int s = 0; s < Groove.Steps; s++)
         {
             var cell = StepCell(b, s);
-            var hit = p.Drums[row, s];
+            var hit = At(row, s);
+            int rolls = Rolls(row, s);
+            if (hit == Hit.Off && rolls > 0) hit = Hit.On;
             _kit.Box(cell, hit switch { Hit.On => c.WithAlpha(150), Hit.Accent => c, _ => s / 4 % 2 == 0 ? Theme.Raised : Theme.Mix(Theme.Raised, Theme.Card, 0.45f) }, 9);
-            _kit.Text(hit switch { Hit.Accent => "Loud", Hit.Maybe => "Maybe", Hit.On => "", _ => $"{s + 1}" }, cell, 12, hit == Hit.Accent ? Theme.Ink : hit == Hit.Maybe ? c : s < length ? Theme.Muted : Theme.Line, hit != Hit.Off);
+            _kit.Text(hit switch { Hit.Accent => "Loud", Hit.Maybe => "Maybe", Hit.On => rolls > 1 ? $"×{rolls}" : "", _ => $"{s + 1}" }, cell, 12, hit == Hit.Accent ? Theme.Ink : hit == Hit.Maybe ? c : s < length ? Theme.Muted : Theme.Line, hit != Hit.Off);
+            if (rolls > 1) for (int q = 0; q < rolls; q++) _kit.Box(new SKRect(cell.Left + 5, cell.Bottom - 8, cell.Right - 5, cell.Bottom - 5).Cell(q, rolls, gap: 2), Theme.Text, 1);
             if (s == now) _kit.Outline(cell, Theme.Text, 9);
         }
         _kit.Zone(new("steps", b)
         {
             Slop = 10,
-            Down = f => { int s = StepAt(b, f.At); _paint = (s, p.Drums[row, s] == Hit.Off ? Hit.On : Hit.Off); f.Memory = f.At; },
-            Tap = f => { int s = StepAt(b, f.At); _app.SetDrum(row, s, (Hit)(((int)p.Drums[row, s] + 1) % 4)); },
+            Down = f => { int s = StepAt(b, f.At); _paint = (s, Rolls(row, s) == 0 ? Hit.On : Hit.Off); f.Memory = f.At; },
+            Tap = f => { int s = StepAt(b, f.At); _app.SetDrum(row, from + s, At(row, s) == Hit.Off && Rolls(row, s) > 0 ? Hit.Off : (Hit)(((int)At(row, s) + 1) % 4)); },
+            Long = () => _app.RollDrum(row, (from + _paint.Step) * Groove.TicksPerStep),
             Move = f =>
             {
                 bool newUndo = _paint.Step >= 0;
-                if (newUndo) { _app.SetDrum(row, _paint.Step, _paint.Hit); _paint.Step = -1; }
+                if (newUndo) { _app.SetDrum(row, from + _paint.Step, _paint.Hit); _paint.Step = -1; }
                 var last = (SKPoint)f.Memory!;
                 int n = 1 + (int)(SKPoint.Distance(last, f.At) / 10); // a quick swipe must not skip steps
-                for (int i = 1; i <= n; i++) _app.SetDrum(row, StepAt(b, new(last.X + (f.At.X - last.X) * i / n, last.Y + (f.At.Y - last.Y) * i / n)), _paint.Hit, false);
+                for (int i = 1; i <= n; i++) _app.SetDrum(row, from + StepAt(b, new(last.X + (f.At.X - last.X) * i / n, last.Y + (f.At.Y - last.Y) * i / n)), _paint.Hit, false);
                 f.Memory = f.At;
             },
         });
@@ -459,8 +503,10 @@ public sealed partial class PhoneApp
         bool on = _app.Get(P(ParamId.LineOn1)) == 0;
         var bottom = b.CutBottom(56);
         b.Bottom -= 4;
-        _kit.Stepper(bottom.Cell(0, 2), P(ParamId.LineChord1), "Notes per step", c);
+        _kit.Stepper(bottom.CutLeft(bottom.Width * 0.42f), P(ParamId.LineChord1), "Notes per step", c);
         bottom.Top += 17;
+        bottom.Left += 6;
+        _kit.Button(bottom.Cell(0, 2), "sounds", "Sounds", () => OpenTones($"{Current.Tabs[l]} sounds", Tones.ForLine(l)));
         _kit.Button(bottom.Cell(1, 2), "line-on", on ? "Line is on" : "Line is off", () => _app.Cycle(P(ParamId.LineOn1)), on ? c : null);
         _kit.Knobs(b, 5, c, (P(ParamId.LineWave1), "Shape"), (P(ParamId.LineCutoff1), "Cutoff"), (P(ParamId.LineReso1), "Resonance"), (P(ParamId.LineEnv1), "Envelope"), (P(ParamId.LineLevel1), "Level"),
             (P(ParamId.LineAttack1), "Attack"), (P(ParamId.LineDecay1), "Decay"), (P(ParamId.LineEcho1), "Echo"), (P(ParamId.LineReverb1), "Reverb"), (ParamId.EchoRepeats, "Repeats"));
@@ -470,9 +516,9 @@ public sealed partial class PhoneApp
     public static string LengthName(int length)
     {
         if (length == 0) return "Fade";
-        int under = NoteStep.Longest;
+        int under = Groove.Ticks;
         while (length % 2 == 0 && under > 1) (length, under) = (length / 2, under / 2);
-        return under == 1 ? "1 bar" : $"{length}/{under}";
+        return under == 1 ? length == 1 ? "1 bar" : $"{length} bars" : $"{length}/{under}";
     }
 
     /// <summary>The next length on the grid; below the shortest, the note fades by itself.</summary>
@@ -482,38 +528,37 @@ public sealed partial class PhoneApp
     /// <summary>The grid, the part of the bar on screen, and the chosen note's length.</summary>
     private void LengthBar(SKRect r, int l, SKColor c)
     {
-        int views = Groove.TicksPerStep / Grid;
+        int views = _app.EditPattern.Bars * Groove.TicksPerStep / Grid;
         var length = r.CutRight(Math.Min(r.Width * 0.34f, 130));
         r.Right -= 5;
+        _part = Math.Min(_part, views - 1);
+        _note = Math.Min(_note, _app.EditPattern.End - 1);
         if (views > 1)
         {
             var parts = r.CutRight(r.Width * 0.44f);
             r.Right -= 5;
             int at = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) && _app.Engine.Groove.Tick is >= 0 and var t ? t / (Groove.Steps * Grid) : -1;
-            _part = Math.Min(_part, views - 1);
-            for (int i = 0; i < views; i++)
+            void Go(int part) { _part = Math.Clamp(part, 0, views - 1); _note = _part * Groove.Steps * Grid; }
+            if (views <= 4)
+                for (int i = 0; i < views; i++)
+                {
+                    int part = i;
+                    var cell = parts.Cell(i, views, gap: 3);
+                    _kit.Button(cell, $"part:{i}", $"{i + 1}", () => Go(part), i == _part ? c : null);
+                    if (i == at) _kit.Outline(cell, Theme.Text, 9);
+                }
+            else // too many for a button each
             {
-                int part = i;
-                var cell = parts.Cell(i, views, gap: 3);
-                _kit.Button(cell, $"part:{i}", $"{i + 1}", () => { _part = part; _note = part * Groove.Steps * Grid; }, i == _part ? c : null);
-                if (i == at) _kit.Outline(cell, Theme.Text, 9);
+                _kit.Box(parts, Theme.Raised);
+                _kit.Text($"{_part + 1}/{views}", parts, 12, _part == at ? c : Theme.Text, true);
+                _kit.Button(parts.CutLeft(parts.Width * 0.33f), "part-", "‹", () => Go(_part - 1), size: 18);
+                _kit.Button(parts.CutRight(parts.Width * 0.5f), "part+", "›", () => Go(_part + 1), size: 18);
             }
         }
-        else _part = 0;
-        var names = Params.Get(ParamId.NoteGrid).Options!;
-        _kit.Box(r, Theme.Raised);
-        for (int i = 0; i < names.Length; i++)
-        {
-            var cell = r.Cell(i, names.Length, gap: 0);
-            int grid = i;
-            bool on = grid == (int)_app.Get(ParamId.NoteGrid);
-            if (on) _kit.Box(cell.Inset(2), c, 8);
-            _kit.Text(names[i], cell.Inset(1, 0), 12, on ? Theme.Ink : Theme.Text, on);
-            _kit.Zone(new($"{ParamId.NoteGrid}:{i}", cell) { Tap = _ => { _app.Set(ParamId.NoteGrid, grid); _part = _note / (Groove.Steps * Grid); } });
-        }
+        GridChoice(r, c);
 
         var note = _app.EditPattern.Ticks[l, _note];
-        void Change(int by) { if (!note.IsRest) _app.SetTick(l, _note, note with { Length = (byte)NextLength(note.Length, by, Grid) }); }
+        void Change(int by) { if (!note.IsRest) _app.SetTick(l, _note, note with { Length = (short)NextLength(note.Length, by, Grid) }); }
         _kit.Box(length, Theme.Raised);
         var (minus, plus) = (length.CutLeft(length.Width * 0.28f), length.CutRight(length.Width * 0.39f));
         _kit.Text(note.IsRest ? "–" : LengthName(note.Length), length, 13, note.IsRest ? Theme.Muted : Theme.Text, true);
@@ -547,13 +592,13 @@ public sealed partial class PhoneApp
             var cell = StepCell(a, i);
             _kit.Box(cell, i / 4 % 2 == 0 ? Theme.Raised : Theme.Mix(Theme.Raised, Theme.Card, 0.45f), 9);
             if (Starts(tick) < 0 && Sounding(tick) < 0)
-                _kit.Text(tick % Groove.TicksPerStep == 0 ? $"{tick / Groove.TicksPerStep + 1}" : "·", cell, 12, tick < used ? Theme.Muted : Theme.Line);
+                _kit.Text(tick % Groove.TicksPerStep == 0 ? $"{tick / Groove.TicksPerStep % Groove.Steps + 1}" : "·", cell, 12, tick % Groove.Ticks < used ? Theme.Muted : Theme.Line);
         }
-        for (int t = 0; t < Math.Min(first + Groove.Steps * grid, Groove.Ticks); t++)
+        for (int t = 0; t < Math.Min(first + Groove.Steps * grid, _app.EditPattern.End); t++)
         {
             if (ticks[l, t] is not { IsRest: false } note) continue;
             // A fading note has no set end: it fills the rest of its cell. Any note stops where the next one starts.
-            int end = Math.Min(Groove.Ticks, note.Length > 0 ? t + note.Length : t - t % grid + grid);
+            int end = Math.Min(_app.EditPattern.End, note.Length > 0 ? t + note.Length : t - t % grid + grid);
             for (int n = t + 1; n < end; n++) if (!ticks[l, n].IsRest) end = n;
             for (int i = Math.Max(0, (t - first) / grid); i < Groove.Steps && first + i * grid < end; i++)
             {
@@ -567,7 +612,7 @@ public sealed partial class PhoneApp
                 var block = new SKRect(X(t), y, onward ? StepCell(a, i + 1).Left : X(end), y + h);
                 var colour = note.Accent ? c : Theme.Mix(Theme.Card, c, 0.65f); // solid, so the pieces of a long note join without a seam
                 _kit.Box(block, colour, starts && !onward ? Math.Min(8, block.Width / 2) : 2);
-                if (starts && block.Width > 24) _kit.Text(NoteNames.Of(_app.InKey(note.Note)), block.Inset(1, 0), 13, note.Accent ? Theme.Ink : Theme.Text, true);
+                if (starts && block.Width > 24) _kit.Text(NoteNames.Of(_app.InKey(note.Note)) + (note.IsChord ? $"+{note.Count - 1}" : ""), block.Inset(1, 0), 13, note.Accent ? Theme.Ink : Theme.Text, true);
                 if (starts && note.Slide) _kit.Box(new(block.Left - 5, y + h / 2 - 2, block.Left + 3, y + h / 2 + 2), Theme.Text, 2);
             }
         }
@@ -599,7 +644,7 @@ public sealed partial class PhoneApp
                     if (sideways)
                     {
                         int length = d.From.Length > 0 ? d.From.Length : grid;
-                        to = (d.From.IsRest ? to : d.From) with { Length = (byte)Math.Clamp(length + (int)MathF.Round(d.Far / (cell.Width + 4)) * grid, Math.Min(grid, length), NoteStep.Longest) };
+                        to = (d.From.IsRest ? to : d.From) with { Length = (short)Math.Clamp(length + (int)MathF.Round(d.Far / (cell.Width + 4)) * grid, Math.Min(grid, length), NoteStep.Longest) };
                     }
                     if (d.From.IsRest || to != _app.EditPattern.Ticks[l, d.Tick]) { _app.SetTick(l, d.Tick, to, !d.Changed); d = d with { Changed = true }; }
                     _note = d.Tick;
@@ -654,7 +699,7 @@ public sealed partial class PhoneApp
                 _kit.Zone(new($"{id}:{i}", cell) { Tap = _ => pick(n) });
             }
         }
-        Options(rows[0], "slot-pattern", ["Empty", "A", "B", "C", "D"], at.Pattern, n => _app.SetSong(_slot, n == 0 ? default : at.Pattern == 0 ? new((byte)n, 2) : at with { Pattern = (byte)n }));
+        Options(rows[0], "slot-pattern", ["Empty", "A", "B", "C", "D"], at.Pattern, n => _app.SetSong(_slot, n == 0 ? default : at.Pattern == 0 ? new((byte)n, (byte)Math.Max(2, _app.Patch.Groove[n - 1].Bars)) : at with { Pattern = (byte)n }));
         int[] bars = [1, 2, 4, 8, 16];
         Options(rows[1], "slot-bars", [.. bars.Select(n => n == 1 ? "1 bar" : n.ToString())], at.Pattern == 0 ? -1 : Array.IndexOf(bars, at.Bars), n => { if (at.Pattern > 0) _app.SetSong(_slot, at with { Bars = (byte)bars[n] }); });
         Options(rows[2], "slot-parts", ["All", "Drums", "Lines", "Drones"], at.Pattern == 0 ? -1 : (int)at.Parts, n => { if (at.Pattern > 0) _app.SetSong(_slot, at with { Parts = (Parts)n }); });
@@ -674,7 +719,7 @@ public sealed partial class PhoneApp
         if (_wide)
         {
             var s = a.Share(true, 8, 1.9f, 0.5f, 0.55f, 0.85f, 1.6f);
-            _kit.Choice(s[0], ParamId.KeyTarget, "The keys play", c, KeyNames);
+            _kit.Choice(s[0], ParamId.KeyTarget, "The keys play", c, KeyNames, 2);
             foreach (int i in new[] { 1, 2 }) s[i].Top += 17;
             _kit.Switch(s[1], ParamId.Hold, "Hold", c);
             _kit.Switch(s[2], ParamId.LiveRecord, "Record", Theme.Danger);
@@ -691,10 +736,10 @@ public sealed partial class PhoneApp
             s[2].Left += 6;
             KeyBar(s[2], c);
         }
-        if (PadScale > 0) Pads(r, c); else Keyboard(r, c);
+        if (_app.KeysAreDrums) DrumPads(r); else if (PadScale > 0) Pads(r, c); else Keyboard(r, c);
     }
 
-    private static readonly string[] KeyNames = ["Drones", "Drone I", "Drone II", "Bass", "Lead", "Chords"];
+    private static readonly string[] KeyNames = ["Drones", "Drone I", "Drone II", "Bass", "Lead", "Chords", "Drums"];
 
     private void Octave(SKRect r, SKColor c)
     {

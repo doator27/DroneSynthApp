@@ -235,7 +235,7 @@ public sealed class StudioTests : IDisposable
 
         app.Set(ParamId.DrumOn1, 1);
         Run(app.Engine, 3);
-        app.SetDrum(9, 4, Hit.On);
+        app.SetDrum(Groove.DrumCount + 1, 4, Hit.On);
         Assert.True(Peak(Run(app.Engine, 1.7f)) > 0.05f);
         app.SetSample(1, null);
         Run(app.Engine, 2);
@@ -255,7 +255,7 @@ public sealed class StudioTests : IDisposable
             p[ParamId.SampleTune1] = tune;
             var e = Warm(p);
             e.Groove.SetSample(0, new("tone", tone, 24000)); // half rate file: played at its true pitch
-            e.Groove.Audition(0);
+            e.Groove.Audition(Groove.DrumCount);
             Assert.InRange(Hz(Run(e, 1)[4800..]), hz - 4, hz + 4);
         }
     }

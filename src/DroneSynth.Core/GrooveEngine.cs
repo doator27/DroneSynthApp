@@ -30,14 +30,21 @@ public sealed class GrooveEngine
     public void SetSample(int slot, Sample? s) => _samples.Load(slot, s);
 
     // ---- Played keys and arpeggiator: requests come from other threads through the queue ----
-    private readonly record struct Request(int Line, int Note, bool On, int Audition = -1);
-    /// <summary>A played note to write into the pattern, sent when the key goes down, and again with its length in 64ths when it comes up.</summary>
-    public readonly record struct Played(int Pattern, int Line, int Tick, int Note, int Length = 0);
+    private readonly record struct Request(int Line, int Note, bool On, float Velocity = SynthLine.Normal, int Row = -1, bool Live = false);
+    /// <summary>
+    /// A played note to write into the pattern, sent when the key goes down, and again with its length in 64ths when it comes up.
+    /// For a drum, Row is its row and Line is -1.
+    /// </summary>
+    public readonly record struct Played(int Pattern, int Line, int Tick, int Note, int Length = 0, int Row = -1, bool Hard = false);
+    private const float HardFrom = 0.9f;
     private readonly ConcurrentQueue<Request> _requests = new();
     /// <summary>Notes played while REC is on, for the UI to add to the pattern.</summary>
     public ConcurrentQueue<Played> Recorded { get; } = new();
     private readonly List<int> _keys = new(16);
     private int _keyLine = 1, _down;
+    private float _velocity = SynthLine.Normal; // of the newest key
+    private int _barIn = -1, _chainAt;          // which bar of the pattern, and which pattern of the loop
+    private readonly int[] _skipHit = [.. Enumerable.Repeat(-1, Groove.RowCount)];
     private readonly int[] _skip = [-1, -1, -1]; // a 64th already heard live
     private int _sub;                                  // 64ths into the current sixteenth
     private double _stepStart, _stepTime = 1;          // when the sixteenth began and how long it lasts, with swing
@@ -52,22 +59,27 @@ public sealed class GrooveEngine
     private int _songAt = -1, _songLeft;
     private Parts _parts;
 
-    /// <summary>Presses or lifts a key on a synth line.</summary>
-    public void Key(int line, int note, bool on) => _requests.Enqueue(new(line, note, on));
+    /// <summary>Presses or lifts a key on a synth line. Velocity is 0..1.</summary>
+    public void Key(int line, int note, bool on, float velocity = SynthLine.Normal) => _requests.Enqueue(new(line, note, on, velocity));
+    /// <summary>Plays a drum or sample row, and records it when REC is on.</summary>
+    public void Strike(int row, float velocity = SynthLine.Normal) => _requests.Enqueue(new(0, 0, true, velocity, row, true));
     /// <summary>Lifts every key, held ones too.</summary>
     public void AllKeysUp() => _requests.Enqueue(new(-1, 0, false));
-    /// <summary>Plays a sampler slot once.</summary>
-    public void Audition(int slot) => _requests.Enqueue(new(0, 0, true, slot));
+    /// <summary>Plays a drum or sample row once, without recording it.</summary>
+    public void Audition(int row) => _requests.Enqueue(new(0, 0, true, SynthLine.Normal, row));
     /// <summary>The song slot playing now, or -1.</summary>
     public int SongPosition => _playing ? _songAt : -1;
     /// <summary>True once a song set to STOP has ended, until PLAY is switched off.</summary>
     public bool Finished => _finished;
     internal int Bar => _playing ? _bar : -1;
 
-    /// <summary>The step playing now, or -1 when stopped.</summary>
+    /// <summary>The step of the bar playing now, or -1 when stopped.</summary>
     public int Step => _playing ? _step : -1;
-    /// <summary>The 64th playing now, or -1 when stopped.</summary>
-    public int Tick => _playing && _step >= 0 ? _step * Groove.TicksPerStep + _sub : -1;
+    /// <summary>The 64th of the pattern playing now, or -1 when stopped.</summary>
+    public int Tick => _playing && _step >= 0 ? At : -1;
+    private int At => (Math.Max(0, _barIn) * Groove.Steps + _step) * Groove.TicksPerStep + _sub;
+    /// <summary>Which bar of the pattern is playing.</summary>
+    public int PatternBar => Math.Max(0, _barIn);
     /// <summary>Which pattern is playing.</summary>
     public int PlayingPattern => _pattern;
     /// <summary>Sixteenths since play was pressed, or -1 when stopped.</summary>
@@ -93,6 +105,8 @@ public sealed class GrooveEngine
         {
             (_position, _next, _bar, _step, _songAt, _songLeft, _arpTick, _arpCount, _parts) = (0, 0, -1, -1, -1, 0, -1, 0, Parts.All);
             Array.Fill(_skip, -1);
+            Array.Fill(_skipHit, -1);
+            (_barIn, _chainAt) = (-1, 0);
             _taking.Clear();
             for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0) { _ends[l] = 0; EndNote(l); }
             if (!play && _arpSounding) StopArp();
@@ -114,7 +128,7 @@ public sealed class GrooveEngine
         (_scale, _root) = (Scales.Active(p), (int)V(ParamId.ScaleRoot));
         foreach (var synth in _lines) synth.Tuning = Scales.Tuning(_scale, _root);
         for (int d = 0; d < Groove.DrumCount; d++)
-            _drums.Set(d, V(ParamId.DrumLevel1 + d), V(ParamId.DrumTune1 + d), V(ParamId.DrumDecay1 + d));
+            _drums.Set(d, V(ParamId.DrumLevel1 + d), V(ParamId.DrumTune1 + d), V(ParamId.DrumDecay1 + d), (int)V(ParamId.DrumSound1 + d));
         for (int l = 0; l < Groove.LineCount; l++)
         {
             float L(ParamId first) => p[(int)first + l * Params.LineStride];
@@ -200,28 +214,42 @@ public sealed class GrooveEngine
             // Pattern changes wait for the start of a bar.
             int chain = (int)p[(int)ParamId.Chain];
             if (chain == 4) { if (!NextSongBar(p)) return; }
-            else (_pattern, _parts, _songAt) = (chain == 0 ? (int)p[(int)ParamId.Pattern] : _bar % (chain + 1), Parts.All, -1);
+            else
+            {
+                bool done = _barIn < 0 || _barIn + 1 >= _groove[_pattern].Bars || _songAt >= 0;
+                if (chain > 0 && done && _barIn >= 0) _chainAt++;
+                if (chain > 0) _chainAt %= chain + 1;
+                int next = chain == 0 ? (int)p[(int)ParamId.Pattern] : done ? _chainAt : _pattern;
+                _barIn = done || next != _pattern ? 0 : _barIn + 1;
+                (_pattern, _parts, _songAt) = (next, Parts.All, -1);
+            }
             if (_parts is Parts.Drums or Parts.Drones || IsEmpty(_groove[_pattern], _arpLine)) _arpCount = 0;
-        }
-        var pattern = _groove[_pattern];
-        for (int d = 0; d < Groove.RowCount && _parts != Parts.Drones; d++)
-        {
-            if (_parts == Parts.Lines && d < Groove.DrumCount) continue;
-            var hit = pattern.Drums[d, _step];
-            if (hit == Hit.Off || (hit == Hit.Maybe && _chance.Next() < 0f)) continue;
-            if (d == 0) _duck = 1f; // a silenced kick still pumps the drones
-            float velocity = hit == Hit.Accent ? 1f : 0.7f;
-            Mixer.Hit(d);
-            if (d >= Groove.DrumCount) _samples.Trigger(d - Groove.DrumCount, velocity);
-            else if (p[(int)ParamId.DrumOn1 + d] < 0.5f) _drums.Trigger(d, velocity);
         }
         StartTick(p);
     }
 
-    /// <summary>Ends and starts the lines' notes on this 64th.</summary>
+    private void Hit(int row, float velocity, float[] p)
+    {
+        if (row == Groove.Kick) _duck = 1f; // a silenced kick still pumps the drones
+        Mixer.Hit(row);
+        if (row >= Groove.DrumCount) _samples.Trigger(row - Groove.DrumCount, velocity);
+        else if (p[(int)ParamId.DrumOn1 + row] < 0.5f) _drums.Trigger(row, velocity);
+    }
+
+    /// <summary>Plays the drums on this 64th, and ends and starts the lines' notes.</summary>
     private void StartTick(float[] p)
     {
-        int tick = _step * Groove.TicksPerStep + _sub;
+        int tick = At;
+        var pattern = _groove[_pattern];
+        for (int d = 0; d < Groove.RowCount && _parts != Parts.Drones; d++)
+        {
+            if (_parts == Parts.Lines && d < Groove.DrumCount) continue;
+            bool heard = _skipHit[d] == tick;
+            if (heard) _skipHit[d] = -1;
+            var hit = pattern.Hits[d, tick];
+            if (heard || hit == Core.Hit.Off || (hit == Core.Hit.Maybe && _chance.Next() < 0f)) continue;
+            Hit(d, hit == Core.Hit.Accent ? 1f : SynthLine.Normal, p);
+        }
         for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0 && --_ends[l] == 0) EndNote(l);
         if (_parts is not (Parts.All or Parts.Lines)) return;
         for (int l = 0; l < Groove.LineCount; l++)
@@ -229,12 +257,14 @@ public sealed class GrooveEngine
             bool heard = _skip[l] == tick;
             if (heard) _skip[l] = -1;
             if (heard || (_keyLine == l && _keys.Count > 0)) continue; // your own playing comes first
-            var note = _groove[_pattern].Ticks[l, tick];
+            var note = pattern.Ticks[l, tick];
             if (note.IsRest) continue;
             _ends[l] = _held[l] = note.Length;
-            int count = SynthLine.Chord(note.Note, (int)p[(int)ParamId.LineChord1 + l * Params.LineStride], _scale, _root, _chord);
+            int count = note.Count;
+            if (note.IsChord) for (int i = 0; i < count; i++) _chord[i] = Scales.SnapMidi(note[i], _scale, _root);
+            else count = SynthLine.Chord(note.Note, (int)p[(int)ParamId.LineChord1 + l * Params.LineStride], _scale, _root, _chord);
             if (_arpMode > 0 && l == _arpLine) { SetArp(_chord.AsSpan(0, count)); _arpIndex = 0; }
-            else { Mixer.Hit(Mix.Lines + l); _lines[l].Play(_chord.AsSpan(0, count), note.Accent, note.Slide, note.Length > 0); }
+            else { Mixer.Hit(Mix.Lines + l); _lines[l].Play(_chord.AsSpan(0, count), note.Accent ? 1f : SynthLine.Normal, note.Slide, note.Length > 0); }
         }
     }
 
@@ -249,7 +279,7 @@ public sealed class GrooveEngine
 
     private static bool IsEmpty(Pattern p, int line)
     {
-        for (int i = 0; i < Groove.Ticks; i++) if (!p.Ticks[line, i].IsRest) return false;
+        for (int i = 0; i < p.End; i++) if (!p.Ticks[line, i].IsRest) return false;
         return true;
     }
 
@@ -257,6 +287,7 @@ public sealed class GrooveEngine
     private bool NextSongBar(float[] p)
     {
         var song = _groove.Song;
+        _barIn = (_barIn + 1) % _groove[_pattern].Bars;
         if (_songAt < 0 || --_songLeft <= 0)
         {
             int next = Array.FindIndex(song, _songAt + 1, s => s.Pattern > 0);
@@ -265,7 +296,15 @@ public sealed class GrooveEngine
                 if (_songAt >= 0 && p[(int)ParamId.SongEnd] >= 0.5f) { _finished = true; _arpCount = 0; return false; }
                 next = Array.FindIndex(song, s => s.Pattern > 0);
             }
-            if (next < 0) { (_pattern, _parts, _songAt) = ((int)p[(int)ParamId.Pattern], Parts.All, -1); return true; } // no song yet
+            if (next < 0)
+            {
+                // No song yet: play the pattern on screen.
+                int shown = (int)p[(int)ParamId.Pattern];
+                if (shown != _pattern) _barIn = 0;
+                (_pattern, _parts, _songAt) = (shown, Parts.All, -1);
+                return true;
+            }
+            _barIn = 0;
             (_songAt, _songLeft) = (next, song[next].Bars);
         }
         var slot = song[_songAt];
@@ -275,7 +314,7 @@ public sealed class GrooveEngine
 
     private void Handle(Request r, float[] p)
     {
-        if (r.Audition >= 0) { Mixer.Hit(Groove.DrumCount + r.Audition); _samples.Trigger(r.Audition, 0.7f); return; }
+        if (r.Row >= 0) { Hit(r.Row, r.Velocity, p); if (r.Live) Record(r, p); return; }
         if (r.Line < 0 || (r.On && r.Line != _keyLine))
         {
             _down = 0;
@@ -286,6 +325,7 @@ public sealed class GrooveEngine
         if (r.On)
         {
             _down++;
+            _velocity = r.Velocity;
             bool again = _keys.Remove(r.Note);
             if (again) Taken(r.Note, p);
             if (!(again && _hold))
@@ -326,9 +366,18 @@ public sealed class GrooveEngine
         if (!_playing || _step < 0 || p[(int)ParamId.LiveRecord] < 0.5f) return;
         double now = Now;
         int grid = Grid(p), into = (int)(Math.Floor(now / grid + 0.5) * grid - (_next - 1) * Groove.TicksPerStep);
-        int tick = (_step * Groove.TicksPerStep + into + _length * Groove.TicksPerStep) % (_length * Groove.TicksPerStep);
-        if (into > now - (_next - 1) * Groove.TicksPerStep) _skip[r.Line] = tick; // still to come, but sounding already
-        Recorded.Enqueue(new(_pattern, r.Line, tick, Scales.SnapMidi(r.Note, _scale, _root)));
+        // A bar may have fewer than sixteen steps, so count within the bars that play and then find the place in the pattern.
+        int bar = _length * Groove.TicksPerStep, all = bar * _groove[_pattern].Bars;
+        int within = (PatternBar * bar + _step * Groove.TicksPerStep + into + all) % all, tick = within / bar * Groove.Ticks + within % bar;
+        bool ahead = into > now - (_next - 1) * Groove.TicksPerStep; // still to come, but sounding already
+        if (r.Row >= 0)
+        {
+            if (ahead) _skipHit[r.Row] = tick;
+            Recorded.Enqueue(new(_pattern, -1, tick, 0, 0, r.Row, r.Velocity >= HardFrom));
+            return;
+        }
+        if (ahead) _skip[r.Line] = tick;
+        Recorded.Enqueue(new(_pattern, r.Line, tick, Scales.SnapMidi(r.Note, _scale, _root), 0, -1, r.Velocity >= HardFrom));
         _taking.Add((r, _pattern, tick, now));
     }
 
@@ -351,7 +400,7 @@ public sealed class GrooveEngine
         }
         else n = SynthLine.Chord(_keys[^1], (int)p[(int)ParamId.LineChord1 + _keyLine * Params.LineStride], _scale, _root, _chord);
         if (pressed) Mixer.Hit(Mix.Lines + _keyLine);
-        line.Play(_chord.AsSpan(0, n), false, !pressed, true);
+        line.Play(_chord.AsSpan(0, n), _velocity, !pressed, true);
     }
 
     private void SetArp(ReadOnlySpan<int> notes)
@@ -383,7 +432,7 @@ public sealed class GrooveEngine
             if (_arpCount == 0) { if (_arpSounding) StopArp(); return; }
             _chord[0] = Math.Min(120, Arpeggiator.Note(_arpNotes.AsSpan(0, _arpCount), _arpMode, _arpOctaves, _arpIndex++, (int)(_chance.Next() * int.MaxValue)));
             Mixer.Hit(Mix.Lines + _arpLine);
-            _lines[_arpLine].Play(_chord.AsSpan(0, 1), false, false, true);
+            _lines[_arpLine].Play(_chord.AsSpan(0, 1), keys ? _velocity : SynthLine.Normal, false, true);
             _arpSounding = true;
         }
         else if (_arpSounding && at - tick > _arpGate) StopArp();

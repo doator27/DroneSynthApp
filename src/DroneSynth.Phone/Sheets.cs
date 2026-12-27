@@ -20,7 +20,7 @@ public sealed partial class PhoneApp
         float width = Math.Min(screen.Width - safe.Left - safe.Right, 520), top = safe.Top + 12, room = screen.Height - top - safe.Bottom;
         float height = Math.Min(room, _sheet switch
         {
-            Sheet.More => _updates is null ? 330 : 440,
+            Sheet.More => _updates is null ? 380 : 490,
             Sheet.Control => 300,
             Sheet.Update => 260,
             _ => Math.Max(room * 0.8f, 330),
@@ -39,6 +39,9 @@ public sealed partial class PhoneApp
             case Sheet.Samples: Title(head, $"Load sample {_sample + 1}"); Samples(r); break;
             case Sheet.Control: Title(head, _detailLabel); Control(r); break;
             case Sheet.Key: Title(head, _app.ActiveScale > 0 || _app.Get(ParamId.Scale) > 0 ? _app.KeyName : "Key"); KeySheet(r); break;
+            case Sheet.Library: Title(head, "Drop in"); LibrarySheet(r); break;
+            case Sheet.Tones: Title(head, _toneTitle); TonesSheet(r); break;
+            case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }
     }
@@ -47,16 +50,17 @@ public sealed partial class PhoneApp
 
     private void More(SKRect r)
     {
-        var parts = _updates is null ? [r] : r.Share(false, 10, 1.6f, 1);
+        var parts = _updates is null ? [r] : r.Share(false, 10, 2f, 1);
         bool recording = _app.Engine.Recorder is not null, live = _app.Aux?.Enabled == true;
         void Item(int i, string id, string text, Action tap, SKColor? on = null, bool close = true) =>
-            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, 3, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
+            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, 4, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
         Item(0, "random", "Random sound", _app.Randomize);
         Item(1, "record", recording ? "Stop recording" : "Record", _app.ToggleRecording, recording ? Theme.Danger : null);
         Item(2, "save", "Save preset", AskSave);
         Item(3, "live", live ? "Live input is on" : "Live input", _app.ToggleAux, live ? Theme.Go : null);
         Item(4, "full", "Full-screen display", () => _fullDisplay = true);
         Item(5, "presets2", "Presets", OpenPresets);
+        Item(6, "midi", "MIDI keyboards", OpenMidi, _app.Midi?.Devices.Count > 0 ? Theme.Go : null);
         if (_updates is null) return;
         var b = parts[1];
         _kit.Text($"Version {_updates.CurrentVersion}", b.CutTop(22), 13, Theme.Muted, align: -1);
@@ -154,7 +158,7 @@ public sealed partial class PhoneApp
     private void Samples(SKRect r) => List(r, _samples.Count, (i, whole, seen) =>
     {
         string name = _samples[i];
-        Row(whole, seen, $"sample:{i}", name, "", _app.Patch.Samples[_sample] == name, () => { _app.SetSample(_sample, name); _app.Engine.Groove.Audition(_sample); },
+        Row(whole, seen, $"sample:{i}", name, "", _app.Patch.Samples[_sample] == name, () => { _app.SetSample(_sample, name); _app.Engine.Groove.Audition(Groove.DrumCount + _sample); },
             (_confirmDelete == name ? "Sure?" : "Delete", Theme.Danger, () => Delete(name, () => _app.Store.DeleteSample(name), () => { Close(); OpenSamples(); })));
     });
 

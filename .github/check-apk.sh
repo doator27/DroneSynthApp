@@ -24,12 +24,13 @@ read -r w h < <(python3 -c "import struct;d=open('check/1-drones.png','rb').read
 dp=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
 echo "Screen $w x $h at $dp dpi"
 tap() { adb shell input tap $1 $2; sleep 2; }
-section() { tap $((w * (2 * $1 + 1) / 14)) $((h - 31 * dp / 160)); } # the seven buttons along the bottom
+section() { tap $((w * (2 * $1 + 1) / 16)) $((h - 31 * dp / 160)); } # the eight buttons along the bottom
 section 1; shot 2-motion
-section 2; tap $((w * 53 / 100)) $((h * 295 / 1000)); shot 3-beat      # NEW makes a beat and starts it
+section 2; tap $((w * 53 / 100)) $((h * 295 / 1000)); shot 3-beat      # RANDOM makes a beat and starts it
 section 3; shot 4-lines
-section 5; adb shell input swipe $((w / 8)) $((h * 80 / 100)) $((w * 7 / 8)) $((h * 80 / 100)) 1500; shot 5-play
-section 6; adb shell input swipe $((w / 10)) $((h * 45 / 100)) $((w / 10)) $((h * 60 / 100)) 600; shot 5b-mix # turns a group down
+section 4; shot 4b-roll
+section 6; adb shell input swipe $((w / 8)) $((h * 80 / 100)) $((w * 7 / 8)) $((h * 80 / 100)) 1500; shot 5-play
+section 7; adb shell input swipe $((w / 10)) $((h * 45 / 100)) $((w / 10)) $((h * 60 / 100)) 600; shot 5b-mix # turns a group down
 section 0; adb shell input swipe $((w / 8)) $((h * 34 / 100)) $((w / 8)) $((h * 25 / 100)) 600; shot 6-knob
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 4; shot 7-sideways

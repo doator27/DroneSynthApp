@@ -29,6 +29,7 @@ public sealed partial class PhoneApp
         new("Motion", Icon.Motion, Theme.Motion, ["LFO", "Steps", "Cables", "Evolve"]),
         new("Beat", Icon.Beat, Theme.Beat, ["Drums", "Samples", "Clock"]),
         new("Lines", Icon.Lines, Theme.Lines[0], ["Bass", "Lead", "Chords"]),
+        new("Roll", Icon.Roll, Theme.Drone2, ["Drums", "Bass", "Lead", "Chords"]),
         new("Song", Icon.Song, Theme.Song, ["Song"]),
         new("Play", Icon.Keys, Theme.Play, ["Keys", "Arp"]),
         new("Mix", Icon.Mix, Theme.Lines[2], ["Faders", "Effects", "Groups"]),
@@ -37,7 +38,7 @@ public sealed partial class PhoneApp
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;
@@ -64,7 +65,12 @@ public sealed partial class PhoneApp
     }
 
     private void Open(Sheet s) { Touch.CancelAll(); _sheet = s; _scroll = _scrollSpeed = 0; _confirmDelete = null; }
-    private void Close() { Touch.CancelAll(); _sheet = Sheet.None; }
+    private void Close()
+    {
+        Touch.CancelAll();
+        if (_sheet == Sheet.Midi) (_app.Midi as IWirelessMidi)?.StopSearching();
+        _sheet = Sheet.None;
+    }
 
     /// <summary>Draws a frame. Size and safe area are in dp; the canvas must already be scaled to dp.</summary>
     public void Draw(SKCanvas canvas, float width, float height, SKRect safe)
@@ -90,7 +96,7 @@ public sealed partial class PhoneApp
                 r.Top += 4;
             }
             var s = Current;
-            if (!_wide && s.Tabs.Length > 1) _kit.Tabs(r.CutTop(42), s.Tabs, _tab[_section], TabColor, i => { Touch.CancelAll(); _tab[_section] = i; });
+            if (!_wide && s.Tabs.Length > 1) _kit.Tabs(r.CutTop(42), s.Tabs, _tab[_section], TabColor, ChooseTab);
             else r.Top += 4;
             r.Bottom -= 8;
             Page(r);
@@ -102,8 +108,15 @@ public sealed partial class PhoneApp
         _kit.Overlay?.Invoke();
     }
 
+    private void ChooseTab(int i)
+    {
+        Touch.CancelAll();
+        _tab[_section] = i;
+        if (_section == RollSection) (_rollEditing, _rollSelect, _chosen) = (true, false, (-1, 0));
+    }
+
     private Section Current => Sections[_section];
-    private SKColor TabColor => _section switch { 0 when _tab[0] == 1 => Theme.Drone2, 3 => Theme.Lines[_tab[3]], _ => Current.Color };
+    private SKColor TabColor => _section switch { 0 when _tab[0] == 1 => Theme.Drone2, 3 => Theme.Lines[_tab[3]], RollSection => PartColors[_tab[RollSection]], _ => Current.Color };
 
     private void Navigation(SKRect r)
     {
@@ -135,7 +148,7 @@ public sealed partial class PhoneApp
         r.Right -= 6;
         if (_wide && Current.Tabs.Length > 1)
         {
-            _kit.Tabs(r.CutLeft(Math.Min(Current.Tabs.Length * 86, r.Width - 150)), Current.Tabs, _tab[_section], TabColor, i => { Touch.CancelAll(); _tab[_section] = i; });
+            _kit.Tabs(r.CutLeft(Math.Min(Current.Tabs.Length * 86, r.Width - 150)), Current.Tabs, _tab[_section], TabColor, ChooseTab);
             r.Left += 8;
         }
         // The sound's name opens the presets.

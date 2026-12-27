@@ -62,7 +62,7 @@ public sealed class Patch
     public bool Disconnect(Jack j) => Cables.RemoveAll(c => c.From == j || c.To == j) > 0;
 
     private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups);
-    private sealed record PatternDto(Dictionary<string, string>? Drums, Dictionary<string, string>? Lines);
+    private sealed record PatternDto(Dictionary<string, string>? Drums, Dictionary<string, string>? Lines, int Bars = 1);
     private sealed record CableDto(string? From, string? To, float Level);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -71,7 +71,7 @@ public sealed class Patch
         Cables.Select(c => new CableDto(c.From.ToString(), c.To.ToString(), c.Level)).ToList(),
         Enumerable.Range(0, Groove.PatternCount).Select(i => new PatternDto(
             Groove.DrumNames.Select((n, d) => (n, d)).ToDictionary(x => x.n, x => Groove[i].DrumText(x.d)),
-            Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)))).ToList(),
+            Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)), Groove[i].Bars)).ToList(),
         Groove.SongText, [.. Samples], [.. GroupNames]), Json);
 
     /// <summary>Reads a preset. Unknown or missing entries fall back to defaults so old files keep loading.</summary>
@@ -90,7 +90,8 @@ public sealed class Patch
         for (int i = 0; i < Math.Min(Mix.Groups, dto.Groups?.Count ?? 0); i++) p.GroupNames[i] = Mix.CleanName(dto.Groups![i]) ?? Mix.GroupNames[i];
         for (int i = 0; i < Math.Min(Groove.PatternCount, dto.Patterns?.Count ?? 0); i++)
         {
-            foreach (var (name, steps) in dto.Patterns![i]?.Drums ?? [])
+            p.Groove[i].SetBars(dto.Patterns![i]?.Bars ?? 1);
+            foreach (var (name, steps) in dto.Patterns[i]?.Drums ?? [])
                 if (Array.IndexOf(Groove.DrumNames, name) is >= 0 and var d) p.Groove[i].Drum(d, steps ?? "");
             foreach (var (name, steps) in dto.Patterns[i]?.Lines ?? [])
                 if (Array.IndexOf(Groove.LineNames, name) is >= 0 and var l) p.Groove[i].Line(l, steps ?? "");

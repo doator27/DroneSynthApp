@@ -73,12 +73,14 @@ public sealed class PhoneTests : IDisposable
             Go(s, t);
             Look();
             if (s == 1 && t == 0) { Tap("LfoSync"); Look(); }
+            if (s is 2 or 3 or 4 && !(s == 2 && t == 2)) { _app.SetBars(4); _app.Set(ParamId.NoteGrid, 2); Frame(); Look(); _app.SetBars(1); _app.Set(ParamId.NoteGrid, 0); Frame(); }
             if (s == 2 && t < 2)
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
-            for (int g = 0; s == 6 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
+            for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
         var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key" };
-        Assert.Empty(Params.All.Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
+        // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
+        Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound12).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
     }
     private int _line;
 
@@ -155,6 +157,139 @@ public sealed class PhoneTests : IDisposable
         Assert.Equal(1, _app.Get(ParamId.DrumOn6));
     }
 
+    /// <summary>Where a 64th and a row (counted from the top of what is on screen) are in the piano roll, which starts at the left edge.</summary>
+    private SKPoint Roll(float tick, float down, int span = 32) { var r = Area("roll"); return new(r.Left + r.Width * tick / span, r.Top + down); }
+
+    [Fact]
+    public void TheRollAddsMovesStretchesAndRemovesNotes()
+    {
+        Go(4, 2);
+        Tap(Roll(9, 100));
+        var note = _app.EditPattern.Ticks[1, 8];
+        Assert.Equal(4, note.Length);
+        Drag(0, Roll(9, 100), new(Roll(17, 100).X, Roll(9, 100).Y - 54)); // two steps later and two rows up
+        Assert.True(_app.EditPattern.Ticks[1, 8].IsRest);
+        Assert.Equal(note with { Note = (byte)(note.Note + 2) }, _app.EditPattern.Ticks[1, 16]);
+        Tap("undo");
+        Assert.Equal(note, _app.EditPattern.Ticks[1, 8]);
+        Drag(0, Roll(11.7f, 100), Roll(19.7f, 100)); // by its end
+        Assert.Equal(12, _app.EditPattern.Ticks[1, 8].Length);
+        Tap(Roll(9, 180)); // another note at the same time
+        Assert.Equal(2, _app.EditPattern.Ticks[1, 8].Count);
+        Tap("accent");
+        Assert.True(_app.EditPattern.Ticks[1, 8].Accent);
+        Tap("remove");
+        Assert.Equal(note with { Length = 12, Accent = true }, _app.EditPattern.Ticks[1, 8]);
+        Tap(Roll(9, 100)); // chooses it
+        Tap(Roll(9, 100)); // takes it away
+        Assert.True(_app.EditPattern.Ticks[1, 8].IsRest);
+        var before = _app.Patch.ToJson();
+        Drag(0, Roll(20, 60), Roll(5, 160)); // an empty place only looks around
+        Assert.Equal(before, _app.Patch.ToJson());
+    }
+
+    [Fact]
+    public void TheRollKeepsNotesInKeyAndWritesDrums()
+    {
+        _app.Set(ParamId.Scale, 3); _app.Set(ParamId.ScaleRoot, 9);
+        Go(4, 1);
+        for (int i = 0; i < 6; i++) Tap(Roll(i * 4 + 1, 40 + i * 27));
+        Assert.All(_app.EditPattern.Notes.Where(n => !n.IsRest), n => Assert.Equal(n.Note, _app.InKey(n.Note)));
+        Assert.Equal(6, _app.EditPattern.Notes.Count(n => !n.IsRest));
+        Go(4, 0);
+        var r = Area("roll");
+        Tap(new SKPoint(Roll(5, 0).X, r.Bottom - 8)); // the kick is the lowest row
+        Assert.Equal(Hit.On, _app.EditPattern.Hits[Groove.Kick, 4]);
+        Tap("loud"); Tap("hit-roll"); Tap("hit-roll");
+        Assert.Equal(4, _app.HitsIn(Groove.Kick, 4));
+        Drag(0, new(Roll(4.4f, 0).X, r.Bottom - 8), new(Roll(12.4f, 0).X, r.Bottom - 8));
+        Assert.Equal(Hit.Accent, _app.EditPattern.Hits[Groove.Kick, 12]);
+        Assert.Equal(3, _app.HitsIn(Groove.Kick, 4));
+    }
+
+    [Fact]
+    public void PartsAreCopiedSavedAndDroppedIn()
+    {
+        _app.EditPattern.Line(0, "33 - 36 - - - - - - - - - - - - -");
+        Go(4, 1);
+        Tap("select");
+        Drag(0, Roll(1, 50), Roll(15, 60));
+        Tap("range-copy");
+        Tap(Roll(17, 50));
+        Tap("range-paste");
+        Assert.Equal(33, _app.EditPattern.Ticks[0, 16].Note);
+        Assert.Equal(36, _app.EditPattern.Ticks[0, 24].Note);
+        _typed = "My riff";
+        Tap("range-save");
+        Assert.Equal(["My riff"], _app.Store.Clips());
+        Tap("range-delete");
+        Assert.True(_app.EditPattern.Ticks[0, 16].IsRest);
+        Tap("done");
+        Tap("bars:2");
+        Tap("drop"); Tap("kind:Mine"); Tap("place:1"); Tap("clip:0");
+        Assert.Equal(33, _app.EditPattern.Ticks[0, 64].Note);
+        Tap("kind:Chords"); Tap("place:0"); Tap("clip:3");
+        Assert.Equal(4, _app.EditPattern.Bars);
+        Assert.True(_app.EditPattern.Ticks[0, 192].IsChord);
+        Assert.Equal(1, _app.Get(ParamId.Play));
+        Tap("kind:Mine"); Tap("clip:0:1"); Tap("clip:0:1");
+        Assert.Empty(_app.Store.Clips());
+        Tap("close");
+    }
+
+    [Fact]
+    public void WhilePlayingEverythingShowsUntilAPartIsOpened()
+    {
+        _app.EditPattern.Drum(0, "X...").Line(1, "72 - 74 -");
+        Go(4, 0);
+        Assert.Contains(_ui.Touch.Zones, z => z.Id == "roll");
+        Tap("play");
+        _app.Engine.Process(new float[960]);
+        Frame();
+        Assert.Equal(4, _ui.Touch.Zones.Count(z => z.Id.StartsWith("part-view:")));
+        Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id == "roll");
+        Tap("part-view:2");
+        Tap(Roll(21, 60));
+        Assert.Equal(1, _app.EditPattern.Ticks[1, 20].Count);
+        Tap("everything");
+        Assert.Contains(_ui.Touch.Zones, z => z.Id == "part-view:0");
+        Tap("tab:Bass");
+        Assert.Contains(_ui.Touch.Zones, z => z.Id == "roll");
+    }
+
+    [Fact]
+    public void SoundsAreChosenByNameAndOneDrumIsRandomized()
+    {
+        Go(2, 0);
+        Tap("kits"); Tap("tone:1");
+        Assert.All(Enumerable.Range(0, Groove.DrumCount), d => Assert.Equal(1, _app.Get(ParamId.DrumSound1 + d)));
+        Tap("close"); Tap("undo");
+        Assert.Equal(0, _app.Get(ParamId.DrumSound4));
+        Tap("row:10"); Tap("sounds"); Tap("tone:0"); Tap("close");
+        Assert.Equal(2, _app.Get(ParamId.DrumSound11));
+        Assert.Equal(0, _app.Get(ParamId.DrumSound1));
+        Tap("random-one");
+        Assert.Contains(_app.EditPattern.DrumText(10), ch => ch != '.');
+        Assert.Equal("................", _app.EditPattern.DrumText(0));
+        Go(3, 2); Tap("sounds"); Tap("tone:0"); Tap("close");
+        Assert.True(Tones.ForLine(2)[0].Matches(_app.Patch));
+        float pitch = _app.Get(ParamId.Pitch2);
+        Go(0, 1); Tap("sounds"); Tap("tone:2"); Tap("close");
+        Assert.True(Tones.ForDrone(1)[2].Matches(_app.Patch));
+        Assert.Equal(pitch, _app.Get(ParamId.Pitch2));
+        _app.Set(ParamId.KeyTarget, 6);
+        Go(6, 0);
+        Assert.Equal(Groove.RowCount, _ui.Touch.Zones.Count(z => z.Id.StartsWith("pad:")));
+        var b = new float[960];
+        for (int i = 0; i < 100; i++) _app.Engine.Process(b);
+        Tap("pad:0");
+        _app.Engine.Process(b);
+        Assert.True(_app.Engine.Groove.TakePeak(1) > 0);
+        Tap("more"); Tap("midi");
+        Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id == "search"); // nothing wireless here
+        Tap("close");
+    }
+
     [Fact]
     public void NotesSwitchOnMoveAndTakeAccents()
     {
@@ -227,7 +362,7 @@ public sealed class PhoneTests : IDisposable
     [Fact]
     public void ChordsAndSlidesOnTheKeyboard()
     {
-        Go(5, 0);
+        Go(6, 0);
         _app.Set(ParamId.KeyTarget, 5);
         Frame();
         var r = Area("keys");
@@ -288,7 +423,7 @@ public sealed class PhoneTests : IDisposable
     [Fact]
     public void SongSlots()
     {
-        Go(4, 0);
+        Go(5, 0);
         Tap("slot:2"); Tap("slot-pattern:2"); Tap("slot-bars:3"); Tap("slot-parts:1"); Tap("Chain:4");
         Assert.Equal(new SongSlot(2, 8, Parts.Drums), _app.Patch.Groove.Song[2]);
         Assert.Equal(4, _app.Get(ParamId.Chain));
@@ -299,7 +434,7 @@ public sealed class PhoneTests : IDisposable
     [Fact]
     public void MixerFadersMuteSoloAndEffects()
     {
-        Go(6, 0);
+        Go(7, 0);
         var f = Mid(Area("GroupLevel2"));
         Tap(new SKPoint(f.X, Area("GroupLevel2").Bottom - 15)); // touching the bottom must not drop the level
         Assert.Equal(0.75f, _app.Get(ParamId.GroupLevel2));
@@ -317,10 +452,10 @@ public sealed class PhoneTests : IDisposable
     [Fact]
     public void InstrumentsMoveBetweenNamedGroupsAndKeepTheirOwnLevel()
     {
-        Go(6, 2);
+        Go(7, 2);
         Tap("group:4");
         _typed = "  Low end\n";
-        Tap("rename"); Tap("TrackGroup1"); Tap($"TrackGroup{Mix.Lines + 1}");
+        Tap("rename"); Tap("TrackGroup1"); Tap((ParamId.TrackGroup1 + Mix.Lines).ToString());
         Assert.Equal("Low end", _app.Patch.GroupNames[4]);
         Assert.Equal([0, Mix.Lines], Enumerable.Range(0, Mix.Tracks).Where(t => Mix.GroupOf(_app.Patch, t) == 4));
         float before = _app.Get(ParamId.DrumLevel1);
@@ -338,7 +473,7 @@ public sealed class PhoneTests : IDisposable
     public void KeysAreChosenAndEveryPadStaysInThem(float w, float h)
     {
         (_w, _h) = (w, h);
-        Go(5, 0);
+        Go(6, 0);
         Assert.Equal(0, _app.ActiveScale);
         Tap("key"); Tap("root:9"); Tap("scale:2");
         Assert.Equal((9, 2), (_app.Get(ParamId.ScaleRoot), _app.ActiveScale));

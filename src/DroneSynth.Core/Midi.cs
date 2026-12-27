@@ -38,6 +38,19 @@ public interface IMidiInput : IDisposable
     void Rescan();
 }
 
+/// <summary>Finds and connects wireless MIDI keyboards. Changes arrive from other threads.</summary>
+public interface IWirelessMidi
+{
+    bool Searching { get; }
+    /// <summary>What went wrong or has to be done first, or null.</summary>
+    string? Problem { get; }
+    IReadOnlyList<(string Id, string Name, bool Connecting, bool Connected)> Found { get; }
+    void Search();
+    void StopSearching();
+    /// <summary>Connects, or disconnects when it is connected already.</summary>
+    void Toggle(string id);
+}
+
 /// <summary>Live external audio for AUX IN.</summary>
 public interface IAuxInput
 {

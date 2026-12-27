@@ -55,6 +55,7 @@ public sealed class Kit(Controller app, TouchInput touch)
     }
 
     public void Zone(Zone z) => touch.Add(z);
+    public bool IsHeld(string id) => touch.IsHeld(id);
 
     /// <summary>A panel with an optional heading. Returns the space inside.</summary>
     public SKRect Card(SKRect r, string? title = null, SKColor? accent = null)
@@ -259,6 +260,7 @@ public sealed class Kit(Controller app, TouchInput touch)
         }
         switch (icon)
         {
+            case Icon.Roll: Bar(-1, -0.95f, -0.1f, -0.5f); Bar(0.1f, -0.25f, 1, 0.2f); Bar(-0.6f, 0.45f, 0.5f, 0.9f); break;
             case Icon.Play: Path(true, -0.7f, -1, 1, 0, -0.7f, 1); break;
             case Icon.Stop: Bar(-0.8f, -0.8f, 0.8f, 0.8f); break;
             case Icon.More: for (int i = -1; i <= 1; i++) Canvas.DrawCircle(p.X, p.Y + i * s * 0.75f, 2, Fill(c)); break;
@@ -303,4 +305,4 @@ public sealed class Kit(Controller app, TouchInput touch)
     }
 }
 
-public enum Icon { Play, Stop, More, Close, Down, Undo, Sound, Mute, Drones, Motion, Beat, Lines, Song, Keys, Mix }
+public enum Icon { Play, Stop, More, Close, Down, Undo, Sound, Mute, Drones, Motion, Beat, Lines, Song, Keys, Mix, Roll }

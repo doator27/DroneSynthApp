@@ -1,0 +1,340 @@
+using DroneSynth.Core;
+using Xunit;
+
+namespace DroneSynth.Tests;
+
+/// <summary>Twelve drums, ready-made sounds, longer patterns, clips, and MIDI velocity, pedal and pads.</summary>
+public sealed class KitTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "dronesynth-kit-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }
+
+    private sealed class FakeMidi : IMidiInput
+    {
+        public IReadOnlyList<string> Devices => ["test"];
+        public event Action<MidiMessage>? Received;
+        public void Send(int a, int b, int c) => Received?.Invoke(new(a, b, c));
+        public void Rescan() { }
+        public void Dispose() { }
+    }
+
+    /// <summary>Dry and without drones, at 150 beats a minute: a sixteenth is 0.1 s and a bar 1.6 s.</summary>
+    private static Patch Quiet()
+    {
+        var p = new Patch();
+        p[ParamId.Volume1] = p[ParamId.Volume2] = p[ParamId.DelayMix] = p[ParamId.ReverbMix] = p[ParamId.DrumReverb] = 0;
+        for (int l = 0; l < 3; l++) p[ParamId.LineEcho1 + l * Params.LineStride] = p[ParamId.LineReverb1 + l * Params.LineStride] = 0;
+        p[ParamId.PhonesVolume] = 1; p[ParamId.Analog] = 0; p[ParamId.Tempo] = 150 - 40;
+        return p;
+    }
+    private static SynthEngine Warm(Patch p, bool play = true)
+    {
+        var e = new SynthEngine();
+        float on = play ? 1 : 0;
+        p[ParamId.Play] = 0;
+        e.Load(p);
+        Run(e, 0.5f);
+        e.SetParam(ParamId.Play, on);
+        return e;
+    }
+    private static float[] Run(SynthEngine e, float seconds)
+    {
+        var all = new float[(int)(seconds * 100) * 480];
+        var b = new float[960];
+        for (int i = 0; i < all.Length; i += 480) { e.Process(b); for (int k = 0; k < 480; k++) all[i + k] = b[k * 2]; }
+        return all;
+    }
+    private static float Peak(ReadOnlySpan<float> x) { float m = 0; foreach (float v in x) m = MathF.Max(m, MathF.Abs(v)); return m; }
+    private static float Bright(float[] x) { float d = 0, a = 1e-9f; for (int i = 1; i < x.Length; i++) { d += MathF.Abs(x[i] - x[i - 1]); a += MathF.Abs(x[i]); } return d / a; }
+
+    private static float[] Hit(DrumKit kit, int drum, float seconds)
+    {
+        Span<float> l = stackalloc float[Groove.RowCount], r = stackalloc float[Groove.RowCount];
+        var x = new float[(int)(48000 * seconds)];
+        kit.Trigger(drum, 1f);
+        for (int i = 0; i < x.Length; i++) { kit.Step(l, r); x[i] = l[drum] + r[drum]; }
+        return x;
+    }
+
+    [Fact]
+    public void EveryDrumSoundIsHeardAndNoneIsTooLoud()
+    {
+        for (int d = 0; d < Groove.DrumCount; d++)
+        {
+            var tones = Tones.ForDrum(d);
+            Assert.True(tones.Length >= 11);
+            Assert.Equal(tones.Length, tones.Select(t => t.Name).Distinct().Count());
+            var sounds = new List<float[]>();
+            foreach (var t in tones)
+            {
+                var p = new Patch();
+                foreach (var (id, v) in t.Values) p[id] = v;
+                Assert.True(t.Matches(p), $"{t.Name} asks for a value a control can't have");
+                var kit = new DrumKit(48000);
+                kit.Set(d, p[ParamId.DrumLevel1 + d], p[ParamId.DrumTune1 + d], p[ParamId.DrumDecay1 + d], (int)p[ParamId.DrumSound1 + d]);
+                var x = Hit(kit, d, 0.3f);
+                Assert.All(x, v => Assert.True(float.IsFinite(v)));
+                Assert.InRange(Peak(x), 0.05f, 2.6f);
+                Assert.True(sounds.All(o => o.Zip(x).Any(q => MathF.Abs(q.First - q.Second) > 0.01f)), $"{Groove.DrumNames[d]} {t.Name} sounds like another");
+                sounds.Add(x);
+            }
+        }
+    }
+
+    [Fact]
+    public void TomsHaveThreePitchesAndCymbalsRing()
+    {
+        var p = new Patch();
+        var kit = new DrumKit(48000);
+        for (int d = 0; d < Groove.DrumCount; d++) kit.Set(d, 1, p[ParamId.DrumTune1 + d], p[ParamId.DrumDecay1 + d], 0);
+        float Pitch(int d)
+        {
+            var x = Hit(kit, d, 0.35f)[4800..];
+            int n = 0;
+            for (int i = 1; i < x.Length; i++) if (x[i - 1] < 0 && x[i] >= 0) n++;
+            return n / (x.Length / 48000f);
+        }
+        float low = Pitch(Groove.LowTom), mid = Pitch(Groove.Tom), high = Pitch(Groove.HighTom);
+        Assert.True(low * 1.2f < mid && mid * 1.2f < high, $"{low} {mid} {high}");
+        float[] crash = Hit(kit, Groove.Crash, 1f), ride = Hit(kit, Groove.Ride, 1f), hat = Hit(kit, Groove.Hat, 1f);
+        Assert.True(Peak(crash[24000..]) > 0.02f && Peak(ride[24000..]) > 0.01f);
+        Assert.True(Peak(hat[24000..]) < 0.001f);
+        Assert.True(Bright(crash) > 0.4f && Bright(ride) > 0.2f);
+    }
+
+    [Fact]
+    public void LineAndDroneSoundsWorkEverywhere()
+    {
+        var jobs = Enumerable.Range(0, 3).SelectMany(l => Tones.ForLine(l).Select(t => (l, t))).Concat(Enumerable.Range(0, 2).SelectMany(d => Tones.ForDrone(d).Select(t => (l: 3 + d, t)))).ToList();
+        Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = 3 }, job =>
+        {
+            var (l, t) = job;
+            var p = Quiet();
+            foreach (var (id, v) in t.Values) p[id] = v;
+            Assert.True(t.Matches(p), t.Name);
+            if (l >= 3) p[l == 3 ? ParamId.Volume1 : ParamId.Volume2] = 0.6f;
+            else p.Groove[0].Line(l, $"{Groove.HomeNotes[l]}:32 - - - - - - -");
+            var x = Run(Warm(p), 1.6f);
+            Assert.All(x, v => Assert.True(float.IsFinite(v)));
+            Assert.InRange(Peak(x), 0.01f, 1f);
+        });
+    }
+
+    [Fact]
+    public void LongPatternsPlayEveryBarAndTakeTurns()
+    {
+        var p = Quiet();
+        p.Groove[0].SetBars(2);
+        p.Groove[0].Hits[Groove.Kick, 64 + 16] = Core.Hit.Accent; // only in the second bar, on its second beat
+        p.Groove[1].Hits[Groove.Snare, 0] = Core.Hit.Accent;
+        p[ParamId.Chain] = 1; // A then B
+        var x = Run(Warm(p), 6.4f);
+        bool Heard(float at) => Peak(x.AsSpan((int)(at * 48000), 2400)) > 0.05f;
+        Assert.Equal([false, false, true, true, false, false], new[] { 0.01f, 0.41f, 2.01f, 3.21f, 4.81f, 5.61f }.Select(Heard)); // A takes 3.2 s, B 1.6
+        Assert.False(Peak(x.AsSpan(0, 90000)) > 0.001f);
+
+        p[ParamId.Chain] = 4;
+        p.Groove.SongText = "A2 B1";
+        x = Run(Warm(p), 5f);
+        Assert.True(Heard(2.01f) && Heard(3.21f) && !Heard(0.41f));
+    }
+
+    [Fact]
+    public void RollsPlayFourTimesInASixteenth()
+    {
+        var p = Quiet();
+        p[ParamId.DrumDecay1 + Groove.Rim] = 0; p[ParamId.DrumTune1 + Groove.Rim] = 1;
+        for (int t = 0; t < 4; t++) p.Groove[0].Hits[Groove.Rim, 16 + t] = Core.Hit.Accent;
+        var x = Run(Warm(p), 0.7f);
+        for (int t = 0; t < 4; t++)
+        {
+            int at = (int)((0.4f + t * 0.025f) * 48000);
+            Assert.True(Peak(x.AsSpan(at, 400)) > 4 * Peak(x.AsSpan(at + 900, 200)), $"hit {t}");
+        }
+    }
+
+    [Fact]
+    public void EverythingNewIsSavedAndOldFilesStillLoad()
+    {
+        var p = new Patch();
+        p[ParamId.DrumSound9] = 3; p[ParamId.TrackGroupCrash] = 4; p[ParamId.TrackGroup9] = 5;
+        var g = p.Groove[2];
+        g.SetBars(4);
+        g.Hits[Groove.Crash, 255] = Core.Hit.Accent; g.Hits[Groove.Snare, 3] = Core.Hit.Maybe; g.Hits[Groove.Kick, 192] = Core.Hit.On;
+        g.Ticks[2, 130] = new NoteStep(48, true, false, 200).With(60).With(55).With(63);
+        var q = Patch.FromJson(p.ToJson());
+        Assert.Equal(p.Values, q.Values);
+        Assert.Equal(4, q.Groove[2].Bars);
+        Assert.Equal(1, q.Groove[0].Bars);
+        Assert.Equal(g.Hits, q.Groove[2].Hits);
+        Assert.Equal(g.Ticks, q.Groove[2].Ticks);
+        Assert.Equal([48, 55, 60, 63], q.Groove[2].Ticks[2, 130].All().Select(b => (int)b));
+
+        var old = Patch.FromJson("""{"Values":{"TrackGroup9":4,"KeyTarget":5},"Patterns":[{"Drums":{"KICK":"X...X...X...X...","SMP 1":"..x............."},"Lines":{"BASS":"33 -"}}]}""");
+        Assert.Equal(4, Mix.GroupOf(old, Groove.DrumCount)); // the ninth track used to be sample 1, and still is
+        Assert.Equal(1, Mix.GroupOf(old, Groove.LowTom));
+        Assert.Equal("..x.............", old.Groove[0].DrumText(Groove.DrumCount));
+        Assert.Equal("X...X...X...X...", old.Groove[0].DrumText(Groove.Kick));
+        Assert.Equal(1, old.Groove[0].Bars);
+    }
+
+    [Fact]
+    public void ChangingTheLengthRepeatsTheMusicAndForgetsNothing()
+    {
+        var p = new Pattern().Drum(0, "X...x...").Line(0, "33:8 - 36");
+        p.SetBars(4);
+        Assert.Equal(string.Concat(Enumerable.Repeat("X...x...X...x...", 4)), p.DrumText(0));
+        Assert.Equal(33, p.Notes[0, 48].Note);
+        p.Hits[1, 100] = Core.Hit.On;
+        p.SetBars(1); p.SetBars(4);
+        Assert.Equal(Core.Hit.On, p.Hits[1, 100]);
+    }
+
+    [Fact]
+    public void ReadyMadeClipsFitEveryKey()
+    {
+        for (int i = 0; i < ClipLibrary.All.Length; i++)
+            for (int scale = 0; scale < Scales.All.Length; scale++)
+                for (int line = 0; line < 3; line++)
+                {
+                    var c = ClipLibrary.Make(i, line, scale, 7);
+                    bool drums = ClipLibrary.All[i].Kind is ClipKind.Beat or ClipKind.Fill;
+                    Assert.Equal(drums, c.IsDrums);
+                    Assert.True(c.Length is > 0 and <= Groove.MaxTicks && (drums || c.Length % Groove.Ticks == 0), $"{c.Name} is {c.Length} long");
+                    Assert.True(c.Hits.Count + c.Notes.Count > 0);
+                    Assert.All(c.Hits, h => Assert.InRange(h.Tick, 0, c.Length - 1));
+                    Assert.All(c.Hits, h => Assert.InRange(h.Row, 0, Groove.DrumCount - 1));
+                    foreach (var (tick, note) in c.Notes)
+                    {
+                        Assert.InRange(tick, 0, c.Length - 1);
+                        foreach (byte n in note.All())
+                        {
+                            Assert.InRange(n, NoteStep.Lowest, NoteStep.Highest);
+                            Assert.Equal(n, Scales.SnapMidi(n, scale < 2 ? 3 : scale, 7));
+                        }
+                    }
+                }
+        var chords = ClipLibrary.Make(Array.FindIndex(ClipLibrary.All, c => c.Name == "1 6 3 7"), 2, 3, 9);
+        string[] roots = ["A", "F", "C", "G"]; // in A minor
+        for (int i = 0; i < 4; i++) Assert.StartsWith(roots[i], NoteNames.Of(chords.Notes[i].Note[0]));
+    }
+
+    [Fact]
+    public void ClipsGoWhereTheyArePutAndCanRepeat()
+    {
+        var p = new Pattern().Drum(0, "x").Drum(1, "x");
+        var fill = Clip.From("f", new Pattern().Drum(Groove.HighTom, "X..............."), -1, 0, 32);
+        fill.PutInto(p, -1, 32);
+        Assert.Equal("xxxxxxxx........", p.DrumText(0));
+        Assert.Equal("........X.......", p.DrumText(Groove.HighTom));
+        var notes = Clip.From("n", new Pattern().Line(0, "33 - 36 -"), 0, 0, 16);
+        notes.PutInto(p, 2, 0, fill: true);
+        Assert.Equal(p.LineText(2), string.Join(' ', Enumerable.Repeat("33 - 36 -", 4)));
+        Assert.Equal("xxxxxxxx........", p.DrumText(0));
+        Clip.From("n", p, 2, 0, 64).PutInto(p, 1, 64); // past the end: the pattern grows
+        Assert.Equal(2, p.Bars);
+        Assert.Equal(33, p.Notes[1, 16].Note);
+        Assert.True(p.Notes[1, 0].IsRest);
+    }
+
+    [Fact]
+    public void ClipsAreKeptOnDisk()
+    {
+        var store = new PresetStore(_dir);
+        var p = new Pattern().Drum(3, "/x.X?");
+        store.SaveClip("My roll", Clip.From("a", p, -1, 0, 16));
+        p.Ticks[1, 5] = new NoteStep(60, true, true, 12).With(67);
+        store.SaveClip("My tune", Clip.From("b", p, 1, 4, 20));
+        Assert.Equal(["My roll", "My tune"], store.Clips());
+        Assert.Equal(12, store.LoadClip("My roll").Hits.Count);
+        var tune = store.LoadClip("My tune");
+        Assert.Equal((1, p.Ticks[1, 5]), Assert.Single(tune.Notes));
+        Assert.Equal(16, tune.Length);
+        File.WriteAllText(Path.Combine(_dir, "clips", "bad.json"), """{"Length":9999,"Hits":[{"Drum":"KICK","At":-4,"Hit":1}]}""");
+        Assert.Throws<System.Text.Json.JsonException>(() => store.LoadClip("bad"));
+        store.DeleteClip("My roll");
+        Assert.DoesNotContain("My roll", store.Clips());
+    }
+
+    [Fact]
+    public void PlayingHarderIsLouder()
+    {
+        float Loud(float velocity)
+        {
+            var e = Warm(Quiet(), false);
+            e.Groove.Key(1, 69, true, velocity);
+            return Peak(Run(e, 0.3f));
+        }
+        Assert.True(Loud(0.3f) * 1.8f < Loud(1f));
+    }
+
+    [Fact]
+    public void ThePedalHoldsNotesAndPadsPlayDrums()
+    {
+        var midi = new FakeMidi();
+        using var app = new Controller(new SynthEngine(), new PresetStore(_dir), midi);
+        var p = Quiet();
+        p[ParamId.LineDecay2] = 1;
+        app.Load(p);
+        app.Set(ParamId.KeyTarget, 4);
+        Run(app.Engine, 0.5f);
+        midi.Send(0x90, 69, 100);
+        midi.Send(0xB0, 64, 127);
+        midi.Send(0x80, 69, 0);
+        Run(app.Engine, 0.5f);
+        Assert.True(Peak(Run(app.Engine, 0.3f)) > 0.05f, "the pedal should hold it");
+        midi.Send(0xB0, 64, 0);
+        Run(app.Engine, 1f);
+        Assert.True(Peak(Run(app.Engine, 0.3f)) < 0.002f, "and let it go");
+
+        midi.Send(0x99, 36, 127); // a pad on the drum channel, whatever the keys play
+        Assert.True(Peak(Run(app.Engine, 0.3f)) > 0.1f);
+        Run(app.Engine, 2f);
+        app.Set(ParamId.KeyTarget, 6);
+        Assert.Equal(-1, app.KeyLine);
+        midi.Send(0x90, 38, 127);
+        Assert.True(Peak(Run(app.Engine, 0.3f)) > 0.1f);
+        Assert.Equal([0, 1, 3, 4, 10, 11, 8, 9, 12], new[] { 36, 38, 42, 46, 49, 51, 41, 50, 60 }.Select(Controller.RowFor));
+        Assert.All(Enumerable.Range(0, 128), n => Assert.InRange(Controller.RowFor(n), 0, Groove.RowCount - 1));
+    }
+
+    [Fact]
+    public void PadsAreRecordedIntoTheRightBar()
+    {
+        using var app = new Controller(new SynthEngine(), new PresetStore(_dir));
+        app.Load(Quiet());
+        app.SetBars(2);
+        app.Set(ParamId.LiveRecord, 1);
+        Run(app.Engine, 0.5f);
+        app.Set(ParamId.Play, 1);
+        Run(app.Engine, 2.01f); // a little after the second beat of bar two
+        app.Strike(Groove.Crash, 1f);
+        Run(app.Engine, 0.05f);
+        app.Strike(Groove.LowTom);
+        Run(app.Engine, 0.02f);
+        app.Update();
+        Assert.Equal(Core.Hit.Accent, app.EditPattern.Hits[Groove.Crash, 64 + 16]);
+        Assert.Equal(1, app.EditPattern.Hits.Cast<Hit>().Count(h => h == Core.Hit.On)); // the tom, played softer
+        Assert.Contains(app.EditPattern.Hits[Groove.LowTom, 64 + 20], new[] { Core.Hit.On, Core.Hit.Off });
+    }
+
+    [Fact]
+    public void RandomChangesOneDrumOnly()
+    {
+        using var app = new Controller(new SynthEngine(), new PresetStore(_dir));
+        app.Load(new Patch());
+        app.SetBars(4);
+        app.NewBeat();
+        var before = Enumerable.Range(0, Groove.RowCount).Select(app.EditPattern.DrumText).ToArray();
+        for (int row = 0; row < Groove.RowCount; row++)
+        {
+            for (int i = 0; i < 12; i++) app.NewDrum(row);
+            for (int d = 0; d < Groove.RowCount; d++) if (d > row) Assert.Equal(before[d], app.EditPattern.DrumText(d));
+            Assert.Contains(app.EditPattern.DrumText(row), c => c is 'x' or 'X' or '?');
+        }
+        app.NewLines();
+        for (int l = 0; l < 3; l++) Assert.Contains(Enumerable.Range(192, 64), t => !app.EditPattern.Ticks[l, t].IsRest);
+        app.RollDrum(1, 9);
+        Assert.Equal(2, app.HitsIn(1, 8)); app.RollDrum(1, 9); Assert.Equal(4, app.HitsIn(1, 8)); app.RollDrum(1, 9); Assert.Equal(1, app.HitsIn(1, 8));
+    }
+}

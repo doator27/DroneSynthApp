@@ -21,10 +21,10 @@ public enum ParamId
 
     // Groove section: clock, drum machine and synth lines
     Play, Pattern, Chain, DroneSync, Tempo, Swing, GrooveLength, Pump, DrumLevel, DrumReverb, EchoTime, EchoRepeats,
-    DrumOn1, DrumOn2, DrumOn3, DrumOn4, DrumOn5, DrumOn6, DrumOn7, DrumOn8,
-    DrumLevel1, DrumLevel2, DrumLevel3, DrumLevel4, DrumLevel5, DrumLevel6, DrumLevel7, DrumLevel8,
-    DrumTune1, DrumTune2, DrumTune3, DrumTune4, DrumTune5, DrumTune6, DrumTune7, DrumTune8,
-    DrumDecay1, DrumDecay2, DrumDecay3, DrumDecay4, DrumDecay5, DrumDecay6, DrumDecay7, DrumDecay8,
+    DrumOn1, DrumOn2, DrumOn3, DrumOn4, DrumOn5, DrumOn6, DrumOn7, DrumOn8, DrumOn9, DrumOn10, DrumOn11, DrumOn12,
+    DrumLevel1, DrumLevel2, DrumLevel3, DrumLevel4, DrumLevel5, DrumLevel6, DrumLevel7, DrumLevel8, DrumLevel9, DrumLevel10, DrumLevel11, DrumLevel12,
+    DrumTune1, DrumTune2, DrumTune3, DrumTune4, DrumTune5, DrumTune6, DrumTune7, DrumTune8, DrumTune9, DrumTune10, DrumTune11, DrumTune12,
+    DrumDecay1, DrumDecay2, DrumDecay3, DrumDecay4, DrumDecay5, DrumDecay6, DrumDecay7, DrumDecay8, DrumDecay9, DrumDecay10, DrumDecay11, DrumDecay12,
     LineOn1, LineWave1, LineCutoff1, LineReso1, LineEnv1, LineAttack1, LineDecay1, LineChord1, LineEcho1, LineReverb1, LineLevel1,
     LineOn2, LineWave2, LineCutoff2, LineReso2, LineEnv2, LineAttack2, LineDecay2, LineChord2, LineEcho2, LineReverb2, LineLevel2,
     LineOn3, LineWave3, LineCutoff3, LineReso3, LineEnv3, LineAttack3, LineDecay3, LineChord3, LineEcho3, LineReverb3, LineLevel3,
@@ -37,7 +37,9 @@ public enum ParamId
     ArpMode, ArpLine, ArpRate, ArpOctaves, ArpGate, LiveRecord, Hold, SongEnd,
 
     // Mixer: which group each instrument is in, and each group's controls
-    TrackGroup1, TrackGroup2, TrackGroup3, TrackGroup4, TrackGroup5, TrackGroup6, TrackGroup7, TrackGroup8, TrackGroup9,
+    TrackGroup1, TrackGroup2, TrackGroup3, TrackGroup4, TrackGroup5, TrackGroup6, TrackGroup7, TrackGroup8,
+    TrackGroupLowTom, TrackGroupHighTom, TrackGroupCrash, TrackGroupRide, // added later: the numbered ones keep the instruments old presets gave them
+    TrackGroup9,
     TrackGroup10, TrackGroup11, TrackGroup12, TrackGroup13, TrackGroup14, TrackGroup15, TrackGroup16, TrackGroup17,
     GroupLevel1, GroupLevel2, GroupLevel3, GroupLevel4, GroupLevel5, GroupLevel6,
     GroupPan1, GroupPan2, GroupPan3, GroupPan4, GroupPan5, GroupPan6,
@@ -51,6 +53,7 @@ public enum ParamId
     GroupSolo1, GroupSolo2, GroupSolo3, GroupSolo4, GroupSolo5, GroupSolo6,
     KeyLock, NoteGrid,
     LfoSync, LfoRate2,
+    DrumSound1, DrumSound2, DrumSound3, DrumSound4, DrumSound5, DrumSound6, DrumSound7, DrumSound8, DrumSound9, DrumSound10, DrumSound11, DrumSound12,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -181,7 +184,7 @@ public static class Params
         Knob(ParamId.Evolve, "EVOLVE", 0f, Pct, "Hands-off drift: how far controls wander from where you set them");
         Knob(ParamId.EvolveSpeed, "SPEED", 0.3f, v => $"{Evolver.Period(v):0}s", "How long one evolve movement takes");
         Knob(ParamId.Glide, "GLIDE", 0.3f, v => $"{GlideSeconds(v):0.00}s", "Slide time between played notes");
-        Sel(ParamId.KeyTarget, "KEYS", 0, ["ALL", "I", "II", "BASS", "LEAD", "CHRD"], "What played notes control: both drones, one of them, or a synth line");
+        Sel(ParamId.KeyTarget, "KEYS", 0, ["ALL", "I", "II", "BASS", "LEAD", "CHRD", "DRUM"], "What played notes control: both drones, one of them, a synth line, or the drums");
         Sel(ParamId.Analog, "SOUND", 1, ["CLEAN", "ANALOG"], "Clean digital, or drift, saturation and gritty delay");
 
         Sel(ParamId.Scale, "SCALE", 0, Scales.Names, "Scale lock: drones and notes snap to this scale");
@@ -209,7 +212,7 @@ public static class Params
         Knob(ParamId.EchoRepeats, "ECHO REPEATS", 0.45f, Pct, "How long the synth lines' echo goes on");
 
         string[] onOff = ["ON", "OFF"];
-        float[] drumDecay = [0.45f, 0.45f, 0.4f, 0.35f, 0.45f, 0.4f, 0.4f, 0.4f];
+        float[] drumDecay = [0.45f, 0.45f, 0.4f, 0.35f, 0.45f, 0.4f, 0.4f, 0.4f, 0.45f, 0.38f, 0.5f, 0.5f];
         for (int i = 0; i < Groove.DrumCount; i++) Sel(ParamId.DrumOn1 + i, Groove.DrumNames[i], 0, onOff, "Silences this drum");
         for (int i = 0; i < Groove.DrumCount; i++) Knob(ParamId.DrumLevel1 + i, Groove.DrumNames[i] + " LEVEL", i is 0 or 1 ? 0.75f : 0.6f, Pct, "How loud this drum is");
         for (int i = 0; i < Groove.DrumCount; i++) Knob(ParamId.DrumTune1 + i, Groove.DrumNames[i] + " TUNE", 0.4f, Pct, "This drum's pitch");
@@ -241,7 +244,7 @@ public static class Params
         Sel(ParamId.ArpRate, "ARP RATE", 3, Arpeggiator.Rates, "Length of each arpeggio note");
         Sel(ParamId.ArpOctaves, "ARP OCTAVES", 1, ["1", "2", "3"], "How many octaves the arpeggio climbs");
         Knob(ParamId.ArpGate, "ARP GATE", 0.6f, Pct, "How much of each arpeggio note sounds");
-        Sel(ParamId.LiveRecord, "REC", 0, ["OFF", "ON"], "Writes the notes you play on a synth line into the playing pattern");
+        Sel(ParamId.LiveRecord, "REC", 0, ["OFF", "ON"], "Writes the notes and drums you play into the playing pattern");
         Sel(ParamId.Hold, "HOLD", 0, ["OFF", "ON"], "Keys stay down on a synth line; play one again to let it go");
         Sel(ParamId.SongEnd, "SONG END", 0, ["LOOP", "STOP"], "What happens after the last slot of the song");
 
@@ -263,6 +266,7 @@ public static class Params
         Sel(ParamId.NoteGrid, "GRID", 0, ["1/16", "1/32", "1/64"], "The shortest step shown on the note pages and used when recording");
         Sel(ParamId.LfoSync, "LFO SYNC", 0, ["ON", "OFF"], "ON runs both LFOs together at RATE; OFF gives LFO II its own RATE II");
         Knob(ParamId.LfoRate2, "RATE II", 0.18f, v => Hz(RateHz(v)), "Speed of LFO II with SYNC off, 0.02 Hz to 70 Hz");
+        for (int i = 0; i < Groove.DrumCount; i++) Sel(ParamId.DrumSound1 + i, Groove.DrumNames[i] + " SOUND", 0, DrumKit.Names, "Which kit this drum comes from");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");

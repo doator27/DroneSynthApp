@@ -72,6 +72,20 @@ public sealed class PresetStore(string root)
         WavFile.Write(Path.Combine(SamplesFolder, s.Name + ".wav"), s);
     }
 
+    private string ClipFolder => Path.Combine(Root, "clips");
+    private string ClipFile(string name) => Path.Combine(ClipFolder, $"{CleanName(name)}.json");
+    public IReadOnlyList<string> Clips() => Directory.Exists(ClipFolder)
+        ? Directory.GetFiles(ClipFolder, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
+        : [];
+    public bool ClipExists(string name) => File.Exists(ClipFile(name));
+    public Clip LoadClip(string name) => Clip.FromJson(name, File.ReadAllText(ClipFile(name)));
+    public void DeleteClip(string name) => File.Delete(ClipFile(name));
+    public void SaveClip(string name, Clip c)
+    {
+        if (CleanName(name).Length == 0) throw new ArgumentException("A clip needs a name");
+        WriteSafely(ClipFile(name), c.ToJson());
+    }
+
     public void SaveSettings(AppSettings s) => WriteSafely(SettingsFile, JsonSerializer.Serialize(s));
     public AppSettings LoadSettings()
     {
