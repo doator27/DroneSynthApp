@@ -94,6 +94,7 @@ clock), Lines, Song and Play.
 - Drum steps: tap for hit, loud, maybe, off; swipe to paint. Notes: tap to add, drag up or down for pitch, hold to remove.
 - Cables: drag from a source to a control, then set its strength below.
 - The name at the top opens presets. The three dots have recording, live input, the full-screen display and updates.
+- The drones keep playing with the screen off; mute them from the notification. Recordings go to Music/DroneSynth.
 
 The drones never stop: notes only move their pitch, and middle C leaves the PITCH knobs as set.
 VOLUME is what you hear; MAIN OUT also sets the recorded level.
