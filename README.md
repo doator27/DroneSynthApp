@@ -69,7 +69,7 @@ The app can only see releases while the repository is public.
 
 The same pages as on the phone, down the left side; everything under [On a phone](#on-a-phone) works here with the mouse. F1 lists all keys.
 
-- **Mouse:** drag a knob, or turn it with the wheel (Shift = fine). Double-click resets it; right-click opens fine control and MIDI linking. In the piano roll,
+- **Mouse:** drag a knob, or turn it with the wheel (Shift = fine). Click it once to type a value. Double-click resets it; right-click opens fine control and MIDI linking. In the piano roll,
   right-click removes a note, the wheel moves up and down and Shift+wheel sideways. Drop WAV files on the window to add them to your samples.
 - **Keyboard:** Z-M and Q-P play notes, `[` `]` change octave, Space plays and stops. Ctrl+1-8 go to a page, Tab to the next tab. Arrows choose a control, +/- and
   PgUp/PgDn turn it, Enter presses it, Del resets it. Ctrl+Z undo, Ctrl+S save, F10 visualizer, F11 full screen, Ctrl and +/- make everything larger or smaller.
@@ -105,7 +105,7 @@ The same pages as on the phone, down the left side; everything under [On a phone
 Works upright or sideways. Eight pages along the bottom: Drones, Motion (LFO, steps, cables, evolve), Beat (drums, samples,
 clock), Lines, Roll, Song, Play and Mix.
 
-- Drag a knob up or down; move slowly for fine changes. Double-tap resets it. Hold it for help, fine buttons and MIDI linking.
+- Drag a knob up or down; move slowly for fine changes. Tap it once to type a value (440, 1.2k, 250 ms, or 3/2 for a ratio). Double-tap resets it. Hold it for help, fine buttons and MIDI linking.
 - **Key** (on Lines, Play, Motion > Evolve): choose a home note and one of 40 scales from around the world. While **In key** is on, everything
   you play, write or make at random stays in it, and the Play page shows pads with only the key's notes. Tap it for **Any note**; the key is
   remembered. Arab, Iranian, gamelan and Thai scales use their own in-between tuning (gamelan tunings differ from place to place; these are typical).
@@ -115,7 +115,7 @@ clock), Lines, Roll, Song, Play and Mix.
   movement, cables, beat or second drone. Build it up from there; drones you add start as plain copies of that wave. Undo brings the old sound back.
 - **More drones** (Drones > More): up to 256 drones in all. Tap the number to type how many, drag it, or use − and +. **Arrange** tunes them together
   (harmonics, fifths, close beating, your key, a just chord, golden ratio, random). Pick one in the strip to change it, or **All** to turn a knob on every one while
-  they keep their differences. Each has its own wave, filter, place left to right and an LFO, at any ratio of LFO I or **Free** at a speed of its own. **Draw** gives that LFO any wave, or one you draw. **Ratio** ties its pitch to drone I (hold the
+  they keep their differences. Each has its own wave, filter, place left to right and an LFO, at any ratio of LFO I or **Free** at a speed of its own. **Draw** gives that LFO any wave, or one you draw. **Ratio** ties its pitch to drone I (tap the
   knob to type one, such as 3/2); **Free** gives it a pitch of its own. They play through drone I's mixer group and have no cable jacks. When the device can't keep up, the last ones
   rest and the page says how many are playing. The classic panel plays them but can't change them.
 - **Standing wave** (Drones > More, or in the visualizer): listens for the shortest time after which the whole sound repeats, down to 2 Hz. If there is one, it shows

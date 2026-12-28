@@ -143,7 +143,7 @@ public sealed partial class PhoneApp
             for (int i = 0; i < 6; i++)
             {
                 var cell = quick.Cell(i % 3, 3, i / 3, 2, 4);
-                if (i == 5) { _kit.Button(cell, "ratio-type", "Type", () => _host.AskText("LFO II speed: times LFO I (1.5 or 3/2)", $"{ratio:0.###}", _app.TypeRatio), null, 13); break; }
+                if (i == 5) { _kit.Button(cell, "ratio-type", "Type", () => _host.AskText("LFO II speed: times LFO I (1.5 or 3/2)", $"{ratio:0.###}", _app.TypeRatio, TypedText.Ratio), null, 13); break; }
                 var (name, pick) = common[i];
                 _kit.Button(cell, $"ratio:{name}", name, () => _app.Set(ParamId.LfoRatio, Params.RatioKnob(pick)), MathF.Abs(ratio - pick) < 0.0005f * pick ? c : null, 13);
             }

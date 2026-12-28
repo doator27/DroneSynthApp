@@ -3,6 +3,9 @@ using SkiaSharp;
 
 namespace DroneSynth.Phone;
 
+/// <summary>Which on-screen keyboard suits a question.</summary>
+public enum TypedText { Words, Number, Ratio }
+
 /// <summary>What the interface needs from the phone, or from the window it has on a computer.</summary>
 public interface IPhoneHost
 {
@@ -22,7 +25,8 @@ public interface IPhoneHost
     /// <summary>Opens the folder with presets, samples and recordings.</summary>
     void OpenFolder() { }
     /// <summary>Shows the keyboard and calls back with the text, unless cancelled.</summary>
-    void AskText(string title, string text, Action<string> done);
+    /// <remarks>May be called while drawing, so on any thread.</remarks>
+    void AskText(string title, string text, Action<string> done, TypedText kind = TypedText.Words);
 }
 
 /// <summary>The whole phone interface: top bar, pages, navigation and sheets. Call from one thread at a time.</summary>
@@ -60,7 +64,7 @@ public sealed partial class PhoneApp
     {
         (_app, _host, _updates) = (app, host, updates);
         _display = new(app.Engine) { Mode = Enum.TryParse<DisplayMode>(app.Settings.Visualizer, out var shown) && Enum.IsDefined(shown) ? shown : DisplayMode.Wave };
-        _kit = new(app, Touch) { Details = (id, label) => { (_detail, _detailLabel) = (id, label); Open(Sheet.Control); } };
+        _kit = new(app, Touch) { Details = (id, label) => { (_detail, _detailLabel) = (id, label); Open(Sheet.Control); }, Typing = AskValue };
         if (updates is not null && app.Settings.CheckForUpdates && DateTime.UtcNow - app.Settings.LastUpdateCheck > TimeSpan.FromDays(1)) CheckForUpdate();
     }
 

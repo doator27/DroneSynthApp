@@ -104,11 +104,7 @@ public sealed class Controller : IDisposable
     }
 
     /// <summary>Sets the ratio from typed text such as 1.5 or 3:2.</summary>
-    public void TypeRatio(string text)
-    {
-        if (Params.TryRatio(text, out float ratio)) Set(ParamId.LfoRatio, Params.RatioKnob(ratio));
-        else Say("Type a number from 1/16 to 16, such as 1.5 or 3/2");
-    }
+    public void TypeRatio(string text) => Type(ParamId.LfoRatio, text);
 
     private Style Style => Genre.Of((int)Patch[ParamId.EndlessGenre], (int)Patch[ParamId.EndlessMood]);
     private bool Plain => Patch[ParamId.EndlessGenre] == 0 && Patch[ParamId.EndlessMood] == 0;
@@ -254,19 +250,23 @@ public sealed class Controller : IDisposable
         SendMore();
     }
 
-    /// <summary>Sets a pitch or ratio from typed text: a frequency, or a ratio such as 1.5 or 3/2.</summary>
+    /// <summary>Sets an added drone's knob from typed text; -1 sets all of them.</summary>
     public void TypeMore(int drone, DroneControl c, string text)
     {
-        if (c is DroneControl.Pitch or DroneControl.LfoRate)
+        if (Typed.Of(c).TryKnob(text, out float v)) SetMore(drone, c, v);
+        else Say($"Type {Typed.Of(c).Range}");
+    }
+
+    /// <summary>Sets a control from typed text: a number in its unit, or one of its options.</summary>
+    public void Type(ParamId id, string text)
+    {
+        if (Params.Get(id).Options is { } options)
         {
-            var (min, max) = c == DroneControl.Pitch ? (Params.PitchMin, Params.PitchMax) : (Params.RateMin, Params.RateMax);
-            string number = text.ToLowerInvariant().Replace("hz", "").Replace(',', '.').Trim();
-            if (float.TryParse(number, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out float hz) && hz >= min && hz <= max)
-                SetMore(drone, c, Params.ExpInverse(hz, min, max));
-            else Say($"Type a number from {min} to {max} Hz");
+            int pick = Array.FindIndex(options, o => string.Equals(o.TrimStart('+'), text.Trim().TrimStart('+'), StringComparison.OrdinalIgnoreCase));
+            if (pick >= 0) Set(id, pick); else Say($"Type {options[0]} to {options[^1]}");
         }
-        else if (Params.TryRatio(text, out float ratio, MoreDrone.RatioMin, MoreDrone.RatioMax)) SetMore(drone, c, MoreDrone.RatioKnob(ratio));
-        else Say("Type a number from 1/64 to 64, such as 1.5 or 3/2");
+        else if (Typed.Of(id).TryKnob(text, out float v)) Set(id, v);
+        else Say($"Type {Typed.Of(id).Range}");
     }
 
     /// <summary>Moves every drone to the nearest pitch at which they all share a standing wave.</summary>

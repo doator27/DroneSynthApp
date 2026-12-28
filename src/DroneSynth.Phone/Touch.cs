@@ -29,6 +29,8 @@ public sealed class Zone(string id, SKRect area)
     public Action<Finger>? Up { get; init; }
     public Action<Finger>? Tap { get; init; }
     public Action? DoubleTap { get; init; }
+    /// <summary>A single tap, once it is certain that no second one follows.</summary>
+    public Action? SingleTap { get; init; }
     public Action? Long { get; init; }
     /// <summary>The second mouse button. Without one it does what a long press does.</summary>
     public Action<SKPoint>? Second { get; init; }
@@ -43,6 +45,7 @@ public sealed class TouchInput
     private readonly List<Zone> _zones = [];
     private readonly Dictionary<int, Finger> _fingers = [];
     private (string Id, long At) _lastTap;
+    private (Action Do, long At)? _single;
     /// <summary>Replaceable for tests.</summary>
     public Func<long> Clock { get; set; } = () => Environment.TickCount64;
 
@@ -62,10 +65,12 @@ public sealed class TouchInput
         z.Down?.Invoke(f);
         z.Up?.Invoke(f);
         z.Tap?.Invoke(f);
+        z.SingleTap?.Invoke();
     }
 
     public void Down(int finger, SKPoint at)
     {
+        _single = null;
         Up(finger, at, true);
         var f = new Finger { Start = at, At = at, DownAt = Clock() };
         f.Zone = At(at);
@@ -96,12 +101,15 @@ public sealed class TouchInput
         if (z.DoubleTap is not null && _lastTap.Id == z.Id && now - _lastTap.At < DoubleMs) { _lastTap = default; z.DoubleTap(); return; }
         _lastTap = (z.Id, now);
         z.Tap?.Invoke(f);
+        if (z.SingleTap is { } single) _single = (single, now);
     }
 
-    public void CancelAll() { foreach (int f in _fingers.Keys.ToList()) Up(f, default, true); }
+    public void CancelAll() { _single = null; foreach (int f in _fingers.Keys.ToList()) Up(f, default, true); }
 
+    /// <summary>Called for every frame: whatever happens by waiting. On a phone this is not the thread that touches arrive on.</summary>
     internal void CheckLongPress()
     {
+        if (_single is { } single && Clock() - single.At >= DoubleMs) { _single = null; single.Do(); }
         foreach (var f in _fingers.Values.ToList())
             if (f is { Dragging: false, LongDone: false, Zone.Long: { } action } && Clock() - f.DownAt > LongMs) { f.LongDone = true; action(); }
     }

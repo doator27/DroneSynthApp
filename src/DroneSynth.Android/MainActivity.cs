@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Provider;
+using Android.Text;
 using Android.Views;
 using DroneSynth.Core;
 using DroneSynth.Desktop;
@@ -122,13 +123,20 @@ public class MainActivity : Activity, IPhoneHost
         _handler.PostDelayed(Tick, Visible ? 33 : 200);
     }
 
-    public void AskText(string title, string text, Action<string> done)
+    /// <summary>Asks for text in a window of Android's own. Those may only be opened from the main thread, and a long press is noticed while drawing.</summary>
+    public void AskText(string title, string text, Action<string> done, TypedText kind = TypedText.Words) => RunOnUiThread(() => ShowQuestion(title, text, done, kind));
+
+    private void ShowQuestion(string title, string text, Action<string> done, TypedText kind)
     {
+        if (IsFinishing || IsDestroyed) return;
         var input = new global::Android.Widget.EditText(this) { Text = text };
         input.SetSingleLine(true);
+        // Only which keyboard shows, not what it may type.
+        if (kind == TypedText.Number) input.SetRawInputType(InputTypes.ClassNumber | InputTypes.NumberFlagDecimal | InputTypes.NumberFlagSigned);
+        if (kind == TypedText.Ratio) input.SetRawInputType(InputTypes.ClassPhone);
         input.SelectAll();
         var dialog = new AlertDialog.Builder(this).SetTitle(title)!.SetView(input)!
-            .SetPositiveButton("Save", (_, _) => { lock (_turn) done(input.Text ?? ""); })!
+            .SetPositiveButton(kind == TypedText.Words ? "Save" : "Set", (_, _) => { lock (_turn) done(input.Text ?? ""); })!
             .SetNegativeButton("Cancel", (_, _) => { })!.Create()!;
         dialog.DismissEvent += (_, _) => HideSystemBars();
         dialog.Window!.SetSoftInputMode(SoftInput.StateVisible);

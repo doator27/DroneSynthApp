@@ -22,7 +22,7 @@ public sealed class ComputerTests : IDisposable
         public void ToggleFullScreen() => Did = "full";
         public void ShowClassicPanel() => Did = "classic";
         public void OpenFolder() => Did = "folder";
-        public void AskText(string title, string text, Action<string> done) => Ui!.Ask(title, text, done);
+        public void AskText(string title, string text, Action<string> done, TypedText kind = TypedText.Words) => Ui!.Ask(title, text, done);
     }
 
     public ComputerTests()

@@ -20,7 +20,7 @@ public sealed class PhoneTests : IDisposable
     private sealed class Host(PhoneTests t) : IPhoneHost
     {
         public string AudioStatus => "48 kHz";
-        public void AskText(string title, string text, Action<string> done) { if (t._typed is not null) done(t._typed); }
+        public void AskText(string title, string text, Action<string> done, TypedText kind = TypedText.Words) { if (t._typed is not null) done(t._typed); }
     }
 
     public PhoneTests()

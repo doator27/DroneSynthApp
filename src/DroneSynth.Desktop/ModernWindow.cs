@@ -67,7 +67,7 @@ internal sealed class ModernWindow : Game, IPhoneHost
 
     public string AudioStatus => _status();
     public bool Computer => true;
-    public void AskText(string title, string text, Action<string> done) => _ui.Ask(title, text, done);
+    public void AskText(string title, string text, Action<string> done, TypedText kind = TypedText.Words) => _ui.Ask(title, text, done);
     public void ToggleFullScreen() => _graphics.ToggleFullScreen();
     public void ShowClassicPanel() { WantsClassic = true; Exit(); }
     public void OpenFolder()

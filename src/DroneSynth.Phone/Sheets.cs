@@ -199,6 +199,16 @@ public sealed partial class PhoneApp
         _scroll = keep;
     }
 
+    /// <summary>Asks for a control's value as a number.</summary>
+    private void AskValue(ParamId id, string label)
+    {
+        var info = Params.Get(id);
+        if (info.Options is { } options) { _host.AskText($"{label}, {options[0]} to {options[^1]}", info.Format(_app.Get(id)), s => _app.Type(id, s), TypedText.Number); return; }
+        Ask(label, Typed.Of(id), _app.Get(id), s => _app.Type(id, s));
+    }
+    private void Ask(string label, Typed typed, float knob, Action<string> done) =>
+        _host.AskText($"{label}, {typed.Range}", typed.Text(knob), done, typed.Ratio ? TypedText.Ratio : TypedText.Number);
+
     private void Control(SKRect r)
     {
         var info = Params.Get(_detail);
@@ -209,6 +219,7 @@ public sealed partial class PhoneApp
         _kit.Button(row.CutLeft(64), "fine-", "−", () => Fine(-1), size: 24);
         _kit.Button(row.CutRight(64), "fine+", "+", () => Fine(1), size: 24);
         _kit.Text(Kit.Value(_detail, _app.Get(_detail)), row, 26, Theme.Text, true);
+        if (Params.Get(_detail).Options is null) _kit.Zone(new("type-value", row) { Tap = _ => AskValue(_detail, _detailLabel) });
         var tools = r.CutTop(46);
         bool midi = _app.Midi is not null;
         _kit.Button(tools.Cell(0, midi ? 2 : 1, gap: 8), "reset", "Reset", () => _app.Reset(_detail), size: 15);

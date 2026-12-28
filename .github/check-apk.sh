@@ -32,6 +32,19 @@ section 4; shot 4b-roll
 section 6; adb shell input swipe $((w / 8)) $((h * 80 / 100)) $((w * 7 / 8)) $((h * 80 / 100)) 1500; shot 5-play
 section 7; adb shell input swipe $((w / 10)) $((h * 45 / 100)) $((w / 10)) $((h * 60 / 100)) 600; shot 5b-mix # turns a group down
 section 0; adb shell input swipe $((w / 8)) $((h * 34 / 100)) $((w / 8)) $((h * 25 / 100)) 600; shot 6-knob
+# One tap on a knob asks for its value in a window of Android's own
+adb shell input tap $((w / 8)) $((h * 34 / 100)); sleep 4; shot 6b-type
+adb shell uiautomator dump /sdcard/window.xml; adb shell cat /sdcard/window.xml > check/window.xml
+grep -q 'EditText' check/window.xml || { echo "Tapping a knob doesn't ask for a value"; exit 1; }
+adb shell input text 440
+read -r x y < <(python3 - <<'PY'
+import re
+s = open('check/window.xml').read()
+a = [int(n) for n in re.search(r'text="set"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s, re.I).groups()]
+print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)
+PY
+)
+tap $x $y; shot 6c-typed
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 4; shot 7-sideways
 adb shell settings put system user_rotation 0; sleep 3

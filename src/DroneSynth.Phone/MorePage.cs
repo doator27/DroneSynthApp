@@ -176,12 +176,12 @@ public sealed partial class PhoneApp
         {
             var id = items[i];
             var info = MoreDrone.Info(id);
-            bool typed = id is DroneControl.Pitch or DroneControl.Ratio or DroneControl.LfoRatio or DroneControl.LfoRate;
+            string name = id == DroneControl.ToneDepth ? More(DroneControl.ToneTarget) > 0 ? "LFO to shape" : "LFO to pitch" : info.Name;
             string reading = id == DroneControl.Shape && More(DroneControl.Wave) > 0 ? $"{More(id) * 100:0}%" : info.Format(More(id));
-            _kit.Dial(r.Cell(i % columns, columns, i / columns, rows, 4), $"more:{id}", id == DroneControl.ToneDepth ? More(DroneControl.ToneTarget) > 0 ? "LFO to shape" : "LFO to pitch" : info.Name, c, More(id), info.Bipolar || id is DroneControl.Ratio or DroneControl.LfoRatio ? 0.5f : 0f, reading, null,
+            _kit.Dial(r.Cell(i % columns, columns, i / columns, rows, 4), $"more:{id}", name, c, More(id), info.Bipolar || id is DroneControl.Ratio or DroneControl.LfoRatio ? 0.5f : 0f, reading, null,
                 // Where the drones differ, turning All moves them together.
                 travel => _app.TurnMore(_more, id, travel), () => _app.SetMore(_more, id, info.Default),
-                () => { if (typed) _host.AskText(id == DroneControl.Pitch ? "Pitch in Hz" : id == DroneControl.LfoRate ? "LFO speed in Hz" : id == DroneControl.Ratio ? "Times drone I, such as 3/2" : "Times LFO I, such as 1.5", reading.TrimEnd('×').Replace(" Hz", ""), t => _app.TypeMore(_more, id, t)); else _app.Say(info.Help); });
+                () => _app.Say(info.Help), () => Ask(_more < 0 ? $"{name} of all" : name, Typed.Of(id), More(id), t => _app.TypeMore(_more, id, t)));
         }
     }
 

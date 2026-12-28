@@ -12,6 +12,8 @@ public sealed class Kit(Controller app, TouchInput touch)
     internal Action? Overlay;
     /// <summary>Opens the details of a control after a long press.</summary>
     internal Action<ParamId, string>? Details;
+    /// <summary>Opens typing for a control.</summary>
+    internal Action<ParamId, string>? Typing;
 
     // ---- Drawing --------------------------------------------------------------------------------------------
 
@@ -138,11 +140,11 @@ public sealed class Kit(Controller app, TouchInput touch)
         var info = Params.Get(id);
         // Where EVOLVE has moved it to
         float? moved = app.Get(ParamId.Evolve) > 0 && info.Options is null ? app.Engine.Effective[(int)id] : null;
-        Dial(r, id.ToString(), label, c, app.Get(id) / info.Max, info.Kind == ParamKind.Bipolar ? 0.5f : 0f, Reading(id), moved, null, () => app.Reset(id), () => Details?.Invoke(id, label), f => Drag(id, f));
+        Dial(r, id.ToString(), label, c, app.Get(id) / info.Max, info.Kind == ParamKind.Bipolar ? 0.5f : 0f, Reading(id), moved, null, () => app.Reset(id), () => Details?.Invoke(id, label), () => Typing?.Invoke(id, label), f => Drag(id, f));
     }
 
     /// <summary>A knob for anything. <paramref name="v"/> and <paramref name="zero"/>, where its arc starts, go from 0 to 1.</summary>
-    internal void Dial(SKRect r, string id, string label, SKColor c, float v, float zero, string reading, float? moved, Action<float>? turn, Action reset, Action details, Action<Finger>? drag = null)
+    internal void Dial(SKRect r, string id, string label, SKColor c, float v, float zero, string reading, float? moved, Action<float>? turn, Action reset, Action details, Action type, Action<Finger>? drag = null)
     {
         var all = r;
         // The knob and its words stay together in the middle of whatever room there is.
@@ -164,7 +166,7 @@ public sealed class Kit(Controller app, TouchInput touch)
         }
         Canvas.DrawLine(On(v, radius * 0.35f), On(v, radius - 9), Stroke(Theme.Text, 3));
         if (moved is { } now && MathF.Abs(now - v) > 0.005f) Canvas.DrawCircle(On(now, radius), 4, Fill(Theme.Text));
-        touch.Add(new(id, all) { Slop = 5, Move = drag ?? (f => turn!(Travel(f))), DoubleTap = reset, Long = details, Turn = turn });
+        touch.Add(new(id, all) { Slop = 5, Move = drag ?? (f => turn!(Travel(f))), DoubleTap = reset, SingleTap = type, Long = details, Turn = turn });
         Bubble(id, reading, ring, c);
     }
 
@@ -185,7 +187,7 @@ public sealed class Kit(Controller app, TouchInput touch)
         Box(new(r.MidX - w, y - half + 2, r.MidX + w, y + half - 2), touch.IsHeld(id.ToString()) ? Theme.Text : c, 7);
         Box(new(r.MidX - w + 6, y - 1, r.MidX + w - 6, y + 1), Theme.Ink, 1);
         // Follows the finger from where the fader is, so touching it never makes the level jump.
-        touch.Add(new(id.ToString(), r) { Slop = 5, Move = f => app.Set(id, app.Get(id) - f.Step.Y / Math.Max(room, 60)), DoubleTap = () => app.Reset(id), Long = () => Details?.Invoke(id, label) });
+        touch.Add(new(id.ToString(), r) { Slop = 5, Move = f => app.Set(id, app.Get(id) - f.Step.Y / Math.Max(room, 60)), DoubleTap = () => app.Reset(id), SingleTap = () => Typing?.Invoke(id, label), Long = () => Details?.Invoke(id, label) });
     }
 
     /// <summary>A row or grid of knobs.</summary>
@@ -221,7 +223,7 @@ public sealed class Kit(Controller app, TouchInput touch)
         Text(label, r.CutTop(17).Inset(2, 0), 12, Theme.Muted, align: -1);
         Box(r, Theme.Raised);
         Text(Value(id, app.Get(id)) + unit, r.Inset(36, 0), 16, Theme.Text, true);
-        touch.Add(new(id.ToString(), r) { Slop = 5, Move = f => Drag(id, f), DoubleTap = () => app.Reset(id), Long = () => Details?.Invoke(id, label) });
+        touch.Add(new(id.ToString(), r) { Slop = 5, Move = f => Drag(id, f), DoubleTap = () => app.Reset(id), SingleTap = () => Typing?.Invoke(id, label), Long = () => Details?.Invoke(id, label) });
         var (minus, plus) = (r.CutLeft(40), r.CutRight(40));
         Text("−", minus, 22, c, true);
         Text("+", plus, 22, c, true);
