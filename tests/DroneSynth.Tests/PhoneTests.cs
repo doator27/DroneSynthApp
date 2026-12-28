@@ -79,7 +79,7 @@ public sealed class PhoneTests : IDisposable
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
-        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood" };
+        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre" };
         // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
         Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound12).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
     }
@@ -242,6 +242,17 @@ public sealed class PhoneTests : IDisposable
         Tap("mood"); Tap("mood:3");
         Assert.Equal(3, _app.Get(ParamId.EndlessMood));
         Assert.Equal(2, _app.Get(ParamId.EndlessDrums));
+    }
+
+    [Fact]
+    public void AGenreIsChosenFromItsList()
+    {
+        Go(5, 1);
+        int reggae = Array.FindIndex(Genre.All, g => g.Name == "Reggae");
+        Tap("genre"); Tap($"genre:{reggae}");
+        Assert.Equal(reggae, _app.Get(ParamId.EndlessGenre));
+        Tap("genre"); Tap("genre:0");
+        Assert.Equal(0, _app.Get(ParamId.EndlessGenre));
     }
 
     [Fact]

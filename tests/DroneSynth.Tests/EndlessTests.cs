@@ -155,6 +155,88 @@ public sealed class EndlessTests : IDisposable
         Assert.True(triumph.Rise > 0 && sad.Rise < 0, $"{triumph.Rise} {sad.Rise}");
     }
 
+    public static TheoryData<int> Genres => [.. Enumerable.Range(1, Genre.All.Length - 1)];
+
+    [Theory]
+    [MemberData(nameof(Genres))]
+    public void EveryGenrePlaysItsRhythmInItsScales(int genre)
+    {
+        Parallel.ForEach([0, 1, 2], (int mood) => // on its own, happy and sad
+        {
+            var g = Genre.Of(genre, mood);
+            var e = new SynthEngine(genre + 5);
+            var p = Quick(0);
+            p[ParamId.EndlessGenre] = genre; p[ParamId.EndlessMood] = mood;
+            p[ParamId.EndlessPace] = g.Pace; p[ParamId.EndlessBusy] = g.Notes; p[ParamId.EndlessDrums] = 2;
+            e.Load(p);
+            int bar = g.Steps * Groove.TicksPerStep;
+            var notes = new int[Groove.LineCount];
+            Bars(e, 24, (q, from) =>
+            {
+                for (int t = from; t < from + Groove.Ticks; t++)
+                    for (int l = 0; l < Groove.LineCount; l++)
+                        foreach (byte n in q.Ticks[l, t].All())
+                        {
+                            notes[l]++;
+                            Assert.True(t < from + bar);
+                            Assert.Equal(n, Scales.SnapMidi(n, e.Endless.Scale, e.Endless.Root));
+                        }
+                foreach (var (row, steps) in g.Beat.Where(b => b.Row != Groove.Crash))
+                    for (int s = 0; s < g.Steps - (g.Fills ? 4 : 0); s++)
+                        if (steps[s] == 'x') Assert.NotEqual(Hit.Off, q.Hits[row, from + s * Groove.TicksPerStep]);
+            });
+            Assert.Contains(e.Endless.Scale, g.Scales);
+            for (int l = 0; l < Groove.LineCount; l++) Assert.Equal(g.Uses(l), notes[l] > 0);
+        });
+    }
+
+    [Fact]
+    public void GenresAreWrittenOutProperly()
+    {
+        Assert.Equal(Genre.All.Length, Genre.All.Select(g => g.Name).Distinct().Count());
+        foreach (var g in Genre.All.Skip(1))
+        {
+            Assert.All(g.Beat, b => Assert.True(b.Steps.Length == g.Steps && b.Steps.All("x.o".Contains), $"{g.Name} {b.Row}"));
+            Assert.Equal(g.Beat.Length, g.Beat.Select(b => b.Row).Distinct().Count());
+            Assert.All(g.Strum.Concat(g.Pulse), s => Assert.InRange(s, 0, g.Steps - 1));
+            Assert.All(g.Phrases, n => Assert.True(n % g.Grid == 0));
+            Assert.InRange(g.Bpm, 40, 200);
+        }
+    }
+
+    [Fact]
+    public void AGenreCanBeSwappedWhilePlayingAndLeftAgain()
+    {
+        var e = new SynthEngine(4);
+        e.Load(Quick(0));
+        Bars(e, 2, (_, _) => { });
+        foreach (string name in new[] { "Irish jig", "Gabber", "Hindustani", "Ambient" })
+        {
+            int g = Array.FindIndex(Genre.All, x => x.Name == name);
+            e.SetParam(ParamId.EndlessGenre, g);
+            Bars(e, 3, (_, _) => { });
+            Assert.Contains(e.Endless.Scale, Genre.All[g].Scales);
+            int bar = 0;
+            Bars(e, 1, (q, from) => { for (int t = from; t < from + Groove.Ticks; t++) for (int d = 0; d < Groove.DrumCount; d++) if (q.Hits[d, t] != Hit.Off) bar = Math.Max(bar, t - from); });
+            Assert.True(bar < Genre.All[g].Steps * Groove.TicksPerStep);
+        }
+    }
+
+    [Fact]
+    public void AGenreBringsItsTempoAndAmbientGivesYoursBack()
+    {
+        using var app = new Controller(new SynthEngine(2), new PresetStore(_dir));
+        float tempo = app.Get(ParamId.Tempo);
+        app.Set(ParamId.Endless, 1);
+        app.Set(ParamId.EndlessGenre, 12);
+        Assert.Equal(Genre.All[12].Bpm, Params.Bpm(app.Get(ParamId.Tempo)));
+        app.Set(ParamId.EndlessMood, 2);
+        Assert.True(Params.Bpm(app.Get(ParamId.Tempo)) < Genre.All[12].Bpm);
+        app.Set(ParamId.EndlessMood, 0);
+        app.Set(ParamId.EndlessGenre, 0);
+        Assert.Equal(tempo, app.Get(ParamId.Tempo));
+    }
+
     [Fact]
     public void AMoodBringsItsTempoAndGivesYoursBack()
     {

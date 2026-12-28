@@ -22,6 +22,7 @@ public sealed partial class PhoneApp
         {
             Sheet.More => _updates is null ? 380 : 540,
             Sheet.Mood => 520,
+            Sheet.Genre => 680,
             Sheet.Control => 300,
             Sheet.Update => 260,
             _ => Math.Max(room * 0.8f, 330),
@@ -44,6 +45,7 @@ public sealed partial class PhoneApp
             case Sheet.Tones: Title(head, _toneTitle); TonesSheet(r); break;
             case Sheet.Meter: Title(head, _meterTrack < 0 ? "Time signatures" : $"{TrackName(_meterTrack)} time signature"); MeterSheet(r); break;
             case Sheet.Mood: Title(head, "Mood"); MoodSheet(r); break;
+            case Sheet.Genre: Title(head, "Genre"); GenreSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }

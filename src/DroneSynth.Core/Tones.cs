@@ -61,6 +61,11 @@ public static class Tones
         ("Soft pad", 2, [.7f, 700, .1f, .2f, .75f, .9f, .2f, .6f]), ("Organ", 2, [.1f, 1700, .1f, 0f, .05f, .9f, 0, .3f]), ("Strings", 2, [1f, 1300, .1f, .2f, .6f, .85f, .1f, .5f]),
         ("Stab", 2, [.95f, 600, .3f, .6f, .01f, .3f, .5f, .3f]), ("Brass", 2, [1f, 480, .2f, .5f, .3f, .65f, .1f, .3f]), ("Hollow choir", 2, [.2f, 900, .5f, .15f, .65f, .9f, .3f, .7f]),
         ("Electric piano", 2, [.45f, 1100, .15f, .45f, .01f, .65f, .15f, .3f]),
+        ("Upright bass", 0, [.5f, 420, .15f, .45f, .01f, .32f, 0, .1f]), ("Distorted bass", 0, [1f, 700, .4f, .4f, .01f, .35f, 0, .05f]),
+        ("Flute", 1, [.5f, 2400, .1f, .1f, .28f, .8f, .15f, .35f]), ("Fiddle", 1, [.95f, 2300, .25f, .2f, .2f, .8f, .05f, .25f]), ("Reed", 1, [.1f, 1500, .35f, .2f, .12f, .75f, .1f, .3f]),
+        ("Sitar", 1, [.9f, 1400, .75f, .6f, .01f, .55f, .1f, .3f]), ("Plucked string", 1, [.75f, 1500, .2f, .6f, .01f, .35f, .1f, .25f]), ("Hoover", 1, [1f, 1500, .5f, .55f, .08f, .6f, .1f, .15f]),
+        ("Metal bars", 1, [.45f, 3800, .6f, .5f, .01f, .45f, .1f, .4f]),
+        ("Clean guitar", 2, [.65f, 1300, .1f, .5f, .01f, .4f, .05f, .15f]), ("Fuzz guitar", 2, [1f, 1700, .35f, .3f, .01f, .7f, 0, .15f]), ("Accordion", 2, [.15f, 2100, .1f, .05f, .1f, .85f, 0, .15f]),
     ];
 
     /// <summary>Sounds for a synth line, the ones that suit it first.</summary>

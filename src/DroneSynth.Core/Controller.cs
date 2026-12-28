@@ -79,33 +79,38 @@ public sealed class Controller : IDisposable
         // Endless music needs the clock running, and stopping the clock ends it.
         if (id == ParamId.Endless)
         {
-            if (value > 0) { _playedBefore = Patch[ParamId.Play] > 0; MoodTempo(); }
+            if (value > 0) { _playedBefore = Patch[ParamId.Play] > 0; StyleTempo(); }
             else OwnTempo();
             Quietly(ParamId.Play, value > 0 || _playedBefore ? 1 : 0);
             Say(value > 0 ? "Endless music. Your sound and patterns stay as they are" : "Endless music has stopped");
         }
-        if (id == ParamId.EndlessMood) MoodChosen();
+        if (id is ParamId.EndlessMood or ParamId.EndlessGenre) StyleChosen();
         if (id == ParamId.Play && value == 0 && Patch[ParamId.Endless] > 0) { Quietly(ParamId.Endless, 0); OwnTempo(); Say("Endless music has stopped"); }
     }
 
-    private Mood Mood => Mood.All[(int)Patch[ParamId.EndlessMood]];
+    private Style Style => Genre.Of((int)Patch[ParamId.EndlessGenre], (int)Patch[ParamId.EndlessMood]);
+    private bool Plain => Patch[ParamId.EndlessGenre] == 0 && Patch[ParamId.EndlessMood] == 0;
     private float? _ownTempo;
 
-    /// <summary>A mood comes with a speed and a number of notes and drums that suit it, which can then be changed.</summary>
-    private void MoodChosen()
+    /// <summary>A mood or genre comes with a speed and a number of notes and drums that suit it, which can then be changed.</summary>
+    private void StyleChosen()
     {
-        Quietly(ParamId.EndlessPace, Mood.Pace);
-        Quietly(ParamId.EndlessBusy, Mood.Notes);
-        Quietly(ParamId.EndlessDrums, Mood.Drums);
-        if (Patch[ParamId.Endless] > 0) { if (Mood == Mood.All[0]) OwnTempo(); else MoodTempo(); }
-        Say(Mood == Mood.All[0] ? "Any mood: it goes wherever it likes" : Patch[ParamId.Scale] > 1 ? $"{Mood.Name}, in your key: {KeyName}. Choose Any note as the key to let the mood pick one" : $"{Mood.Name}. {Mood.About}");
+        var style = Style;
+        Quietly(ParamId.EndlessPace, style.Pace);
+        Quietly(ParamId.EndlessBusy, style.Notes);
+        Quietly(ParamId.EndlessDrums, style.Drums);
+        if (Patch[ParamId.Endless] > 0) { if (Plain) OwnTempo(); else StyleTempo(); }
+        var (mood, genre) = (Mood.All[(int)Patch[ParamId.EndlessMood]], Genre.All[(int)Patch[ParamId.EndlessGenre]]);
+        string name = mood == Mood.All[0] ? genre.Name : genre == Genre.All[0] ? mood.Name : $"{mood.Name} {genre.Name}";
+        Say(Plain ? "Ambient, in any mood: it goes wherever it likes" : Patch[ParamId.Scale] > 1 ? $"{name}, in your key: {KeyName}. For its own scales choose Any note as the key"
+            : genre != Genre.All[0] ? $"{name}. {genre.About}" : $"{name}. {mood.About}");
     }
 
-    private void MoodTempo()
+    private void StyleTempo()
     {
-        if (Mood == Mood.All[0]) return;
+        if (Plain) return;
         _ownTempo ??= Patch[ParamId.Tempo];
-        Quietly(ParamId.Tempo, Mood.Bpm - Params.Bpm(0));
+        Quietly(ParamId.Tempo, Style.Bpm - Params.Bpm(0));
     }
 
     /// <summary>Goes back to the tempo from before the mood, so your patterns play as they did.</summary>

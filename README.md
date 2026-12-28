@@ -116,6 +116,10 @@ clock), Lines, Roll, Song, Play and Mix.
   on, **Notes** how many it plays; **Wander** lets it visit other keys, **Keep** leaves your sounds alone, **Something new** changes it all at the next bar.
   It plays over your sound without changing your knobs or patterns, follows the mixer and what you have switched off, and goes on with the screen off.
   You can load other presets, play along and record meanwhile. Stop ends it. It can only be started on a phone.
+- **Genre** (Song > Endless) picks the kind of music. Ambient is the slow, drifting music from before. Western: Rock, Blues, Jazz, Country, Funk,
+  Hip-hop, Classical, House, Techno, Trance, Drum & bass, Gabber and Synthwave. Around the world: Reggae, Dub, Irish jig and reel, Gamelan,
+  Hindustani, Flamenco, Arabic, Klezmer, Bossa nova, Salsa, Afrobeat, Kora, Ethio-jazz and Japanese. Each has its own rhythm, bass, bar length,
+  tempo, scales and instruments, played by the synth, so they are impressions rather than the real instruments. A mood can be added to any of them.
 - **Mood** (Song > Endless) gives endless music a direction: Happy, Sad, Upbeat, Triumphant, Melancholy, Focused, Calm, Dreamy or Mysterious. Each has its own
   chord progressions, rhythms, melodies, sounds and speed, and sets Pace, Notes, Drums and Tempo to suit, which you can then change. A key you chose stays;
   with any key allowed the mood also picks the scale. Your own tempo comes back when endless music stops.

@@ -37,8 +37,10 @@ public sealed partial class PhoneApp
         // It always keeps to a key: the chosen one, or one it picks.
         var row = b.CutTop(34);
         int mood = (int)_app.Get(ParamId.EndlessMood);
-        _kit.Button(row.Cell(0, 2, gap: 6), "mood", mood > 0 ? Mood.All[mood].Name : "Any mood", () => Open(Sheet.Mood), mood > 0 ? c : null, 14);
-        _kit.Button(row.Cell(1, 2, gap: 6), "key", _app.Get(ParamId.Scale) > 1 ? _app.KeyName : "Any key", OpenKeys, size: 14);
+        int genre = (int)_app.Get(ParamId.EndlessGenre);
+        _kit.Button(row.Cell(0, 3, gap: 6), "genre", Genre.All[genre].Name, () => Open(Sheet.Genre), genre > 0 ? c : null, 14);
+        _kit.Button(row.Cell(1, 3, gap: 6), "mood", mood > 0 ? Mood.All[mood].Name : "Any mood", () => Open(Sheet.Mood), mood > 0 ? c : null, 14);
+        _kit.Button(row.Cell(2, 3, gap: 6), "key", _app.Get(ParamId.Scale) > 1 ? _app.KeyName : "Any key", OpenKeys, size: 14);
         b.Top += 6;
         var choices = b.CutBottom(Math.Clamp(b.Height * 0.55f, 104, 128));
         b.Bottom -= 4;
@@ -47,6 +49,29 @@ public sealed partial class PhoneApp
         _kit.Choice(last.Cell(0, 2, gap: 6), ParamId.EndlessKey, "Key", c, ["Stay", "Wander"]);
         _kit.Choice(last.Cell(1, 2, gap: 6), ParamId.EndlessSounds, "Sounds", c, ["Change", "Keep"]);
         _kit.Knobs(b, 3, c, (ParamId.EndlessPace, "Pace"), (ParamId.EndlessBusy, "Notes"), (ParamId.Tempo, "Tempo"));
+    }
+
+    private void GenreSheet(SKRect r)
+    {
+        int columns = _wide ? 5 : 3, chosen = (int)_app.Get(ParamId.EndlessGenre);
+        var groups = new[] { ("Western", false), ("Around the world", true) }.Select(g => (g.Item1, Items: Enumerable.Range(0, Genre.All.Length).Where(i => Genre.All[i].World == g.Item2).ToArray())).ToArray();
+        int rows = groups.Sum(g => (g.Items.Length + columns - 1) / columns);
+        const float gap = 6, head = 22;
+        float height = Math.Min(48, (r.Height - head * groups.Length - gap * rows) / rows);
+        foreach (var (name, items) in groups)
+        {
+            _kit.Text(name, r.CutTop(head).Inset(2, 0), 13, Theme.Muted, true, -1);
+            for (int k = 0; k < items.Length; k += columns)
+            {
+                var row = r.CutTop(height);
+                r.Top += gap;
+                for (int i = k; i < Math.Min(k + columns, items.Length); i++)
+                {
+                    int pick = items[i];
+                    _kit.Button(row.Cell(i - k, columns, gap: gap), $"genre:{pick}", Genre.All[pick].Name, () => { _app.Set(ParamId.EndlessGenre, pick); Close(); }, pick == chosen ? Theme.Song : null, 14);
+                }
+            }
+        }
     }
 
     private void MoodSheet(SKRect r)
