@@ -229,7 +229,7 @@ public sealed partial class PhoneApp
         Item(2, "visual-next", "Next", () => ChangeVisual(1));
         var name = new SKRect(r.MidX - 80, bar.Top - 40, r.MidX + 80, bar.Top - 10);
         _kit.Box(name, Theme.Card.WithAlpha(200));
-        _kit.Text(_display.Mode.ToString(), name, 15, Theme.Text, true);
+        _kit.Text(_display.Mode == DisplayMode.Rig ? "Light rig" : _display.Mode.ToString(), name, 15, Theme.Text, true);
     }
 
     private void CheckForUpdate()
