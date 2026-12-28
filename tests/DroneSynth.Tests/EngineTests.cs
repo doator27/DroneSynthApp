@@ -216,6 +216,28 @@ public class EngineTests
     }
 
     [Fact]
+    public void ARatioHoldsWhateverTheFirstLfoDoes()
+    {
+        var p = Bare();
+        p[ParamId.LfoSync] = 2;
+        p[ParamId.LfoRatio] = Params.RatioKnob(1.5f);
+        p[ParamId.LfoRate] = Params.ExpInverse(3, Params.RateMin, Params.RateMax);
+        var e = new SynthEngine();
+        e.Load(p);
+        var b = new float[64];
+        double one = 0, two = 0;
+        for (int i = 0; i < 1500 * 6; i++)
+        {
+            if (i == 4000) e.SetParam(ParamId.LfoRate, Params.ExpInverse(8, Params.RateMin, Params.RateMax));
+            float x = e.LfoPhase, y = e.LfoPhase2;
+            e.Process(b);
+            one += (e.LfoPhase - x + 1) % 1; two += (e.LfoPhase2 - y + 1) % 1;
+        }
+        Assert.True(one > 25);
+        Assert.Equal(1.5, two / one, 0.0005);
+    }
+
+    [Fact]
     public void EveryLfoWaveStaysInRangeAndMoves()
     {
         for (int tap = 1; tap <= 2; tap++)

@@ -57,6 +57,7 @@ public enum ParamId
     Endless, EndlessPace, EndlessBusy, EndlessDrums, EndlessKey, EndlessSounds,
     EndlessMood, EndlessGenre,
     WaveShape1, WaveShape2, WaveShape3, WaveShape4, WaveShape5, WaveShape6, WaveShape7, // both drones, the three lines, both LFOs
+    LfoRatio,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -97,6 +98,24 @@ public static class Params
     public static float PitchHz(float x) => Exp(x, PitchMin, PitchMax);
     public static float CutoffHz(float x) => Exp(x, CutoffMin, CutoffMax);
     public static float RateHz(float x) => Exp(x, RateMin, RateMax);
+    /// <summary>LFO II's speed as a multiple of LFO I's.</summary>
+    public const float RatioMin = 1f / 16f, RatioMax = 16f;
+    public static float Ratio(float x) => Exp(x, RatioMin, RatioMax);
+    public static float RatioKnob(float ratio) => ExpInverse(ratio, RatioMin, RatioMax);
+
+    /// <summary>Reads a ratio as people write it: 1.5, 1,5, 3/2 or 3:2, with or without an x.</summary>
+    public static bool TryRatio(string text, out float ratio)
+    {
+        ratio = 0f;
+        var parts = text.Trim().TrimEnd('x', 'X', '×').Replace(',', '.').Split('/', ':');
+        if (parts.Length > 2) return false;
+        var n = new float[] { 1f, 1f };
+        for (int i = 0; i < parts.Length; i++)
+            if (!float.TryParse(parts[i].Trim(), System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out n[i]) || !(n[i] > 0f)) return false;
+        ratio = n[0] / n[1];
+        return ratio is >= RatioMin and <= RatioMax;
+    }
+
     public static float DelaySeconds(float x) => DelayMin + (DelayMax - DelayMin) * x;
     /// <summary>Attenuverter: 0..1 travel to -1..+1, squared so that small depths are easy to dial in.</summary>
     public static float Bipolar(float x) { float b = x * 2f - 1f; return b * MathF.Abs(b); }
@@ -267,7 +286,7 @@ public static class Params
         Each(ParamId.GroupSolo1, "SOLO", (id, n) => Sel(id, n, 0, ["OFF", "ON"], "Only groups with solo on are heard"));
         Sel(ParamId.KeyLock, "STAY IN KEY", 0, onOff, "Keeps everything you play, write or make at random in the chosen key");
         Sel(ParamId.NoteGrid, "GRID", 0, ["1/16", "1/32", "1/64"], "The shortest step shown on the note pages and used when recording");
-        Sel(ParamId.LfoSync, "LFO SYNC", 0, ["ON", "OFF"], "ON runs both LFOs together at RATE; OFF gives LFO II its own RATE II");
+        Sel(ParamId.LfoSync, "LFO SYNC", 0, ["ON", "OFF", "RATIO"], "ON runs both LFOs together at RATE; OFF gives LFO II its own RATE II; RATIO runs it a number of times as fast as LFO I");
         Knob(ParamId.LfoRate2, "RATE II", 0.18f, v => Hz(RateHz(v)), "Speed of LFO II with SYNC off, 0.02 Hz to 70 Hz");
         for (int i = 0; i < Groove.DrumCount; i++) Sel(ParamId.DrumSound1 + i, Groove.DrumNames[i] + " SOUND", 0, DrumKit.Names, "Which kit this drum comes from");
         Sel(ParamId.Endless, "ENDLESS", 0, ["OFF", "ON"], "Music that makes itself up and never repeats, in the chosen key");
@@ -279,6 +298,7 @@ public static class Params
         Sel(ParamId.EndlessMood, "MOOD", 0, [.. Mood.All.Select(m => m.Name.ToUpperInvariant())], "The feeling endless music goes for. With no key chosen it also picks the scale");
         Sel(ParamId.EndlessGenre, "GENRE", 0, [.. Genre.All.Select(g => g.Name.ToUpperInvariant())], "The kind of music endless music plays. AMBIENT is slow and drifting");
         for (int i = 0; i < Waves.Parts.Length; i++) Sel(ParamId.WaveShape1 + i, Waves.Parts[i].ToUpperInvariant() + " SHAPE", 0, Waves.Names, "The wave it uses: its own, any built-in shape, or one you drew");
+        Knob(ParamId.LfoRatio, "RATIO", RatioKnob(1.5f), v => $"{Ratio(v):0.###}x", "How many times as fast as LFO I LFO II runs, 1/16 to 16");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");

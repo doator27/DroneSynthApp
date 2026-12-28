@@ -193,7 +193,9 @@ public sealed class SynthEngine
         bool sync = On(ParamId.HardSync), link = On(ParamId.PitchLink);
         int wave1 = (int)_target[(int)ParamId.LfoWave1], wave2 = (int)_target[(int)ParamId.LfoWave2];
         int shape1 = (int)_target[(int)ParamId.WaveShape6], shape2 = (int)_target[(int)ParamId.WaveShape7];
-        bool together = !On(ParamId.LfoSync);
+        int tie = (int)_target[(int)ParamId.LfoSync]; // 0 together, 1 apart, 2 at a ratio
+        bool together = tie == 0;
+        float ratio = Params.Ratio(_target[(int)ParamId.LfoRatio]);
         if (_rate2 < 0f) _rate2 = Effective[(int)ParamId.LfoRate2];
         int algo = (int)_target[(int)ParamId.ReverbAlgo], keys = (int)_target[(int)ParamId.KeyTarget];
         float glide = Params.GlideSeconds(_target[(int)ParamId.Glide]);
@@ -237,7 +239,7 @@ public sealed class SynthEngine
             {
                 float faster = MathF.Pow(2f, Math.Clamp(cv[(int)Jack.LfoRateIn], -7.5f, 7.5f)); // the RATE jack moves both
                 _lfoStep = Math.Clamp(Params.RateHz(P(ParamId.LfoRate)) * faster, 0.006f, 140f) / (double)SampleRate;
-                _lfoStep2 = Math.Clamp(Params.RateHz(_rate2) * faster, 0.006f, 140f) / (double)SampleRate;
+                _lfoStep2 = tie == 2 ? Math.Min(_lfoStep * ratio, 140.0 / SampleRate) : Math.Clamp(Params.RateHz(_rate2) * faster, 0.006f, 140f) / (double)SampleRate;
             }
             _lfoPhase += _lfoStep;
             if (_lfoPhase >= 1) { _lfoPhase -= 1; NewRandom(); }

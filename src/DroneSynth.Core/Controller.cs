@@ -73,8 +73,9 @@ public sealed class Controller : IDisposable
         _dirty = true;
         if (id == ParamId.Scale && value > 0 && Patch[ParamId.KeyLock] > 0) Quietly(ParamId.KeyLock, 0); // choosing a scale means wanting to hear it
         // LFO II starts out at LFO I's speed, so switching sync off doesn't make it jump. Moving its own speed means wanting it apart.
-        if (id == ParamId.LfoSync && value > 0 && Patch[ParamId.LfoRate2] == Params.Get(ParamId.LfoRate2).Default) Quietly(ParamId.LfoRate2, Patch[ParamId.LfoRate]);
-        if (id == ParamId.LfoRate2 && Patch[ParamId.LfoSync] == 0) Quietly(ParamId.LfoSync, 1);
+        if (id == ParamId.LfoSync && value == 1 && Patch[ParamId.LfoRate2] == Params.Get(ParamId.LfoRate2).Default) Quietly(ParamId.LfoRate2, Patch[ParamId.LfoRate]);
+        if (id == ParamId.LfoRate2 && Patch[ParamId.LfoSync] != 1) Quietly(ParamId.LfoSync, 1);
+        if (id == ParamId.LfoSync && value == 2) OneLfoEach();
         if (id == ParamId.Sleep) SleepChanged(value);
         // Endless music needs the clock running, and stopping the clock ends it.
         if (id == ParamId.Endless)
@@ -86,6 +87,27 @@ public sealed class Controller : IDisposable
         }
         if (id is ParamId.EndlessMood or ParamId.EndlessGenre) StyleChosen();
         if (id == ParamId.Play && value == 0 && Patch[ParamId.Endless] > 0) { Quietly(ParamId.Endless, 0); OwnTempo(); Say("Endless music has stopped"); }
+    }
+
+    /// <summary>A ratio is between the drones, so where both were moved by the same LFO each now gets its own.</summary>
+    private void OneLfoEach()
+    {
+        bool changed = false;
+        foreach (var (one, two) in new[] { (ParamId.DestOsc1, ParamId.DestOsc2), (ParamId.DestFilter1, ParamId.DestFilter2) })
+        {
+            if (Patch[one] != Patch[two]) continue;
+            Quietly(one, 0);
+            Quietly(two, 1);
+            changed = true;
+        }
+        if (changed) Say("LFO I now moves Drone I, and LFO II moves Drone II");
+    }
+
+    /// <summary>Sets the ratio from typed text such as 1.5 or 3:2.</summary>
+    public void TypeRatio(string text)
+    {
+        if (Params.TryRatio(text, out float ratio)) Set(ParamId.LfoRatio, Params.RatioKnob(ratio));
+        else Say("Type a number from 1/16 to 16, such as 1.5 or 3/2");
     }
 
     private Style Style => Genre.Of((int)Patch[ParamId.EndlessGenre], (int)Patch[ParamId.EndlessMood]);

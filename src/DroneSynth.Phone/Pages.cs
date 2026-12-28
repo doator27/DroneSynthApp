@@ -114,15 +114,38 @@ public sealed partial class PhoneApp
     private void LfoPage(SKRect r)
     {
         var c = Theme.Motion;
-        var parts = r.Share(_wide, 8, _wide ? 0.6f : 0.75f, 1, 1);
+        var parts = r.Share(_wide, 8, _wide ? 1 : 0.75f, 1, 1);
         var speed = _kit.Card(parts[0], "Speed", c);
-        bool together = _app.Get(ParamId.LfoSync) == 0;
-        SKRect button;
-        if (_wide) { button = speed.CutBottom(40); speed.Bottom -= 6; }
-        else { button = speed.CutRight(110); button = button.Inset(0, Math.Max(0, (button.Height - 44) / 2)); speed.Right -= 6; }
-        _kit.Button(button, nameof(ParamId.LfoSync), together ? "In sync" : "Not in sync", () => _app.Cycle(ParamId.LfoSync), together ? c : null);
-        if (together) _kit.Knob(speed, ParamId.LfoRate, "Both LFOs", c);
-        else _kit.Knobs(speed, _wide ? 1 : 2, c, (ParamId.LfoRate, "LFO I"), (ParamId.LfoRate2, "LFO II"));
+        int tie = (int)_app.Get(ParamId.LfoSync);
+        // Shown in the order same, ratio, free.
+        (int Option, string Name)[] ties = [(0, "Same"), (2, "Ratio"), (1, "Free")];
+        var row = _wide ? speed.CutTop(34) : default;
+        if (_wide) speed.Top += 6;
+        for (int i = 0; i < ties.Length; i++)
+        {
+            var (option, name) = ties[i];
+            void Pick() => _app.Set(ParamId.LfoSync, option);
+            SKColor? on = tie == option ? c : null;
+            if (_wide) _kit.Button(row.Cell(i, 3, gap: 4), $"LfoSync:{option}", name, Pick, on, 12);
+            else TitleButton(parts[0], $"LfoSync:{option}", name, Pick, 2 - i, on);
+        }
+        if (tie == 0) _kit.Knob(speed, ParamId.LfoRate, "Both LFOs", c);
+        else if (tie == 1) _kit.Knobs(speed, 2, c, (ParamId.LfoRate, "LFO I"), (ParamId.LfoRate2, "LFO II"));
+        else
+        {
+            var quick = _wide ? speed.CutBottom(80) : speed.CutRight(speed.Width * 0.46f);
+            if (_wide) speed.Bottom -= 6; else { speed.Right -= 6; quick = quick.Inset(0, Math.Max(0, (quick.Height - 90) / 2)); }
+            float ratio = Params.Ratio(_app.Get(ParamId.LfoRatio)), hz = Math.Min(140f, ratio * Params.RateHz(_app.Get(ParamId.LfoRate)));
+            _kit.Knobs(speed, 2, c, (ParamId.LfoRate, "LFO I"), (ParamId.LfoRatio, $"II: {Params.Hz(hz)} Hz"));
+            (string Name, float Ratio)[] common = [("1/2", 0.5f), ("3/4", 0.75f), ("1.5", 1.5f), ("2", 2f), ("3", 3f)];
+            for (int i = 0; i < 6; i++)
+            {
+                var cell = quick.Cell(i % 3, 3, i / 3, 2, 4);
+                if (i == 5) { _kit.Button(cell, "ratio-type", "Type", () => _host.AskText("LFO II speed: times LFO I (1.5 or 3/2)", $"{ratio:0.###}", _app.TypeRatio), null, 13); break; }
+                var (name, pick) = common[i];
+                _kit.Button(cell, $"ratio:{name}", name, () => _app.Set(ParamId.LfoRatio, Params.RatioKnob(pick)), MathF.Abs(ratio - pick) < 0.0005f * pick ? c : null, 13);
+            }
+        }
         for (int tap = 1; tap <= 2; tap++)
         {
             var id = tap == 1 ? ParamId.LfoWave1 : ParamId.LfoWave2;

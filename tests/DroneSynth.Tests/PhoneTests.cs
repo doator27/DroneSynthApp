@@ -72,7 +72,7 @@ public sealed class PhoneTests : IDisposable
             _line = t;
             Go(s, t);
             Look();
-            if (s == 1 && t == 0) { Tap("LfoSync"); Look(); }
+            if (s == 1 && t == 0) { Tap("LfoSync:1"); Look(); Tap("LfoSync:2"); Look(); }
             if (s == 5 && t == 1) { Tap("endless"); Look(); Tap("endless"); Tap("mood"); Look(); Tap("close"); }
             if (s is 2 or 3 or 4 && !(s == 2 && t == 2)) { _app.SetBars(4); _app.Set(ParamId.NoteGrid, 2); Frame(); Look(); _app.SetBars(1); _app.Set(ParamId.NoteGrid, 0); Frame(); }
             if (s == 2 && t < 2)
@@ -243,6 +243,22 @@ public sealed class PhoneTests : IDisposable
         Tap("mood"); Tap("mood:3");
         Assert.Equal(3, _app.Get(ParamId.EndlessMood));
         Assert.Equal(2, _app.Get(ParamId.EndlessDrums));
+    }
+
+    [Fact]
+    public void TheSecondLfoCanRunAtARatioOfTheFirst()
+    {
+        Go(1, 0);
+        Tap("LfoSync:2");
+        Assert.Equal((0f, 1f, 0f, 1f), (_app.Get(ParamId.DestOsc1), _app.Get(ParamId.DestOsc2), _app.Get(ParamId.DestFilter1), _app.Get(ParamId.DestFilter2)));
+        Tap("ratio:3");
+        Assert.Equal(3f, Params.Ratio(_app.Get(ParamId.LfoRatio)), 0.0001f);
+        foreach (var (text, ratio) in new[] { ("1.5", 1.5f), ("4/3", 4 / 3f), (" 5:4 ", 1.25f), ("0,3x", 0.3f), ("abc", 0.3f), ("0", 0.3f), ("99", 0.3f), ("1/0", 0.3f), ("", 0.3f) })
+        {
+            _typed = text;
+            Tap("ratio-type");
+            Assert.Equal(ratio, Params.Ratio(_app.Get(ParamId.LfoRatio)), 0.0001f);
+        }
     }
 
     [Fact]
@@ -436,15 +452,15 @@ public sealed class PhoneTests : IDisposable
         _app.Set(ParamId.LfoRate, 0.4f);
         Go(1, 0);
         Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id == "LfoRate2");
-        Tap("LfoSync");
+        Tap("LfoSync:1");
         Assert.Equal(0.4f, _app.Get(ParamId.LfoRate2)); // no jump
         var k = Mid(Area("LfoRate2"));
         Drag(0, k, new(k.X, k.Y - 40));
         Assert.True(_app.Get(ParamId.LfoRate2) > 0.45f && _app.Get(ParamId.LfoRate) == 0.4f);
         float own = _app.Get(ParamId.LfoRate2);
-        Tap("LfoSync");
+        Tap("LfoSync:0");
         Assert.Equal(0, _app.Get(ParamId.LfoSync));
-        Tap("LfoSync");
+        Tap("LfoSync:1");
         Assert.Equal(own, _app.Get(ParamId.LfoRate2)); // remembered
         _app.Set(ParamId.LfoSync, 0);
         _app.Set(ParamId.LfoRate2, 0.7f); // as the panel's knob does
