@@ -15,6 +15,8 @@ public static class Waves
     public const int FirstLine = 2, FirstLfo = 5;
     /// <summary>From here on, parts are the drones after the second.</summary>
     public const int FirstMore = 7;
+    /// <summary>From here on, their LFOs. The place just before stands for all of those at once.</summary>
+    public const int FirstMoreLfo = FirstMore + MoreDrone.Most + 1, AllMoreLfos = FirstMoreLfo - 1;
 
     private static readonly (string Name, Func<float, float> At)[] BuiltIn =
     [

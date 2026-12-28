@@ -86,7 +86,7 @@ internal sealed class DroneBank(int sampleRate)
     public readonly record struct Shared(float Pitch1, float Drift1, float Note, int Scale, int Root, float Glide, double LfoStep, double LfoPhase, bool Analog);
 
     /// <summary>Fills <see cref="Mid"/> and <see cref="Side"/> with the next samples.</summary>
-    public void Render(int frames, in Shared s, Func<int, WaveTable?> table)
+    public void Render(int frames, in Shared s, Func<int, WaveTable?> table, Func<int, float[]> points)
     {
         var set = _set;
         int sounding = Math.Min(_limit, set.Length);
@@ -102,7 +102,7 @@ internal sealed class DroneBank(int sampleRate)
             if (!on && v.Fade <= 0f) { v.Started = false; continue; }
             any = true;
             if (restart) v.Lfo = 0;
-            for (int start = 0; start < frames; start += Every) Stretch(v, i < set.Length ? set[i] : null, on, start, Math.Min(Every, frames - start), s, table);
+            for (int start = 0; start < frames; start += Every) Stretch(v, i < set.Length ? set[i] : null, on, start, Math.Min(Every, frames - start), s, table, points);
             power += (v.Mid * v.Mid + v.Side * v.Side);
         }
         Power = power;
@@ -123,7 +123,7 @@ internal sealed class DroneBank(int sampleRate)
         }
     }
 
-    private void Stretch(Voice v, float[]? set, bool on, int start, int samples, in Shared s, Func<int, WaveTable?> table)
+    private void Stretch(Voice v, float[]? set, bool on, int start, int samples, in Shared s, Func<int, WaveTable?> table, Func<int, float[]> points)
     {
         float[] now = v.Now;
         if (!v.Started)
@@ -149,10 +149,11 @@ internal sealed class DroneBank(int sampleRate)
         float V(DroneControl c) => now[(int)c];
         v.Fade = Math.Clamp(v.Fade + (on ? 1f : -1f) * samples / (0.06f * sampleRate), 0f, 1f);
 
-        // Its own LFO, at a ratio of LFO I
-        v.Lfo += s.LfoStep * MoreDrone.Ratio(V(DroneControl.LfoRatio)) * samples;
+        // Its own LFO, at a ratio of LFO I or a speed of its own
+        v.Lfo += (V(DroneControl.LfoTiming) >= 0.5f ? Params.RateHz(V(DroneControl.LfoRate)) / sampleRate : s.LfoStep * MoreDrone.Ratio(V(DroneControl.LfoRatio))) * samples;
         v.Lfo -= Math.Floor(v.Lfo);
-        float lfo = LfoWaves.Eval(1, (int)V(DroneControl.LfoWave), (float)v.Lfo);
+        int drawn = (int)V(DroneControl.LfoShape);
+        float lfo = drawn > 0 ? Waves.At(points(drawn), (float)v.Lfo) : LfoWaves.Eval(1, (int)V(DroneControl.LfoWave), (float)v.Lfo);
 
         // Pitch. At a ratio it takes on everything drone I's own pitch does, drift too, so that the two stay in step.
         bool follow = V(DroneControl.Tuning) >= 0.5f;

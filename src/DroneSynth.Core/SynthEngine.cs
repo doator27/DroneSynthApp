@@ -42,6 +42,7 @@ public sealed class SynthEngine
     private readonly Reverb[] _reverb = [new(SampleRate), new(SampleRate)];
     private readonly DroneBank _more = new(SampleRate);
     private readonly Func<int, WaveTable?> _tableOf;
+    private readonly Func<int, float[]> _pointsOf;
     private float _even = 1f; // turns the drones down as there get to be more
     private float _thin;
     private int _thinned;
@@ -55,6 +56,7 @@ public sealed class SynthEngine
     {
         Groove = new(Endless = new(seed)) { Table = Table };
         _tableOf = Table;
+        _pointsOf = Points;
     }
 
     /// <summary>Takes the drones after the second.</summary>
@@ -243,7 +245,7 @@ public sealed class SynthEngine
         }
         bool split = _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones] != _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones + 1];
         if (split) _tail = Tail;
-        _more.Render(output.Length / 2, new(_voices[0].Locked, analog ? _voices[0].Drift : 0f, keys is 0 or > 2 ? note : 0f, scale, root, glideCoef, _lfoStep, _lfoPhase, analog), _tableOf);
+        _more.Render(output.Length / 2, new(_voices[0].Locked, analog ? _voices[0].Drift : 0f, keys is 0 or > 2 ? note : 0f, scale, root, glideCoef, _lfoStep, _lfoPhase, analog), _tableOf, _pointsOf);
         bool more = _more.Active;
         // However many there are, together they are about as loud as two.
         float two1 = _voices[0].Gain * _voices[0].Gain + _voices[1].Gain * _voices[1].Gain, evenGoal = more ? 1f / MathF.Sqrt(MathF.Max(1f, (two1 + _more.Power) / MathF.Max(two1, 0.3f))) : 1f;

@@ -11,6 +11,8 @@ public sealed partial class PhoneApp
     private float _moreScroll, _moreSpeed;
 
     private static SKColor MoreColour(int i) => i < 0 ? Theme.Text : SKColor.FromHsl(165 + i * 47 % 360, 62, 64);
+    private string WavePartName => _wavePart < Waves.FirstMore ? Waves.Parts[_wavePart] : _wavePart < Waves.AllMoreLfos ? $"Drone {_wavePart - Waves.FirstMore + 3}"
+        : _wavePart == Waves.AllMoreLfos ? "Every added LFO" : $"Drone {_wavePart - Waves.FirstMoreLfo + 3} LFO";
     private float More(DroneControl c) => _app.GetMore(_more, c);
 
     private void MorePage(SKRect r)
@@ -148,8 +150,10 @@ public sealed partial class PhoneApp
         r.Bottom -= 4;
         var waves = r.CutBottom(r.Height > 260 ? 72 : 36);
         r.Bottom -= 6;
-        _kit.Text("LFO moves", target.CutLeft(target.Width * 0.36f), 12, Theme.Muted, align: -1);
-        MoreChoice(target, DroneControl.ToneTarget, c, ["Pitch", "Shape"]);
+        MoreChoice(target.Cell(0, 2), DroneControl.LfoTiming, c, ["Ratio", "Free"]);
+        MoreChoice(target.Cell(1, 2), DroneControl.ToneTarget, c, ["Pitch", "Shape"]);
+        int part = Waves.FirstMoreLfo + _more, shape = _app.WaveOf(part);
+        TitleButton(card, "more-lfo-draw", shape > 0 ? WaveLabel(part) : "Draw", () => OpenWave(part), 0, shape > 0 ? c : null);
         // Steps through the shapes, with a picture of the one it has
         int wave = (int)More(DroneControl.LfoWave), options = MoreDrone.Info(DroneControl.LfoWave).Options!.Length;
         _kit.Box(waves, Theme.Raised);
@@ -160,9 +164,9 @@ public sealed partial class PhoneApp
         _kit.Zone(new("more-lfo+", on) { Tap = _ => Next(1) });
         _kit.Text("‹", back, 22, c, true);
         _kit.Text("›", on, 22, c, true);
-        _kit.Text(Kit.Nice(MoreDrone.Info(DroneControl.LfoWave).Format(wave)), waves.CutLeft(waves.Width * 0.5f), 14, Theme.Text, true);
-        using (var path = WavePath(Waves.Sample(p => LfoWaves.Eval(1, wave, p)), waves.Inset(6, 8), 4)) _kit.Canvas.DrawPath(path, _kit.Stroke(c, 2));
-        MoreKnobs(r, r.Width > 2.6f * r.Height ? 4 : 2, c, DroneControl.LfoRatio, DroneControl.VolumeDepth, DroneControl.CutoffDepth, DroneControl.ToneDepth);
+        _kit.Text(Kit.Nice(shape > 0 ? Waves.Names[shape] : MoreDrone.Info(DroneControl.LfoWave).Format(wave)), waves.CutLeft(waves.Width * 0.5f), 14, Theme.Text, true);
+        using (var path = WavePath(_app.WavePoints(part, shape), waves.Inset(6, 8), 4)) _kit.Canvas.DrawPath(path, _kit.Stroke(c, 2));
+        MoreKnobs(r, r.Width > 2.6f * r.Height ? 4 : 2, c, More(DroneControl.LfoTiming) > 0 ? DroneControl.LfoRate : DroneControl.LfoRatio, DroneControl.VolumeDepth, DroneControl.CutoffDepth, DroneControl.ToneDepth);
     }
 
     private void MoreKnobs(SKRect r, int columns, SKColor c, params DroneControl[] items)
@@ -172,12 +176,12 @@ public sealed partial class PhoneApp
         {
             var id = items[i];
             var info = MoreDrone.Info(id);
-            bool typed = id is DroneControl.Pitch or DroneControl.Ratio or DroneControl.LfoRatio;
+            bool typed = id is DroneControl.Pitch or DroneControl.Ratio or DroneControl.LfoRatio or DroneControl.LfoRate;
             string reading = id == DroneControl.Shape && More(DroneControl.Wave) > 0 ? $"{More(id) * 100:0}%" : info.Format(More(id));
-            _kit.Dial(r.Cell(i % columns, columns, i / columns, rows, 4), $"more:{id}", info.Name, c, More(id), info.Bipolar || id is DroneControl.Ratio or DroneControl.LfoRatio ? 0.5f : 0f, reading, null,
+            _kit.Dial(r.Cell(i % columns, columns, i / columns, rows, 4), $"more:{id}", id == DroneControl.ToneDepth ? More(DroneControl.ToneTarget) > 0 ? "LFO to shape" : "LFO to pitch" : info.Name, c, More(id), info.Bipolar || id is DroneControl.Ratio or DroneControl.LfoRatio ? 0.5f : 0f, reading, null,
                 // Where the drones differ, turning All moves them together.
                 travel => _app.TurnMore(_more, id, travel), () => _app.SetMore(_more, id, info.Default),
-                () => { if (typed) _host.AskText(id == DroneControl.Pitch ? "Pitch in Hz" : id == DroneControl.Ratio ? "Times drone I, such as 3/2" : "Times LFO I, such as 1.5", reading.TrimEnd('×').Replace(" Hz", ""), t => _app.TypeMore(_more, id, t)); else _app.Say(info.Help); });
+                () => { if (typed) _host.AskText(id == DroneControl.Pitch ? "Pitch in Hz" : id == DroneControl.LfoRate ? "LFO speed in Hz" : id == DroneControl.Ratio ? "Times drone I, such as 3/2" : "Times LFO I, such as 1.5", reading.TrimEnd('×').Replace(" Hz", ""), t => _app.TypeMore(_more, id, t)); else _app.Say(info.Help); });
         }
     }
 

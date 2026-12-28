@@ -11,11 +11,12 @@ public sealed partial class PhoneApp
 
     private void OpenWave(int part) { _wavePart = part; Open(Sheet.Wave); }
     private string WaveLabel(int part) => _app.WaveOf(part) is > 0 and var w ? Kit.Nice(Waves.Names[w]) : "Wave";
-    private static SKColor WaveColour(int part) => part switch { 0 => Theme.Drone1, 1 => Theme.Drone2, >= Waves.FirstMore => MoreColour(part - Waves.FirstMore), >= Waves.FirstLfo => Theme.Motion, _ => Theme.Lines[part - Waves.FirstLine] };
+    private static SKColor WaveColour(int part) => part switch { >= Waves.AllMoreLfos => MoreColour(part - Waves.FirstMoreLfo), 0 => Theme.Drone1, 1 => Theme.Drone2, >= Waves.FirstMore => MoreColour(part - Waves.FirstMore), >= Waves.FirstLfo => Theme.Motion, _ => Theme.Lines[part - Waves.FirstLine] };
 
     private void WaveSheet(SKRect r)
     {
-        if (_wavePart >= Waves.FirstMore + _app.Patch.More.Count) _wavePart = 0; // undone while open
+        int added = _app.Patch.More.Count;
+        if (_wavePart >= Waves.AllMoreLfos ? added == 0 || _wavePart - Waves.FirstMoreLfo >= added : _wavePart >= Waves.FirstMore + added) _wavePart = 0; // undone while open
         var tabs = r.CutTop(36);
         r.Top += 8;
         for (int i = 0; i < Waves.Parts.Length; i++)
@@ -97,6 +98,29 @@ public sealed partial class PhoneApp
                 _kit.Canvas.DrawPath(path, _kit.Stroke(on ? Theme.Ink : i >= Waves.FirstMine ? c : Theme.Text, 1.8f));
             }
             _kit.Zone(new($"wave:{i}", cell) { Tap = _ => { _app.ChooseWave(_wavePart, pick); HearWave(); } });
+        }
+    }
+
+    /// <summary>Starting over from one tone: which wave it has.</summary>
+    private void BlankSheet(SKRect r)
+    {
+        r.Top += _kit.Paragraph("One steady tone and nothing else: no effects, movement or beat. Choose its wave, then build it up.", r, 15, Theme.Muted) + 10;
+        void Start(int wave) { Close(); _app.StartBlank(wave); Show(0, 0); }
+        _kit.Button(r.CutBottom(44), "blank-draw", "Draw a wave of my own", () => { Start(1); OpenWave(0); }, Theme.Drone1, 15);
+        r.Bottom -= 8;
+        int[] picks = [.. Enumerable.Range(1, Waves.Names.Length - 1).Where(i => i < Waves.FirstMine || _app.Patch.Waves[i - Waves.FirstMine] is not null)];
+        int columns = r.Height < 260 && picks.Length > 18 ? 9 : r.Height < 260 ? 6 : r.Width < 350 ? 4 : 5, rows = (picks.Length + columns - 1) / columns;
+        for (int k = 0; k < picks.Length; k++)
+        {
+            int wave = picks[k];
+            var cell = r.Cell(k % columns, columns, k / columns, rows, 6);
+            _kit.Box(cell, Theme.Raised);
+            var picture = cell.Inset(8, 5);
+            _kit.Text(Kit.Nice(Waves.Names[wave]), picture.CutBottom(14), 11, Theme.Muted);
+            picture.Bottom -= 2;
+            using var path = WavePath(_app.WavePoints(0, wave), picture.Inset(0, 2), 4);
+            _kit.Canvas.DrawPath(path, _kit.Stroke(Theme.Drone1, 1.8f));
+            _kit.Zone(new($"blank:{wave}", cell) { Tap = _ => Start(wave) });
         }
     }
 

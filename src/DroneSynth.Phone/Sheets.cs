@@ -25,6 +25,7 @@ public sealed partial class PhoneApp
             Sheet.Genre => 680,
             Sheet.Wave => 760,
             Sheet.Arrange => 440,
+            Sheet.Blank => 560,
             Sheet.Control => 300,
             Sheet.Update => 260,
             _ => Math.Max(room * 0.8f, 330),
@@ -48,8 +49,9 @@ public sealed partial class PhoneApp
             case Sheet.Meter: Title(head, _meterTrack < 0 ? "Time signatures" : $"{TrackName(_meterTrack)} time signature"); MeterSheet(r); break;
             case Sheet.Mood: Title(head, "Mood"); MoodSheet(r); break;
             case Sheet.Genre: Title(head, "Genre"); GenreSheet(r); break;
-            case Sheet.Wave: Title(head, $"{(_wavePart < Waves.FirstMore ? Waves.Parts[_wavePart] : $"Drone {_wavePart - Waves.FirstMore + 3}")} wave"); WaveSheet(r); break;
+            case Sheet.Wave: Title(head, $"{WavePartName} wave"); WaveSheet(r); break;
             case Sheet.Arrange: Title(head, "Tune the added drones"); ArrangeSheet(r); break;
+            case Sheet.Blank: Title(head, "Blank slate"); BlankSheet(r); break;
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
@@ -69,7 +71,7 @@ public sealed partial class PhoneApp
         Item(2, "save", "Save preset", AskSave);
         Item(3, "live", live ? "Live input is on" : "Live input", _app.ToggleAux, live ? Theme.Go : null);
         Item(4, "full", "Visualizer", OpenDisplay);
-        Item(5, "presets2", "Presets", OpenPresets);
+        Item(5, "blank", "Blank slate", () => Open(Sheet.Blank));
         Item(6, "midi", "MIDI keyboards", OpenMidi, _app.Midi?.Devices.Count > 0 ? Theme.Go : null);
         if (_host.RunsFreely is { } free)
             Item(7, "battery", free ? "Battery: unrestricted" : "Play with screen off", () =>
@@ -165,8 +167,9 @@ public sealed partial class PhoneApp
     {
         var tools = r.CutBottom(46);
         r.Bottom -= 8;
-        _kit.Button(tools.Cell(0, 2, gap: 8), "save", "Save this sound", () => { Close(); AskSave(); }, Theme.Drone1, 15);
-        _kit.Button(tools.Cell(1, 2, gap: 8), "random", "Random sound", _app.Randomize, size: 15);
+        _kit.Button(tools.Cell(0, 3, gap: 8), "save", "Save", () => { Close(); AskSave(); }, Theme.Drone1, 15);
+        _kit.Button(tools.Cell(1, 3, gap: 8), "random", "Random", _app.Randomize, size: 15);
+        _kit.Button(tools.Cell(2, 3, gap: 8), "blank", "Blank slate", () => Open(Sheet.Blank), size: 15);
         List(r, _presets.Count, (i, whole, seen) =>
         {
             var (name, user) = _presets[i];

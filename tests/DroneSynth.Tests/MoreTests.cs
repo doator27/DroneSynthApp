@@ -147,6 +147,122 @@ public sealed class MoreTests : IDisposable
     }
 
     [Fact]
+    public void AFreeLfoKeepsItsSpeedWhateverLfoIDoes()
+    {
+        var p = Quiet();
+        p.More.Add(Drone(4));
+        p.More[0][DroneControl.LfoTiming] = 1;
+        p.More[0][DroneControl.LfoRate] = Params.ExpInverse(3f, Params.RateMin, Params.RateMax);
+        p.More[0][DroneControl.VolumeDepth] = 1;
+        foreach (float knob in new[] { 0.2f, 0.9f })
+        {
+            p[ParamId.LfoRate] = knob;
+            var e = new SynthEngine(1);
+            e.Load(p);
+            Play(e, 0.5f);
+            float[] loud = [.. Play(e, 4).Select(MathF.Abs)];
+            Assert.True(Tone(loud, 3) > 4 * Math.Max(Tone(loud, 2), Tone(loud, 4)));
+        }
+    }
+
+    [Fact]
+    public void ADrawnWaveMovesTheLfo()
+    {
+        var p = Quiet();
+        p.Waves[0] = [.. Enumerable.Range(0, Waves.Points).Select(i => i < Waves.Points / 4 ? 1f : -1f)]; // loud for a quarter of the time
+        p.More.Add(Drone(4));
+        p.More[0][DroneControl.LfoTiming] = p.More[0][DroneControl.VolumeDepth] = 1;
+        p.More[0][DroneControl.LfoRate] = Params.ExpInverse(2f, Params.RateMin, Params.RateMax);
+        p.More[0][DroneControl.LfoShape] = Waves.FirstMine;
+        var e = new SynthEngine(1);
+        e.Load(Patch.FromJson(p.ToJson()));
+        Play(e, 0.5f);
+        var x = Play(e, 2);
+        double[] parts = [.. x.Chunk(480).Select(c => c.Max(MathF.Abs)).Select(v => (double)v)];
+        double most = parts.Max();
+        Assert.InRange(parts.Count(v => v > most / 2) / (double)parts.Length, 0.2, 0.3);
+    }
+
+    [Fact]
+    public void LfoSpeedAndWaveAreSetFromTheApp()
+    {
+        _app.Set(ParamId.LfoRate, Params.ExpInverse(0.4f, Params.RateMin, Params.RateMax));
+        _app.SetDroneCount(5);
+        _app.SetMore(1, DroneControl.LfoRatio, MoreDrone.RatioKnob(1.5f));
+        _app.SetMore(-1, DroneControl.LfoTiming, 1);
+        Assert.Equal(0.6f, Params.RateHz(_app.GetMore(1, DroneControl.LfoRate)), 3); // no jump
+        _app.TypeMore(1, DroneControl.LfoRate, "7.5 Hz");
+        Assert.Equal(7.5f, Params.RateHz(_app.GetMore(1, DroneControl.LfoRate)), 2);
+        _app.SetMore(1, DroneControl.LfoTiming, 0);
+        _app.SetMore(1, DroneControl.LfoTiming, 1);
+        Assert.Equal(7.5f, Params.RateHz(_app.GetMore(1, DroneControl.LfoRate)), 2);
+        // Drawn on one, then on all
+        Assert.True(_app.EditWave(Waves.FirstMoreLfo + 2, s => Waves.Flip(s)));
+        Assert.Equal([0, 0, Waves.FirstMine], _app.Patch.More.Select(d => (int)d[DroneControl.LfoShape]));
+        _app.ChooseWave(Waves.AllMoreLfos, Waves.FirstMine);
+        Assert.All(_app.Patch.More, d => Assert.Equal(Waves.FirstMine, (int)d[DroneControl.LfoShape]));
+        Assert.Equal(0, _app.WaveOf(Waves.FirstMore + 2)); // the sound's own wave is something else
+        _app.SetMore(0, DroneControl.LfoWave, _app.GetMore(0, DroneControl.LfoWave));
+        Assert.Equal(0, _app.WaveOf(Waves.FirstMoreLfo));
+        _app.Undo();
+        Assert.Equal(Waves.FirstMine, _app.WaveOf(Waves.FirstMoreLfo));
+        Play(_app.Engine, 0.1f);
+    }
+
+    [Fact]
+    public void ABlankSlateIsOnePureToneAndBuildsUpPlainly()
+    {
+        _app.Load(PresetStore.Factory.First(p => p.Name == "DEEP SPACE"));
+        _app.SetDroneCount(6);
+        _app.Set(ParamId.Endless, 1);
+        for (int i = 0; i < 20; i++) Play(_app.Engine, 0.1f);
+        string before = _app.Patch.ToJson();
+        _app.StartBlank(1);
+        Assert.Equal((0, 0, 2), ((int)_app.Get(ParamId.Endless), (int)_app.Get(ParamId.Play), _app.DroneCount));
+        Play(_app.Engine, 3);
+        var x = Play(_app.Engine, 1);
+        double main = Tone(x, 220);
+        Assert.True(main > 0.02, $"{main}");
+        foreach (float other in new[] { 55f, 110, 330, 440, 660, 880 }) Assert.True(Tone(x, other) < main * 0.02, $"{other} Hz: {Tone(x, other) / main}");
+        float[] loud = [.. x.Chunk(4800).Select(c => c.Max(MathF.Abs))];
+        Assert.InRange(loud.Min() / loud.Max(), 0.98f, 1f); // it holds still
+        // Added drones are the same wave, holding still, whatever they are tuned to
+        _app.SetDroneCount(4);
+        _app.ArrangeDrones(0);
+        Assert.All(_app.Patch.More, d => Assert.Equal((1f, 0f), (d[DroneControl.Wave], d[DroneControl.VolumeDepth])));
+        Play(_app.Engine, 2);
+        x = Play(_app.Engine, 1);
+        Assert.True(Tone(x, 440) > main * 0.2 && Tone(x, 660) > main * 0.2 && Tone(x, 550) < main * 0.02);
+        Assert.True(Patch.FromJson(_app.Patch.ToJson()).Plain);
+        while (_app.Patch.Name == "BLANK SLATE") _app.Undo();
+        Assert.Equal(before, _app.Patch.ToJson());
+    }
+
+    [Fact]
+    public void ABlankSlateIsChosenByItsWave()
+    {
+        foreach (var (w, h) in new[] { (411, 914), (360, 640), (640, 360), (1088, 680) })
+        {
+            using var bmp = new SKBitmap(w, h);
+            using var c = new SKCanvas(bmp);
+            void Draw() => _ui.Draw(c, w, h, default);
+            void Press(string id)
+            {
+                Draw();
+                var z = _ui.Touch.Zones.Last(z => z.Id == id);
+                Assert.True(z.Area.Width >= 40 && z.Area.Height >= 23.9f, $"{id} is too small at {w}x{h}: {z.Area.Width}x{z.Area.Height}");
+                var p = new SKPoint(z.Area.MidX, z.Area.MidY);
+                _ui.Touch.Down(0, p); _ui.Touch.Up(0, p);
+            }
+            Press("more"); Press("blank"); Press("blank:3");
+            Assert.Equal(("BLANK SLATE", 3), (_app.Patch.Name, _app.WaveOf(0)));
+            Press("more"); Press("blank"); Press("blank-draw"); Press("wave-flip");
+            Assert.True(_app.WaveOf(0) >= Waves.FirstMine); // each drawing takes the next free place
+            _ui.Back();
+        }
+    }
+
+    [Fact]
     public void AddingAndRemovingDoesNotClick()
     {
         var p = Quiet();
@@ -311,13 +427,15 @@ public sealed class MoreTests : IDisposable
         Look();
         Tap("more:Tuning:0");
         Look();
-        if (_w < _h) { Tap("more-motion"); Look(); Tap("more-sound"); }
+        if (_w < _h) { Tap("more-motion"); Look(); Tap("more:LfoTiming:1"); Look(); Tap("more-lfo-draw"); Look(); _ui.Back(); Tap("more-sound"); }
+        else { Tap("more:LfoTiming:1"); Look(); Tap("more-lfo-draw"); Look(); _ui.Back(); }
         Tap("more-strip"); // one of them
         Look();
         Assert.Contains(_ui.Touch.Zones, z => z.Id == "more-wave");
         Tap("more-wave");
         Look();
         seen.Add("Wave");
+        seen.Add("LfoShape");
         _ui.Show(0, 2);
         Assert.Empty(MoreDrone.Controls.Select(c => c.Id.ToString()).Except(seen));
         Tap("arrange");

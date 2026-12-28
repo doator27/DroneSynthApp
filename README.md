@@ -111,9 +111,11 @@ clock), Lines, Roll, Song, Play and Mix.
   remembered. Arab, Iranian, gamelan and Thai scales use their own in-between tuning (gamelan tunings differ from place to place; these are typical).
 - **Random** on Lines makes a new bass, lead or chords that fits the other lines; **Random all** redoes the three together. With **Any note**,
   some of the notes step outside the key. Motion > Steps has the same for the drones.
+- **Blank slate** (Presets, or the three dots): starts over with one steady tone in the wave you choose, 220 Hz, with nothing else running: no effects, LFO
+  movement, cables, beat or second drone. Build it up from there; drones you add start as plain copies of that wave. Undo brings the old sound back.
 - **More drones** (Drones > More): up to 256 drones in all. Tap the number to type how many, drag it, or use − and +. **Arrange** tunes them together
   (harmonics, fifths, close beating, your key, a just chord, golden ratio, random). Pick one in the strip to change it, or **All** to turn a knob on every one while
-  they keep their differences. Each has its own wave, filter, place left to right and an LFO at any ratio of LFO I. **Ratio** ties its pitch to drone I (hold the
+  they keep their differences. Each has its own wave, filter, place left to right and an LFO, at any ratio of LFO I or **Free** at a speed of its own. **Draw** gives that LFO any wave, or one you draw. **Ratio** ties its pitch to drone I (hold the
   knob to type one, such as 3/2); **Free** gives it a pitch of its own. They play through drone I's mixer group and have no cable jacks. When the device can't keep up, the last ones
   rest and the page says how many are playing. The classic panel plays them but can't change them.
 - **Standing wave** (Drones > More, or in the visualizer): listens for the shortest time after which the whole sound repeats, down to 2 Hz. If there is one, it shows

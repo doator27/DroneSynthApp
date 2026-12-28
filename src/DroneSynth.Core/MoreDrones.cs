@@ -1,7 +1,7 @@
 namespace DroneSynth.Core;
 
 /// <summary>What can be set on every drone after the second. Names are used in preset files.</summary>
-public enum DroneControl { Tuning, Pitch, Ratio, Shape, Wave, SubMix, SubOctave, Cutoff, Resonance, Filter, Volume, Pan, LfoRatio, LfoWave, ToneDepth, ToneTarget, CutoffDepth, VolumeDepth }
+public enum DroneControl { Tuning, Pitch, Ratio, Shape, Wave, SubMix, SubOctave, Cutoff, Resonance, Filter, Volume, Pan, LfoRatio, LfoWave, ToneDepth, ToneTarget, CutoffDepth, VolumeDepth, LfoTiming, LfoRate, LfoShape }
 
 public sealed record DroneControlInfo(DroneControl Id, string Name, float Default, string[]? Options, Func<float, string> Format, string Help, bool Bipolar = false)
 {
@@ -42,6 +42,9 @@ public sealed class MoreDrone
         new(DroneControl.ToneTarget, "LFO moves", 1, ["Pitch", "Shape"], v => v > 0 ? "Shape" : "Pitch", "What LFO to tone moves"),
         new(DroneControl.CutoffDepth, "LFO to filter", 0.5f, null, Signed, "How much its LFO moves the filter", true),
         new(DroneControl.VolumeDepth, "LFO to volume", 0f, null, Percent, "How much its LFO turns the volume up and down"),
+        new(DroneControl.LfoTiming, "LFO timing", 0, ["Ratio", "Free"], v => v > 0 ? "Free" : "Ratio", "Ratio keeps its LFO in step with LFO I. Free gives it a speed of its own"),
+        new(DroneControl.LfoRate, "LFO speed", Params.Get(ParamId.LfoRate).Default, null, v => $"{Params.Hz(Params.RateHz(v))} Hz", $"Speed of its own LFO, {Params.RateMin} to {Params.RateMax} Hz"),
+        new(DroneControl.LfoShape, "LFO shape", 0, Waves.Names, v => Waves.Names[(int)v], "Any wave for its LFO, drawn ones too, in place of the LFO wave"),
     ];
     public static DroneControlInfo Info(DroneControl c) => Controls[(int)c];
 
@@ -137,8 +140,23 @@ public sealed record DroneLayout(string Name, string About)
             d[DroneControl.Volume] = Math.Clamp(0.66f * MathF.Pow(MathF.Max(1f, height), -0.22f), 0.2f, 0.66f);
             d[DroneControl.Pan] = 0.5f + side * Math.Min(0.4f, 0.08f * step);
             d[DroneControl.LfoRatio] = MoreDrone.RatioKnob(layout == 6 ? Simple[random.Next(Simple.Length)] : 0.5f + i % 12 * 0.25f);
-            d[DroneControl.VolumeDepth] = 0.35f;
+            d[DroneControl.LfoTiming] = 0;
+            if (!p.Plain) d[DroneControl.VolumeDepth] = 0.35f;
         }
+    }
+
+    /// <summary>A drone for a sound built up from one tone: drone I's wave with the filter open, holding still.</summary>
+    public static MoreDrone Plain(Patch p)
+    {
+        var d = new MoreDrone();
+        d[DroneControl.Wave] = p[ParamId.WaveShape1];
+        d[DroneControl.Shape] = p[ParamId.XWave1];
+        d[DroneControl.SubMix] = 0;
+        d[DroneControl.Cutoff] = 1;
+        d[DroneControl.Resonance] = 0;
+        d[DroneControl.ToneDepth] = d[DroneControl.CutoffDepth] = 0.5f;
+        d[DroneControl.VolumeDepth] = 0;
+        return d;
     }
 
     /// <summary>The notes of the key from drone I up, for about three octaves, as pitch knob positions.</summary>
