@@ -27,6 +27,8 @@ internal sealed class AndroidAudio : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private volatile bool _stop, _hush;
 
+    private int _near = Frames * 4; // kept ready on screen; grows on a phone that needs more
+
     // How it's going, on screen and in the background
     private readonly double[] _busy = new double[2];
     private readonly int[] _gaps = new int[2];
@@ -65,7 +67,7 @@ internal sealed class AndroidAudio : IDisposable
     private void Play()
     {
         int least = AudioTrack.GetMinBufferSize(Rate, ChannelOut.Stereo, Encoding.PcmFloat) / FrameBytes;
-        int near = Math.Max(least, Frames * 4), all = Math.Max(Ahead, near);
+        int near = _near = Math.Max(least, _near), all = Math.Max(Ahead, near);
         using var kind = new AudioAttributes.Builder().SetUsage(AudioUsageKind.Media)!.SetContentType(AudioContentType.Music)!.Build()!;
         using var format = new AudioFormat.Builder().SetSampleRate(Rate)!.SetChannelMask(ChannelOut.Stereo)!.SetEncoding(Encoding.PcmFloat)!.Build()!;
         using var track = new AudioTrack.Builder().SetAudioAttributes(kind)!.SetAudioFormat(format)!.SetBufferSizeInBytes(all * FrameBytes)!.SetTransferMode(AudioTrackMode.Stream)!.Build()!;
@@ -79,8 +81,8 @@ internal sealed class AndroidAudio : IDisposable
         Status = "48 kHz";
 
         bool ahead = false;
-        int gapsBefore = track.UnderrunCount, playedBefore = 0;
-        long written = 0, played = 0, working = 0, rendered = 0, logged = Stopwatch.GetTimestamp();
+        int gapsBefore = track.UnderrunCount, driest = gapsBefore, playedBefore = 0;
+        long begun = Stopwatch.GetTimestamp(), written = 0, played = 0, working = 0, rendered = 0, logged = Stopwatch.GetTimestamp();
         while (!_stop)
         {
             if (_hush)
@@ -112,6 +114,17 @@ internal sealed class AndroidAudio : IDisposable
             int done = track.Write(buffer, Frames * FrameBytes, WriteMode.Blocking);
             if (done < 0) break; // the player has gone, such as when the sound system restarts: make another
             written += done / FrameBytes;
+
+            // Running dry on screen: keep a little more ready, up to a third of a second. The first seconds, when everything loads, don't count.
+            if (!ahead && track.UnderrunCount is var dry && dry > driest)
+            {
+                driest = dry;
+                if (Stopwatch.GetElapsedTime(begun).TotalSeconds > 5 && near < Rate / 3)
+                {
+                    near = _near = Math.Min(Rate / 3, near + near / 3);
+                    track.SetBufferSizeInFrames(near);
+                }
+            }
 
             if (rendered < Rate * 2) continue;
             int place = ahead ? 1 : 0, gaps = track.UnderrunCount;
