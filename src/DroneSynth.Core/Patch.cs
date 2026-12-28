@@ -61,7 +61,7 @@ public sealed class Patch
     /// <summary>Unplugs an input's cable, or every cable on an output.</summary>
     public bool Disconnect(Jack j) => Cables.RemoveAll(c => c.From == j || c.To == j) > 0;
 
-    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups);
+    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups, Dictionary<string, string>? Meters = null);
     private sealed record PatternDto(Dictionary<string, string>? Drums, Dictionary<string, string>? Lines, int Bars = 1);
     private sealed record CableDto(string? From, string? To, float Level);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -72,7 +72,9 @@ public sealed class Patch
         Enumerable.Range(0, Groove.PatternCount).Select(i => new PatternDto(
             Groove.DrumNames.Select((n, d) => (n, d)).ToDictionary(x => x.n, x => Groove[i].DrumText(x.d)),
             Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)), Groove[i].Bars)).ToList(),
-        Groove.SongText, [.. Samples], [.. GroupNames]), Json);
+        Groove.SongText, [.. Samples], [.. GroupNames],
+        Enumerable.Range(0, Groove.TrackCount).Where(t => Groove.MeterOf(t) > 0).ToDictionary(TrackName, t => Meter.All[Groove.MeterOf(t)].Name)), Json);
+    private static string TrackName(int track) => track < Groove.RowCount ? Groove.DrumNames[track] : Groove.LineNames[track - Groove.RowCount];
 
     /// <summary>Reads a preset. Unknown or missing entries fall back to defaults so old files keep loading.</summary>
     public static Patch FromJson(string text)
@@ -88,6 +90,8 @@ public sealed class Patch
         p.Groove.SongText = dto.Song ?? "";
         for (int i = 0; i < Math.Min(Groove.SampleCount, dto.Samples?.Count ?? 0); i++) p.Samples[i] = dto.Samples![i];
         for (int i = 0; i < Math.Min(Mix.Groups, dto.Groups?.Count ?? 0); i++) p.GroupNames[i] = Mix.CleanName(dto.Groups![i]) ?? Mix.GroupNames[i];
+        for (int t = 0; t < Groove.TrackCount && dto.Meters is not null; t++) // before the patterns, whose lengths follow from it
+            if (dto.Meters.TryGetValue(TrackName(t), out string? meter) && Meter.Find(meter ?? "") is > 0 and var m) p.Groove.SetMeter(t, m, false);
         for (int i = 0; i < Math.Min(Groove.PatternCount, dto.Patterns?.Count ?? 0); i++)
         {
             p.Groove[i].SetBars(dto.Patterns![i]?.Bars ?? 1);

@@ -28,8 +28,8 @@ public sealed class DrumLabel(int drum, int x, int y, int h, int section) : Para
     public override void Draw(DrawContext c)
     {
         bool off = c.App.Get(Id) >= 0.5f;
-        int step = c.App.Engine.Groove.Step;
-        bool hit = !off && step >= 0 && c.App.Patch.Groove[c.App.Engine.Groove.PlayingPattern].Drums[drum, step] != Hit.Off;
+        int tick = c.App.Engine.Groove.TickOf(drum);
+        bool hit = !off && tick >= 0 && c.App.Patch.Groove[c.App.Engine.Groove.PlayingPattern].Drums[drum, tick / Groove.TicksPerStep] != Hit.Off;
         var bg = c.Selected ? Dos.Yellow : hit ? c.Accent : off ? Dos.Black : Dos.Gray;
         c.Canvas.Fill(Area.X, Area.Y, Area.Width, 1, bg);
         string name = drum >= Groove.DrumCount && c.App.Patch.Samples[drum - Groove.DrumCount] is { } sample ? sample[..Math.Min(7, sample.Length)] : Groove.DrumNames[drum];
@@ -43,15 +43,18 @@ public abstract class StepWidget(int step, int x, int y, int w, int h, int secti
 {
     public int Step { get; } = step;
     protected static Pattern Shown(DrawContext c) => c.App.EditPattern;
-    protected bool Playing(DrawContext c) => c.App.Engine.Groove.Step == Step && c.App.Engine.Groove.PlayingPattern == (int)c.App.Get(ParamId.Pattern);
-    /// <summary>False for steps past the LENGTH setting.</summary>
-    protected bool Used(DrawContext c) => Step <= (int)c.App.Get(ParamId.GrooveLength);
+    /// <summary>The instrument the step belongs to.</summary>
+    protected virtual int Track => 0;
+    protected bool Playing(DrawContext c) => c.App.Engine.Groove.TickOf(Track) is >= 0 and var t && (Shown(c).IsOwn(Track) ? t / Groove.TicksPerStep : c.App.Engine.Groove.Step) == Step && c.App.Engine.Groove.PlayingPattern == (int)c.App.Get(ParamId.Pattern);
+    /// <summary>False for steps past the LENGTH setting, or past the end of an instrument with its own time signature.</summary>
+    protected bool Used(DrawContext c) => Shown(c).IsOwn(Track) ? Step * Groove.TicksPerStep < Shown(c).EndOf(Track) : Step <= (int)c.App.Get(ParamId.GrooveLength);
 }
 
 /// <summary>One drum step.</summary>
 public sealed class DrumCell(int drum, int step, int x, int y, int h, int section) : StepWidget(step, x, y, 3, h, section)
 {
     public int Drum { get; } = drum;
+    protected override int Track => Drum;
 
     public override void Draw(DrawContext c)
     {
@@ -80,6 +83,7 @@ public sealed class DrumCell(int drum, int step, int x, int y, int h, int sectio
 public sealed class NoteCell(int line, int step, int x, int y, int section) : StepWidget(step, x, y, 6, 2, section)
 {
     public int Line { get; } = line;
+    protected override int Track => Groove.LineTrack(Line);
 
     public override void Draw(DrawContext c)
     {

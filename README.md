@@ -107,6 +107,10 @@ clock), Lines, Roll, Song, Play and Mix.
   note to choose it and again to remove it, drag it to move, drag its end to stretch. Drag an empty place, or the strip on top, to look around.
   While playing it shows every part; tap one to change it. Up to four notes of a line can start together; they also end together.
 - **1, 2 or 4 bars** (Roll and Beat): how long the pattern is. Making it longer repeats what is there. In a song, give a slot as many bars as its pattern.
+- **Time signatures**: tap the 4/4 beside a drum's name (Beat), above the notes (Lines) or on the Roll, or see them all under Beat > Clock. Each drum,
+  sample and line can have its own, from 2/4 to 15/16, and then goes round at its own length against the others at the same tempo. It is the same
+  in all four patterns, and every instrument starts from its first beat when another pattern comes on. A pattern holds at most three bars of 5/4,
+  two of 6/4, 7/4, 11/8 or 12/8. On Windows and Linux they play but can't be changed.
 - **Drop in** (Roll): ready-made beats, fills, basslines, melodies and chords in your key, at the bar you choose; **Repeat** fills the rest of the
   pattern. **Select**, drag, then **Save** keeps your own piece under **Mine**, for every preset.
 - **Kits** and **Sounds** (Beat, Lines, Drones) are ready-made sounds for all drums, one drum, a line or one drone. **Random** beside a drum's name

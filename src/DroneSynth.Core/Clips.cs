@@ -14,27 +14,38 @@ public sealed record Clip(string Name, string Note, int Length, IReadOnlyList<(i
     {
         var hits = new List<(int, int, Hit)>();
         var notes = new List<(int, NoteStep)>();
-        for (int t = from; t < Math.Min(to, p.End); t++)
+        for (int t = from; t < Math.Min(to, p.Span(line)); t++)
             if (line >= 0) { if (!p.Ticks[line, t].IsRest) notes.Add((t - from, p.Ticks[line, t])); }
-            else for (int d = 0; d < Groove.RowCount; d++) if (p.Hits[d, t] != Hit.Off) hits.Add((t - from, d, p.Hits[d, t]));
+            else for (int d = 0; d < Groove.RowCount; d++) if (t < p.EndOf(d) && p.Hits[d, t] != Hit.Off) hits.Add((t - from, d, p.Hits[d, t]));
         return new(name, "Yours", to - from, hits, notes);
     }
 
     /// <summary>
     /// Replaces what is there with the clip. A clip that runs past the end makes the pattern longer, up to four bars. Drums go on the drum
-    /// rows, notes on the line. With <paramref name="fill"/> it repeats until the end of the pattern.
+    /// rows, notes on the line. With <paramref name="fill"/> it repeats until the end of the pattern. On an
+    /// instrument with its own time signature each bar of the clip starts on a bar of the instrument.
     /// </summary>
     public void PutInto(Pattern p, int line, int at, bool fill = false)
     {
-        if (at + Length > p.End) p.SetBars((at + Length + Groove.Ticks - 1) / Groove.Ticks);
-        for (int start = at; start < p.End; start += Length)
+        int[] tracks = IsDrums ? [.. Enumerable.Range(0, Groove.RowCount)] : [Groove.LineTrack(line)];
+        bool Barwise(int track) => p.IsOwn(track) && Length % Groove.Ticks == 0;
+        int LengthOn(int track) => Barwise(track) ? Length / Groove.Ticks * p.MeterOf(track).Bar : Length;
+        int StartOn(int track) => IsDrums && p.IsOwn(track) && at % Groove.Ticks == 0 ? at / Groove.Ticks * p.MeterOf(track).Bar : at;
+        while (p.Bars < Groove.MaxBars && tracks.Any(track => StartOn(track) + LengthOn(track) > p.EndOf(track))) p.SetBars(p.Bars * 2);
+
+        foreach (int track in tracks)
         {
-            for (int t = start; t < Math.Min(start + Length, p.End); t++)
-                if (IsDrums) for (int d = 0; d < Groove.RowCount; d++) p.Hits[d, t] = Hit.Off;
-                else p.Ticks[line, t] = default;
-            foreach (var (tick, row, hit) in Hits) if (start + tick < p.End) p.Hits[row, start + tick] = hit;
-            foreach (var (tick, note) in Notes) if (start + tick < p.End) p.Ticks[line, start + tick] = note;
-            if (!fill) return;
+            int end = p.EndOf(track), length = LengthOn(track), bar = p.MeterOf(track).Bar;
+            // Where something in the clip goes, counted from the clip's start, or -1 when the instrument's bar is too short for it.
+            int Place(int tick) => !Barwise(track) ? tick : tick % Groove.Ticks < bar ? tick / Groove.Ticks * bar + tick % Groove.Ticks : -1;
+            for (int start = StartOn(track); start < end; start += length)
+            {
+                for (int t = start; t < Math.Min(start + length, end); t++)
+                    if (IsDrums) p.Hits[track, t] = Hit.Off; else p.Ticks[line, t] = default;
+                foreach (var (tick, row, hit) in Hits) if (row == track && Place(tick) is >= 0 and var to && start + to < end) p.Hits[row, start + to] = hit;
+                foreach (var (tick, note) in Notes) if (Place(tick) is >= 0 and var to && start + to < end) p.Ticks[line, start + to] = note;
+                if (!fill) break;
+            }
         }
     }
 

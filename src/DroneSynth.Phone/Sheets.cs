@@ -41,6 +41,7 @@ public sealed partial class PhoneApp
             case Sheet.Key: Title(head, _app.ActiveScale > 0 || _app.Get(ParamId.Scale) > 0 ? _app.KeyName : "Key"); KeySheet(r); break;
             case Sheet.Library: Title(head, "Drop in"); LibrarySheet(r); break;
             case Sheet.Tones: Title(head, _toneTitle); TonesSheet(r); break;
+            case Sheet.Meter: Title(head, _meterTrack < 0 ? "Time signatures" : $"{TrackName(_meterTrack)} time signature"); MeterSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }

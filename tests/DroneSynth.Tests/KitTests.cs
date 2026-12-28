@@ -337,4 +337,130 @@ public sealed class KitTests : IDisposable
         app.RollDrum(1, 9);
         Assert.Equal(2, app.HitsIn(1, 8)); app.RollDrum(1, 9); Assert.Equal(4, app.HitsIn(1, 8)); app.RollDrum(1, 9); Assert.Equal(1, app.HitsIn(1, 8));
     }
+
+    // ---- Time signatures ------------------------------------------------------------------------------------
+
+    private static int M(string name) => Meter.Find(name);
+
+    [Theory]
+    [InlineData("3/4", 1.2f)]
+    [InlineData("7/8", 1.4f)]
+    [InlineData("5/4", 2f)]
+    [InlineData("Bar", 1.6f)]
+    public void ADrumGoesRoundAtItsOwnLength(string meter, float seconds)
+    {
+        var p = Quiet();
+        p.Groove[0].Drums[Groove.Rim, 0] = Core.Hit.On;
+        p.Groove.SetMeter(Groove.Rim, M(meter));
+        var x = Run(Warm(p), 6.3f);
+        var hits = new List<float>();
+        for (int i = 0; i < x.Length; i += 480)
+            if (Peak(x.AsSpan(i, 480)) > 0.02f && (hits.Count == 0 || i / 48000f - hits[^1] > 0.5f)) hits.Add(i / 48000f);
+        Assert.Equal((int)(6.25f / seconds) + 1, hits.Count);
+        for (int i = 1; i < hits.Count; i++) Assert.InRange(hits[i] - hits[0], i * seconds - 0.03f, i * seconds + 0.03f);
+    }
+
+    [Fact]
+    public void ALineRunsAgainstTheDrumsAndStartsAgainWithANewPattern()
+    {
+        var p = Quiet();
+        p.Groove.SetMeter(Groove.LineTrack(1), M("3/4"));
+        var e = Warm(p);
+        Run(e, 1.65f); // just into the second bar
+        Assert.InRange(e.Groove.TickOf(Groove.Kick), 0, 5);
+        Assert.InRange(e.Groove.TickOf(Groove.LineTrack(1)), 16, 21);
+        e.SetParam(ParamId.Pattern, 1);
+        Run(e, 1.6f);
+        Assert.Equal(1, e.Groove.PlayingPattern);
+        Assert.InRange(e.Groove.TickOf(Groove.LineTrack(1)), 0, 6);
+    }
+
+    [Fact]
+    public void SignaturesAreSavedAndLongBarsKeepTheirLastBeat()
+    {
+        var p = new Patch();
+        p.Groove.SetMeter(Groove.Hat, M("5/4"));
+        p.Groove.SetMeter(Groove.LineTrack(0), M("7/8"));
+        p.Groove[2].SetBars(4);
+        p.Groove[0].Hits[Groove.Hat, 76] = Core.Hit.Accent;
+        p.Groove[2].Hits[Groove.Hat, 239] = Core.Hit.On;
+        p.Groove[2].Ticks[0, 220] = new(40, Length: 4);
+        foreach (var q in new[] { Patch.FromJson(p.ToJson()), p.Clone() })
+        {
+            Assert.Equal("5/4", q.Groove[1].MeterOf(Groove.Hat).Name);
+            Assert.Equal(240, q.Groove[2].EndOf(Groove.Hat)); // three bars of 5/4 are the most that fit
+            Assert.Equal(224, q.Groove[2].Span(0));
+            Assert.Equal(Core.Hit.Accent, q.Groove[0].Hits[Groove.Hat, 76]);
+            Assert.Equal(Core.Hit.On, q.Groove[2].Hits[Groove.Hat, 239]);
+            Assert.Equal(40, q.Groove[2].Ticks[0, 220].Note);
+            Assert.False(q.Groove[0].IsOwn(Groove.Kick));
+        }
+    }
+
+    [Fact]
+    public void TryingSignaturesLosesNothingAndUndoGoesBack()
+    {
+        var app = new Controller(new SynthEngine(), new PresetStore(_dir));
+        app.Load(PresetStore.Factory.First(f => f.Name == "NIGHT TRAIN"));
+        app.SetBars(2);
+        string before = app.EditPattern.DrumText(Groove.Hat);
+        foreach (string m in new[] { "2/4", "5/16", "7/4", "3/4" }) app.SetMeter(Groove.Hat, M(m));
+        Assert.Equal(before[..12] + before[16..28], app.EditPattern.DrumText(Groove.Hat)); // each bar keeps its first three beats
+        app.SetMeter(Groove.Hat, 0);
+        Assert.Equal(before, app.EditPattern.DrumText(Groove.Hat));
+        app.Undo();
+        Assert.Equal("3/4", app.EditPattern.MeterOf(Groove.Hat).Name);
+    }
+
+    [Fact]
+    public void LongerPatternsAndClipsFollowTheInstrumentsBars()
+    {
+        var g = new Groove();
+        g.SetMeter(Groove.Ride, M("3/4"));
+        g.SetMeter(Groove.LineTrack(2), M("3/4"));
+        var p = g[0];
+        p.Drums[Groove.Ride, 0] = p.Drums[Groove.Kick, 0] = Core.Hit.On;
+        p.SetBars(2);
+        Assert.Equal("x...........x...........", p.DrumText(Groove.Ride));
+        Assert.Equal(Core.Hit.On, p.Drums[Groove.Kick, 16]);
+        int four = Array.FindIndex(ClipLibrary.All, c => c.Name == "1 6 3 7");
+        ClipLibrary.Make(four, 2, 3, 9).PutInto(p, 2, 0);
+        Assert.Equal(4, p.Bars);
+        for (int bar = 0; bar < 4; bar++) Assert.False(p.Ticks[2, bar * 48].IsRest);
+    }
+
+    [Fact]
+    public void RandomPartsFitEverySignature()
+    {
+        for (int m = 0; m < Meter.All.Length; m++)
+            for (int bars = 1; bars <= 4; bars *= 2)
+            {
+                var g = new Groove();
+                g[0].SetBars(bars);
+                for (int t = 0; t < Groove.TrackCount; t++) g.SetMeter(t, m);
+                var r = new Random(m);
+                for (int i = 0; i < 5; i++)
+                {
+                    GrooveMaker.Beat(r, g[0]);
+                    for (int d = 0; d < Groove.RowCount; d++) GrooveMaker.Drum(r, g[0], d);
+                    GrooveMaker.Lines(r, g[0], 3, 9);
+                }
+                for (int l = 0; l < 3; l++) Assert.Contains(Enumerable.Range(0, g[0].Span(l)), t => !g[0].Ticks[l, t].IsRest);
+                for (int d = 0; d < Groove.RowCount; d++) for (int t = g[0].EndOf(d); t < Groove.MaxTicks; t++) Assert.Equal(Core.Hit.Off, g[0].Hits[d, t]);
+            }
+    }
+
+    [Fact]
+    public void RecordingLandsInTheInstrumentsOwnBar()
+    {
+        var p = Quiet();
+        p.Groove.SetMeter(Groove.Rim, M("3/4"));
+        p[ParamId.LiveRecord] = 1;
+        var e = Warm(p);
+        Run(e, 1.61f); // sixteen sixteenths: the fifth of its second time round
+        e.Groove.Strike(Groove.Rim);
+        Run(e, 0.05f);
+        Assert.True(e.Groove.Recorded.TryDequeue(out var n));
+        Assert.Equal(16, n.Tick);
+    }
 }

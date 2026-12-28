@@ -208,6 +208,46 @@ public sealed class PhoneTests : IDisposable
     }
 
     [Fact]
+    public void AnInstrumentGetsItsOwnTimeSignature()
+    {
+        Go(2, 0);
+        Tap("row:3"); Tap("meter"); Tap($"meter:{Meter.Find("3/4")}"); Tap("close");
+        Assert.Equal(48, _app.EditPattern.EndOf(Groove.Hat));
+        Assert.Equal(64, _app.EditPattern.EndOf(Groove.Kick));
+        var steps = Area("steps");
+        var was = _app.EditPattern.Drums[Groove.Hat, 11];
+        Tap(new SKPoint(steps.Right - 8, steps.Bottom - 8)); // the twelfth step is the last
+        Assert.NotEqual(was, _app.EditPattern.Drums[Groove.Hat, 11]);
+
+        Go(2, 2);
+        Tap("meters"); Tap($"track:{Groove.LineTrack(1)}"); Tap($"meter:{Meter.Find("5/4")}"); Tap("meter-list"); Tap("close");
+        Assert.Equal(80, _app.EditPattern.Span(1));
+        Go(3, 1);
+        Tap("part:1"); Tap("note:3");
+        Assert.False(_app.EditPattern.Notes[1, 19].IsRest);
+        Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id == "note:4");
+        Go(4, 1 + 1);
+        Tap("meter"); Tap("meter:0"); Tap("close");
+        Assert.Equal(64, _app.EditPattern.Span(1));
+    }
+
+    [Fact]
+    public void EveryPageDrawsWithEverySignature()
+    {
+        for (int m = 0; m < Meter.All.Length; m++)
+        {
+            for (int t = 0; t < Groove.TrackCount; t++) _app.SetMeter(t, t % 3 == 0 ? m : (m + t) % Meter.All.Length);
+            _app.SetBars(m % 2 == 0 ? 4 : 1);
+            _app.Set(ParamId.Play, m % 2);
+            for (int i = 0; i < 8; i++) _app.Engine.Process(new float[9600]);
+            for (int t = 0; t < 4; t++) { Go(4, t); if (t < 3) Go(3, t); }
+            Go(2, 0);
+            for (int d = 0; d < Groove.DrumCount; d++) Tap($"row:{d}");
+            Go(2, 1);
+        }
+    }
+
+    [Fact]
     public void PartsAreCopiedSavedAndDroppedIn()
     {
         _app.EditPattern.Line(0, "33 - 36 - - - - - - - - - - - - -");

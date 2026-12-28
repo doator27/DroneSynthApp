@@ -46,6 +46,7 @@ public sealed class GrooveEngine
     private int _barIn = -1, _chainAt;          // which bar of the pattern, and which pattern of the loop
     private readonly int[] _skipHit = [.. Enumerable.Repeat(-1, Groove.RowCount)];
     private readonly int[] _skip = [-1, -1, -1]; // a 64th already heard live
+    private int _run;                                  // 64ths since this pattern came on, for instruments with their own time signature
     private int _sub;                                  // 64ths into the current sixteenth
     private double _stepStart, _stepTime = 1;          // when the sixteenth began and how long it lasts, with swing
     private readonly int[] _ends = new int[Groove.LineCount], _held = new int[Groove.LineCount]; // 64ths until a held note ends, and its full length
@@ -78,6 +79,9 @@ public sealed class GrooveEngine
     /// <summary>The 64th of the pattern playing now, or -1 when stopped.</summary>
     public int Tick => _playing && _step >= 0 ? At : -1;
     private int At => (Math.Max(0, _barIn) * Groove.Steps + _step) * Groove.TicksPerStep + _sub;
+    /// <summary>The 64th an instrument is playing now, or -1 when stopped. Those with their own time signature go round at their own length.</summary>
+    public int TickOf(int track) => _playing && _step >= 0 ? AtOf(track) : -1;
+    private int AtOf(int track) => _groove[_pattern] is var p && p.IsOwn(track) ? Math.Max(0, _run) % p.EndOf(track) : At;
     /// <summary>Which bar of the pattern is playing.</summary>
     public int PatternBar => Math.Max(0, _barIn);
     /// <summary>Which pattern is playing.</summary>
@@ -106,7 +110,7 @@ public sealed class GrooveEngine
             (_position, _next, _bar, _step, _songAt, _songLeft, _arpTick, _arpCount, _parts) = (0, 0, -1, -1, -1, 0, -1, 0, Parts.All);
             Array.Fill(_skip, -1);
             Array.Fill(_skipHit, -1);
-            (_barIn, _chainAt) = (-1, 0);
+            (_barIn, _chainAt, _run) = (-1, 0, -1);
             _taking.Clear();
             for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0) { _ends[l] = 0; EndNote(l); }
             if (!play && _arpSounding) StopArp();
@@ -211,6 +215,7 @@ public sealed class GrooveEngine
         {
             _step = 0;
             _bar++;
+            int before = _pattern;
             // Pattern changes wait for the start of a bar.
             int chain = (int)p[(int)ParamId.Chain];
             if (chain == 4) { if (!NextSongBar(p)) return; }
@@ -223,6 +228,7 @@ public sealed class GrooveEngine
                 _barIn = done || next != _pattern ? 0 : _barIn + 1;
                 (_pattern, _parts, _songAt) = (next, Parts.All, -1);
             }
+            if (_pattern != before) _run = -1;
             if (_parts is Parts.Drums or Parts.Drones || IsEmpty(_groove[_pattern], _arpLine)) _arpCount = 0;
         }
         StartTick(p);
@@ -239,11 +245,12 @@ public sealed class GrooveEngine
     /// <summary>Plays the drums on this 64th, and ends and starts the lines' notes.</summary>
     private void StartTick(float[] p)
     {
-        int tick = At;
+        _run = (_run + 1) & int.MaxValue;
         var pattern = _groove[_pattern];
         for (int d = 0; d < Groove.RowCount && _parts != Parts.Drones; d++)
         {
             if (_parts == Parts.Lines && d < Groove.DrumCount) continue;
+            int tick = AtOf(d);
             bool heard = _skipHit[d] == tick;
             if (heard) _skipHit[d] = -1;
             var hit = pattern.Hits[d, tick];
@@ -254,6 +261,7 @@ public sealed class GrooveEngine
         if (_parts is not (Parts.All or Parts.Lines)) return;
         for (int l = 0; l < Groove.LineCount; l++)
         {
+            int tick = AtOf(Groove.LineTrack(l));
             bool heard = _skip[l] == tick;
             if (heard) _skip[l] = -1;
             if (heard || (_keyLine == l && _keys.Count > 0)) continue; // your own playing comes first
@@ -279,7 +287,7 @@ public sealed class GrooveEngine
 
     private static bool IsEmpty(Pattern p, int line)
     {
-        for (int i = 0; i < p.End; i++) if (!p.Ticks[line, i].IsRest) return false;
+        for (int i = 0; i < p.Span(line); i++) if (!p.Ticks[line, i].IsRest) return false;
         return true;
     }
 
@@ -369,6 +377,8 @@ public sealed class GrooveEngine
         // A bar may have fewer than sixteen steps, so count within the bars that play and then find the place in the pattern.
         int bar = _length * Groove.TicksPerStep, all = bar * _groove[_pattern].Bars;
         int within = (PatternBar * bar + _step * Groove.TicksPerStep + into + all) % all, tick = within / bar * Groove.Ticks + within % bar;
+        int track = r.Row >= 0 ? r.Row : Groove.LineTrack(r.Line);
+        if (_groove[_pattern] is var own && own.IsOwn(track)) tick = Math.Max(0, _run - _sub + into) % own.EndOf(track);
         bool ahead = into > now - (_next - 1) * Groove.TicksPerStep; // still to come, but sounding already
         if (r.Row >= 0)
         {

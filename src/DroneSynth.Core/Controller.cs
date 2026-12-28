@@ -390,6 +390,29 @@ public sealed class Controller : IDisposable
         Say($"Pattern {PatternName(Get(ParamId.Pattern))} is now {bars} bar{(bars > 1 ? "s" : "")} long");
     }
 
+    private (int Track, Patch From, string Left)? _meterFrom;
+    /// <summary>
+    /// Gives a drum row or synth line its own time signature in every pattern, or with 0 the shared bar. Trying several in a row starts from
+    /// the music as it was each time, so passing through a short one loses nothing.
+    /// </summary>
+    public void SetMeter(int track, int meter)
+    {
+        var groove = Patch.Groove;
+        if (groove.MeterOf(track) == meter) return;
+        string Music(Groove g) => string.Join('|', Enumerable.Range(0, Groove.PatternCount).Select(i => $"{g[i].Bars} {(track < Groove.RowCount ? g[i].DrumText(track) : g[i].LineText(track - Groove.RowCount))}")) + g.MeterOf(track);
+        var from = _meterFrom is { } m && m.Track == track && m.Left == Music(groove) ? m.From : Patch.Clone();
+        Edit(_ =>
+        {
+            groove.SetMeter(track, from.Groove.MeterOf(track), false);
+            for (int i = 0; i < Groove.PatternCount; i++)
+                for (int t = 0; t < Groove.MaxTicks; t++)
+                    if (track < Groove.RowCount) groove[i].Hits[track, t] = from.Groove[i].Hits[track, t];
+                    else groove[i].Ticks[track - Groove.RowCount, t] = from.Groove[i].Ticks[track - Groove.RowCount, t];
+            groove.SetMeter(track, meter);
+        });
+        _meterFrom = (track, from, Music(groove));
+    }
+
     /// <summary>A ready-made clip in the chosen key.</summary>
     public Clip LibraryClip(int index, int line) => ClipLibrary.Make(index, line, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot));
 
