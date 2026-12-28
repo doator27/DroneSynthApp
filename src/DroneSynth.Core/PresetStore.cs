@@ -14,6 +14,9 @@ public sealed class AppSettings
     /// <summary>Phone: the chosen visualizer, and whether they take turns.</summary>
     public string Visualizer { get; set; } = "Wave";
     public bool VisualizerChanges { get; set; }
+    /// <summary>Computer: the text-mode front panel instead of the modern interface, and how large the modern one is drawn.</summary>
+    public bool ClassicPanel { get; set; }
+    public float Zoom { get; set; } = 1f;
 }
 
 /// <summary>Built-in sounds plus the user's presets, last session and settings on disk.</summary>

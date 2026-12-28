@@ -20,7 +20,7 @@ public sealed partial class PhoneApp
         float width = Math.Min(screen.Width - safe.Left - safe.Right, _sheet == Sheet.Wave && _wide ? 860 : 520), top = safe.Top + 12, room = screen.Height - top - safe.Bottom;
         float height = Math.Min(room, _sheet switch
         {
-            Sheet.More => _updates is null ? 380 : 540,
+            Sheet.More => Computer ? 460 : _updates is null ? 380 : 540,
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
@@ -48,6 +48,7 @@ public sealed partial class PhoneApp
             case Sheet.Mood: Title(head, "Mood"); MoodSheet(r); break;
             case Sheet.Genre: Title(head, "Genre"); GenreSheet(r); break;
             case Sheet.Wave: Title(head, $"{Waves.Parts[_wavePart]} wave"); WaveSheet(r); break;
+            case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }
@@ -60,7 +61,7 @@ public sealed partial class PhoneApp
         var parts = _updates is null ? [r] : r.Share(false, 10, 1.55f, 1);
         bool recording = _app.Engine.Recorder is not null, live = _app.Aux?.Enabled == true;
         void Item(int i, string id, string text, Action tap, SKColor? on = null, bool close = true) =>
-            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, 4, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
+            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, Computer ? 6 : 4, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
         Item(0, "random", "Random sound", _app.Randomize);
         Item(1, "record", recording ? "Stop recording" : "Record", _app.ToggleRecording, recording ? Theme.Danger : null);
         Item(2, "save", "Save preset", AskSave);
@@ -74,6 +75,13 @@ public sealed partial class PhoneApp
                 if (free) _app.Say("The battery saver leaves this app alone, so it can go on playing with the screen off");
                 else _host.AskToRunFreely();
             }, free ? null : Theme.Motion);
+        if (Computer)
+        {
+            Item(7, "keyboard", "Keys and mouse", () => Open(Sheet.Keys));
+            Item(8, "fullscreen", "Full screen", _host.ToggleFullScreen);
+            Item(9, "folder", "Open files folder", _host.OpenFolder);
+            Item(10, "classic", "Classic panel", _host.ShowClassicPanel);
+        }
         if (_updates is null) return;
         var b = parts[1];
         if (_host.AudioDetail is { Length: > 0 } sound) _kit.Text(sound, b.CutBottom(20), 12, Theme.Muted, align: -1);

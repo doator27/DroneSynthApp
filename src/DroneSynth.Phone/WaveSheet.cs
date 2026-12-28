@@ -48,7 +48,7 @@ public sealed partial class PhoneApp
             _kit.Canvas.DrawPath(path, _kit.Stroke(c.WithAlpha(60), 7));
             _kit.Canvas.DrawPath(path, _kit.Stroke(c, 2.5f));
         }
-        if (option < Waves.FirstMine && !_kit.IsHeld("wave-board")) _kit.Text("Draw here with a finger", new(board.Left, board.Bottom - 18, board.Right, board.Bottom), 12, Theme.Muted);
+        if (option < Waves.FirstMine && !_kit.IsHeld("wave-board")) _kit.Text(Word("Draw here with a finger"), new(board.Left, board.Bottom - 18, board.Right, board.Bottom), 12, Theme.Muted);
 
         // The finger draws from where it was to where it is, however fast it moves.
         (float X, float Y) At(SKPoint p) => (Math.Clamp((p.X - board.Left) / board.Width, 0, 1), Math.Clamp((board.MidY - p.Y) / board.Height * 2, -1, 1));

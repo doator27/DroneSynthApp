@@ -13,6 +13,8 @@ public sealed class SynthPanel : ScreenSurface
     {
         public Action? ToggleFullScreen { get; init; }
         public Action? Quit { get; init; }
+        /// <summary>Goes to the modern interface.</summary>
+        public Action? ChangeLook { get; init; }
         /// <summary>Asks for text with the platform's own keyboard: title, starting text, result (null = cancelled).</summary>
         public Func<string, string, Task<string?>>? AskText { get; init; }
     }
@@ -499,6 +501,7 @@ public sealed class SynthPanel : ScreenSurface
     private void HandleKey(Keys key, char character, bool shift, bool ctrl)
     {
         if (ctrl && key == Keys.Q) { _host.Quit?.Invoke(); return; }
+        if (ctrl && key == Keys.L) { _host.ChangeLook?.Invoke(); return; }
         if (key == Keys.F11) { _host.ToggleFullScreen?.Invoke(); return; }
         if (key == Keys.F12) { _app.ToggleMute(); return; }
         if (key == Keys.F5) { _app.ToggleRecording(); return; }
@@ -900,6 +903,7 @@ public sealed class SynthPanel : ScreenSurface
         "  Enter                             use a switch, button or jack",
         "  F6                                play notes with the letter keys",
         "  Ctrl+Z  Ctrl+S  Ctrl+Q            undo / save preset / quit",
+        "  Ctrl+L                            the modern look, and back",
         "",
         "GOOD TO KNOW",
         "  The drones never stop. Notes only move their pitch; middle C",

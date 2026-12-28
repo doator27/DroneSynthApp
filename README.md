@@ -1,8 +1,8 @@
 # Drone Synth
 
-A software drone synthesizer with a DOS text-mode front panel, modelled on the controls and ranges of the
-Stylophone CPM DS-2. Written in C# with [SadConsole](https://sadconsole.com/). Runs on Windows and Linux, and on
-Android with a touch interface of its own.
+A software drone synthesizer modelled on the controls and ranges of the Stylophone CPM DS-2, with drums, synth lines,
+a piano roll, a mixer and endless music. Written in C#. Runs on Windows, Linux and Android with the same interface and
+features. On a computer there is also a classic DOS text-mode front panel, made with [SadConsole](https://sadconsole.com/).
 
 This is an independent project, not affiliated with or endorsed by Dubreq/Stylophone.
 
@@ -34,7 +34,8 @@ dotnet publish src/DroneSynth.Desktop -c Release -r win-x64 --self-contained \
 Presets, recordings and settings are kept in `%APPDATA%\DroneSynth` (Windows) or `~/.config/DroneSynth` (Linux).
 Start with `--data <folder>` to use another place.
 
-`--compact --touch` suits small touch screens on a computer.
+`--classic` or `--modern` picks the look for one run, `--compact --touch` gives the classic panel for small touch screens, and
+`--software` draws the modern look without the graphics card.
 
 The Android app is built separately, with the .NET 10 SDK, `dotnet workload install android` and the Android SDK:
 
@@ -64,6 +65,19 @@ The app can only see releases while the repository is public.
 
 ## Controls
 
+### On a computer
+
+The same pages as on the phone, down the left side; everything under [On a phone](#on-a-phone) works here with the mouse. F1 lists all keys.
+
+- **Mouse:** drag a knob, or turn it with the wheel (Shift = fine). Double-click resets it; right-click opens fine control and MIDI linking. In the piano roll,
+  right-click removes a note, the wheel moves up and down and Shift+wheel sideways. Drop WAV files on the window to add them to your samples.
+- **Keyboard:** Z-M and Q-P play notes, `[` `]` change octave, Space plays and stops. Ctrl+1-8 go to a page, Tab to the next tab. Arrows choose a control, +/- and
+  PgUp/PgDn turn it, Enter presses it, Del resets it. Ctrl+Z undo, Ctrl+S save, F10 visualizer, F11 full screen, Ctrl and +/- make everything larger or smaller.
+- **Classic panel:** three dots > Classic panel, or Ctrl+L. Ctrl+L goes back. The sound stops for a moment while it changes. It has the DS-2 panel, drums, lines,
+  sampler and song; the newer features are only in the modern look.
+
+### Classic panel
+
 | Mouse | |
 |---|---|
 | Drag a knob up/down, or scroll | Adjust (Shift = fine) |
@@ -84,6 +98,7 @@ The app can only see releases while the repository is public.
 | F1-F12 | Help, presets, save, random, record, play keys, MIDI learn, cables, live input, display, full screen, mute |
 | F6, then Z-M and Q-P | Play notes; `[` `]` change octave |
 | Ctrl+Z, Ctrl+S, Ctrl+Q | Undo, save preset, quit |
+| Ctrl+L | The modern look |
 
 ### On a phone
 
@@ -99,7 +114,7 @@ clock), Lines, Roll, Song, Play and Mix.
 - **LFO speed** (Motion > LFO): **Same** runs both LFOs in step at one speed, **Free** gives LFO II its own over the same 0.02-70 Hz, and **Ratio** runs
   LFO II a number of times as fast as LFO I: pick a common one, turn the knob, or tap Type for any from 1/16 to 16, such as 1.5 or 3/2. It follows when LFO I's
   speed changes. Choosing Ratio gives Drone I to LFO I and Drone II to LFO II. The LFO speed and restart cables move both. On the panel these are LFO SYNC and
-  RATE II; the ratio's number is set on the phone.
+  RATE II; the ratio's number is set in the modern look.
 - **Note lengths** on Lines: drag a note sideways to stretch it, from a 64th up to a whole bar, or use − and + at the top right. A stretched note
   holds its level and then ends; **Fade** lets it die away by Decay as before. Drag up or down for the pitch.
 - **1/16, 1/32, 1/64** sets the grid of the note page and of recording. On the finer ones the numbers beside it choose which part of the bar you
@@ -119,7 +134,7 @@ clock), Lines, Roll, Song, Play and Mix.
   It plays over your sound without changing your knobs or patterns, follows the mixer and what you have switched off, and goes on with the screen off.
   You can load other presets, play along and record meanwhile. Stop ends it. It can only be started on a phone.
 - **Any wave, anywhere**: tap Wave on a drone or line (the button shows the wave's name once you've chosen one), or on an LFO, and draw one cycle with a finger, or pick
-  one of 18 shapes. All shapes and your eight drawings work on both drones, bass, lead, chords and both LFOs. Drawings are saved in presets. (Drawing is on the phone; the desktop app plays them.)
+  one of 18 shapes. All shapes and your eight drawings work on both drones, bass, lead, chords and both LFOs. Drawings are saved in presets. (The classic panel plays them but can't draw them.)
 - **Genre** (Song > Endless) picks the kind of music. Ambient is the slow, drifting music from before. Western: Rock, Blues, Jazz, Country, Funk,
   Hip-hop, Classical, House, Techno, Trance, Drum & bass, Gabber and Synthwave. Around the world: Reggae, Dub, Irish jig and reel, Gamelan,
   Hindustani, Flamenco, Arabic, Klezmer, Bossa nova, Salsa, Afrobeat, Kora, Ethio-jazz and Japanese. Each has its own rhythm, bass, bar length,
@@ -199,8 +214,8 @@ MIDI with learn, clean/analog sound, live input to AUX IN, cable levels, and the
 | Project | |
 |---|---|
 | `DroneSynth.Core` | Sound engine, patches, presets, recorder. No dependencies |
-| `DroneSynth.UI` | Panel, input and displays. Uses SadConsole only, no desktop code |
-| `DroneSynth.Desktop` | Window, OpenAL audio, Windows and Linux MIDI |
+| `DroneSynth.UI` | Classic panel, input and displays. Uses SadConsole only, no desktop code |
+| `DroneSynth.Desktop` | Windows for both looks, OpenAL audio, Windows and Linux MIDI |
 | `DroneSynth.Phone` | The phone interface, drawn with SkiaSharp, and the update check |
 | `DroneSynth.Android` | Android app: hosts the phone interface, background playback, MIDI, installing updates |
 | `DroneSynth.Tests` | Pitch, filter, LFO, effects, safety, storage and layout checks |

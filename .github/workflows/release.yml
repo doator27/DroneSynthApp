@@ -83,20 +83,24 @@ jobs:
       - name: The Windows build starts and keeps running
         shell: pwsh
         run: |
-          $p = Start-Process app/DroneSynth.exe -ArgumentList '--data',"$pwd/data" -PassThru
-          Start-Sleep 25
-          if (Test-Path data/error.txt) { Get-Content data/error.txt; exit 1 }
-          if ($p.HasExited) { Write-Error "Exited with code $($p.ExitCode)"; exit 1 }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
-          $shot.Save("$pwd/windows.png")
-          # A copy in the log, readable without downloading the artifact
-          Write-Host "IMAGE windows $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/windows.png")))"
-          Stop-Process $p
+          foreach ($look in 'modern', 'software', 'classic') {
+            $p = Start-Process app/DroneSynth.exe -ArgumentList "--$look",'--data',"$pwd/data-$look" -PassThru -RedirectStandardError "$look.txt"
+            Start-Sleep 20
+            Get-Content "$look.txt"
+            if (Test-Path "data-$look/error.txt") { Get-Content "data-$look/error.txt"; exit 1 }
+            if ($p.HasExited) { Write-Error "The $look look exited with code $($p.ExitCode)"; exit 1 }
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
+            $shot.Save("$pwd/windows-$look.png")
+            # A copy in the log, readable without downloading the artifact
+            Write-Host "IMAGE windows-$look $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/windows-$look.png")))"
+            Stop-Process $p
+            Start-Sleep 2
+          }
       - uses: actions/upload-artifact@v4
-        with: { name: windows-check, path: windows.png }
+        with: { name: windows-check, path: windows-*.png }
 
   android:
     runs-on: ubuntu-latest

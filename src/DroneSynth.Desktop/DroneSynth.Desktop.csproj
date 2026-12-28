@@ -9,6 +9,11 @@
   <ItemGroup>
     <PackageReference Include="SadConsole.Host.MonoGame" Version="10.10.1" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
     <ProjectReference Include="../DroneSynth.UI/DroneSynth.UI.csproj" />
+    <ProjectReference Include="../DroneSynth.Phone/DroneSynth.Phone.csproj" />
+    <!-- Inter, under the SIL Open Font License: the same look on every computer. -->
+    <EmbeddedResource Include="Fonts/*.otf" LogicalName="%(Filename)" />
+    <None Include="Fonts/LICENSE.txt" Link="Inter-font-license.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

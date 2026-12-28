@@ -3,7 +3,7 @@ using SkiaSharp;
 
 namespace DroneSynth.Phone;
 
-/// <summary>What the interface needs from the phone.</summary>
+/// <summary>What the interface needs from the phone, or from the window it has on a computer.</summary>
 public interface IPhoneHost
 {
     /// <summary>Short state of the sound output, such as "48 kHz".</summary>
@@ -14,6 +14,13 @@ public interface IPhoneHost
     bool? RunsFreely => null;
     /// <summary>Asks Android for that.</summary>
     void AskToRunFreely() { }
+    /// <summary>On a computer, with a mouse and keyboard. The rest is only asked for there.</summary>
+    bool Computer => false;
+    void ToggleFullScreen() { }
+    /// <summary>Goes to the text-mode front panel.</summary>
+    void ShowClassicPanel() { }
+    /// <summary>Opens the folder with presets, samples and recordings.</summary>
+    void OpenFolder() { }
     /// <summary>Shows the keyboard and calls back with the text, unless cancelled.</summary>
     void AskText(string title, string text, Action<string> done);
 }
@@ -44,7 +51,7 @@ public sealed partial class PhoneApp
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;
@@ -88,15 +95,16 @@ public sealed partial class PhoneApp
         canvas.Clear(Theme.Back);
         var r = new SKRect(safe.Left, safe.Top, width - safe.Right, height - safe.Bottom);
         _wide = width > height;
+        _kit.Largest = _wide && Roomy(height) ? 64 : 44;
         if (_fullDisplay) FullDisplay(r);
         else
         {
             Navigation(_wide ? r.CutLeft(68) : r.CutBottom(62));
             r = r.Inset(10, 0);
             TopBar(r.CutTop(54));
-            if (!_wide && height > 740)
+            if (Roomy(height))
             {
-                var strip = r.CutTop(Math.Clamp(height * 0.11f, 84, 120));
+                var strip = r.CutTop(Math.Clamp(height * 0.11f, _wide ? 64 : 84, 120));
                 _display.Draw(_kit, strip, _display.Mode, Current.Color);
                 _kit.Zone(new("display", strip) { Tap = _ => OpenDisplay() });
                 r.Top += 4;
@@ -108,11 +116,16 @@ public sealed partial class PhoneApp
             Page(r);
         }
         // Over the display, or the top bar where there is none: never over the controls being used.
-        Toast(new(safe.Left, safe.Top + (!_wide && height > 740 && !_fullDisplay ? 58 : 4), width - safe.Right, height));
+        Toast(new(safe.Left, safe.Top + (Roomy(height) && !_fullDisplay ? 58 : 4), width - safe.Right, height));
         if (_updates?.State == UpdateState.Available && !_updateOffered) { _updateOffered = true; if (_sheet == Sheet.None) Open(Sheet.Update); }
         if (_sheet != Sheet.None) DrawSheet(new(0, 0, width, height), safe);
+        DrawFocus();
         _kit.Overlay?.Invoke();
+        if (_question is { } asked) DrawQuestion(new(0, 0, width, height), asked);
     }
+
+    /// <summary>Tall enough for a strip with the visualizer.</summary>
+    private bool Roomy(float height) => height > (_wide ? 560 : 740);
 
     private void ChooseTab(int i)
     {

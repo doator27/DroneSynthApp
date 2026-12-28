@@ -129,12 +129,15 @@ public sealed class Kit(Controller app, TouchInput touch)
         };
     }
 
+    /// <summary>The largest a knob gets, however much room there is.</summary>
+    internal float Largest = 44;
+
     public void Knob(SKRect r, ParamId id, string label, SKColor c)
     {
         var info = Params.Get(id);
         var all = r;
         // The knob and its words stay together in the middle of whatever room there is.
-        float radius = Math.Clamp(Math.Min(r.Width, r.Height - 36) / 2 - 5, 10, 44), spare = r.Height - 36 - 2 * radius - 12;
+        float radius = Math.Clamp(Math.Min(r.Width, r.Height - 36) / 2 - 5, 10, Largest), spare = r.Height - 36 - 2 * radius - 12;
         if (spare > 0) r = r.Inset(0, spare / 2);
         Text(label, r.CutBottom(16), 12, Theme.Muted);
         Text(Reading(id), r.CutBottom(18), 13, Theme.Text, true);

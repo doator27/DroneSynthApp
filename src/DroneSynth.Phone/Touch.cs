@@ -30,6 +30,8 @@ public sealed class Zone(string id, SKRect area)
     public Action<Finger>? Tap { get; init; }
     public Action? DoubleTap { get; init; }
     public Action? Long { get; init; }
+    /// <summary>The second mouse button. Without one it does what a long press does.</summary>
+    public Action<SKPoint>? Second { get; init; }
 }
 
 /// <summary>Finds what each finger touches and tells taps, double taps, long presses and drags apart.</summary>
@@ -48,11 +50,23 @@ public sealed class TouchInput
     public bool IsHeld(string id) => _fingers.Values.Any(f => f.Zone?.Id == id);
     public Finger? HeldBy(string id) => _fingers.Values.FirstOrDefault(f => f.Zone?.Id == id);
 
+    /// <summary>What a touch here would reach.</summary>
+    public Zone? At(SKPoint at) => _zones.LastOrDefault(z => z.Area.Contains(at));
+
+    /// <summary>Works a zone from the keyboard.</summary>
+    internal void Press(Zone z)
+    {
+        var f = new Finger { Zone = z, Start = new(z.Area.MidX, z.Area.MidY), At = new(z.Area.MidX, z.Area.MidY), DownAt = Clock() };
+        z.Down?.Invoke(f);
+        z.Up?.Invoke(f);
+        z.Tap?.Invoke(f);
+    }
+
     public void Down(int finger, SKPoint at)
     {
         Up(finger, at, true);
         var f = new Finger { Start = at, At = at, DownAt = Clock() };
-        f.Zone = _zones.LastOrDefault(z => z.Area.Contains(at));
+        f.Zone = At(at);
         _fingers[finger] = f;
         f.Zone?.Down?.Invoke(f);
     }

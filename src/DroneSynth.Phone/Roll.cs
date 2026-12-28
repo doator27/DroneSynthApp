@@ -142,7 +142,7 @@ public sealed partial class PhoneApp
         _kit.Button(r.Cell(1, 5, gap: 4), "range-copy", "Copy", () =>
         {
             if (!some) { _app.Say("Drag across the notes to select them"); return; }
-            if (Piece("Copied") is var clip && !Nothing(clip)) { _clip = clip; _app.Say("Copied. Tap a place, then Paste"); }
+            if (Piece("Copied") is var clip && !Nothing(clip)) { _clip = clip; _app.Say(Word("Copied. Tap a place, then Paste")); }
         });
         _kit.Button(r.Cell(2, 5, gap: 4), "range-paste", "Paste", () =>
         {
@@ -335,7 +335,7 @@ public sealed partial class PhoneApp
         (int Tick, int Row, SKRect Area)? Under(SKPoint at)
         {
             foreach (var b in blocks) if (b.Area.Contains(at)) return b;
-            foreach (var b in blocks) if (b.Area.Inset(-6, -1).Contains(at)) return b; // small ones are hard to hit
+            foreach (var b in blocks) if (b.Area.Inset(-6, -2).Contains(at)) return b; // small ones are hard to hit
             return null;
         }
         float perTick = a.Width / span;
@@ -346,6 +346,12 @@ public sealed partial class PhoneApp
         });
         _kit.Zone(new("roll", a)
         {
+            Second = at =>
+            {
+                if (_rollSelect || Under(at) is not { } b) return;
+                if (line < 0) _app.SetHit(b.Row, b.Tick, Hit.Off); else _app.SetTick(line, b.Tick, p.Ticks[line, b.Tick].Without(b.Row));
+                _chosen = (-1, 0);
+            },
             Down = f =>
             {
                 var hit = _rollSelect ? null : Under(f.At);
@@ -430,7 +436,7 @@ public sealed partial class PhoneApp
         bool endless = _app.Engine.Groove.PlayingPattern < 0;
         var p = endless ? _app.Engine.Groove.Current : _app.Patch.Groove[_app.Engine.Groove.PlayingPattern];
         IEnumerable<int> Heard(int line, NoteStep n) => endless ? n.All().Select(b => (int)b) : _app.Sounding(line, n); // endless music has a key of its own
-        _kit.Text(endless ? $"Endless music in {_app.Engine.Endless.KeyName}" : $"Pattern {(char)('A' + _app.Engine.Groove.PlayingPattern)}, everything. Tap a part to change it", head.Inset(4, 0), 13, Theme.Muted, align: -1);
+        _kit.Text(Word(endless ? $"Endless music in {_app.Engine.Endless.KeyName}" : $"Pattern {(char)('A' + _app.Engine.Groove.PlayingPattern)}, everything. Tap a part to change it"), head.Inset(4, 0), 13, Theme.Muted, align: -1);
         var drums = Groove.RowOrder.Reverse().Where(d => Enumerable.Range(0, p.EndOf(d)).Any(t => p.Hits[d, t] != Hit.Off)).ToArray();
         var areas = r.Share(false, 5, 0.7f, 0.8f, 0.6f, Math.Clamp(drums.Length / 8f, 0.5f, 1.4f));
         for (int i = 0; i < 4; i++)
@@ -539,7 +545,7 @@ public sealed partial class PhoneApp
             int at = i < bars ? i * DropBar : chosen;
             _kit.Button(place.Cell(i, n, gap: 4), $"place:{i}", i < bars ? $"Bar {i + 1}" : "My note", () => _dropAt = at, _dropAt == at ? c : null);
         }
-        if (_library.Count == 0) { _kit.Paragraph("Nothing here yet. In the piano roll tap Select, drag across the part you like, then tap Save.", r.Inset(4, 8), 15, Theme.Muted); return; }
+        if (_library.Count == 0) { _kit.Paragraph(Word("Nothing here yet. In the piano roll tap Select, drag across the part you like, then tap Save."), r.Inset(4, 8), 15, Theme.Muted); return; }
         List(r, _library.Count, (i, whole, seen) =>
         {
             var clip = _library[i];
@@ -570,7 +576,7 @@ public sealed partial class PhoneApp
 
     // ---- MIDI keyboards -------------------------------------------------------------------------------------
 
-    private void OpenMidi() { Open(Sheet.Midi); (_app.Midi as IWirelessMidi)?.Search(); }
+    private void OpenMidi() { Open(Sheet.Midi); if (Computer) _app.Midi?.Rescan(); (_app.Midi as IWirelessMidi)?.Search(); }
 
     private void MidiSheet(SKRect r)
     {
@@ -578,7 +584,7 @@ public sealed partial class PhoneApp
         var devices = _app.Midi?.Devices ?? [];
         bool lately = _app.LastMidi > 0 && Environment.TickCount64 - _app.LastMidi < 1000;
         _kit.Text(devices.Count == 0 ? "Nothing connected" : $"Connected: {string.Join(", ", devices)}", r.CutTop(22), 14, devices.Count > 0 ? Theme.Go : Theme.Muted, true, -1);
-        r.Top += _kit.Paragraph(lately ? "Receiving notes" : "USB keyboards connect by themselves. For Bluetooth, switch the keyboard on and tap it below.", r, 13, lately ? Theme.Go : Theme.Muted) + 8;
+        r.Top += _kit.Paragraph(lately ? "Receiving notes" : wireless is null ? "Plug a keyboard in, then open this again. To link one of its knobs, right-click a knob here." : "USB keyboards connect by themselves. For Bluetooth, switch the keyboard on and tap it below.", r, 13, lately ? Theme.Go : Theme.Muted) + 8;
         if (wireless is null) return;
         var tools = r.CutBottom(46);
         r.Bottom -= 8;

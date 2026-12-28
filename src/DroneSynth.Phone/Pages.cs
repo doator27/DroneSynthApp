@@ -53,7 +53,8 @@ public sealed partial class PhoneApp
         TitleButton(cards[0], "wave", WaveLabel(d), () => OpenWave(d), 1, _app.WaveOf(d) > 0 ? c : null);
         var choices = a.CutBottom(54);
         a.Bottom -= 6;
-        _kit.Knobs(a, 4, c, (P(ParamId.Pitch1), "Pitch"), (P(ParamId.XWave1), "Shape"), (P(ParamId.OscMix1), "Sub mix"), (P(ParamId.OscDepth1), "LFO amount"));
+        int across = _wide && a.Height > 300 ? 2 : 4; // larger ones where there is room
+        _kit.Knobs(a, across, c, (P(ParamId.Pitch1), "Pitch"), (P(ParamId.XWave1), "Shape"), (P(ParamId.OscMix1), "Sub mix"), (P(ParamId.OscDepth1), "LFO amount"));
         _kit.Choice(choices.Cell(0, 3), P(ParamId.SubOct1), "Sub octave", c);
         _kit.Choice(choices.Cell(1, 3), P(ParamId.OscDest1), "LFO moves", c, ["Pitch", "Shape"]);
         _kit.Choice(choices.Cell(2, 3), ParamId.DestOsc1 + d, "Moved by", c, LfoNames);
@@ -68,7 +69,7 @@ public sealed partial class PhoneApp
             _kit.Switch(link.Cell(0, 2), ParamId.HardSync, "Hard sync to drone I", c);
             _kit.Switch(link.Cell(1, 2), ParamId.PitchLink, "Follow drone I's pitch", c);
         }
-        _kit.Knobs(f, 4, c, (P(ParamId.Cutoff1), "Cutoff"), (P(ParamId.Reso1), "Resonance"), (P(ParamId.CutDepth1), "LFO amount"), (P(ParamId.Volume1), "Volume"));
+        _kit.Knobs(f, across, c, (P(ParamId.Cutoff1), "Cutoff"), (P(ParamId.Reso1), "Resonance"), (P(ParamId.CutDepth1), "LFO amount"), (P(ParamId.Volume1), "Volume"));
         int n = d == 1 && _wide ? 4 : 2;
         _kit.Choice(choices.Cell(0, n), P(ParamId.Mode1), "Lets through", c, ["Lows", "Highs"]);
         _kit.Choice(choices.Cell(1, n), ParamId.DestFilter1 + d, "Moved by", c, LfoNames);
@@ -293,7 +294,7 @@ public sealed partial class PhoneApp
         var b = _kit.Card(side, _cableTo is { } sel ? $"Cable to {Targets.First(t => t.Jack == sel).Name}" : "Cable", Theme.Motion);
         if (_app.Patch.Cables.Find(x => x.To == _cableTo) is not { } picked)
         {
-            _kit.Paragraph(_cableTo is null ? "Tap a control on the right to set its cable's strength or unplug it." : "Nothing is plugged in here yet. Drag a source to it.", b, 14, Theme.Muted);
+            _kit.Paragraph(_cableTo is null ? Word("Tap a control on the right to set its cable's strength or unplug it.") : "Nothing is plugged in here yet. Drag a source to it.", b, 14, Theme.Muted);
             return;
         }
         _kit.Text($"{Sources.First(s => s.Jack == picked.From).Name}  →  {Targets.First(t => t.Jack == picked.To).Name}", b.CutTop(22), 15, Theme.Text, true, -1);

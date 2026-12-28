@@ -104,7 +104,7 @@ public sealed partial class PhoneApp
         var head = a.CutTop(36);
         _kit.Button(head.CutRight(72), "rename", "Rename", Rename);
         head.Right -= 8;
-        _kit.Text($"Tap to add to {GroupName(_group)}, drag for own level", head, 13, Theme.Muted, align: -1);
+        _kit.Text(Word($"Tap to add to {GroupName(_group)}, drag for own level"), head, 13, Theme.Muted, align: -1);
         a.Top += 6;
         int columns = _wide ? 5 : 3, rows = (Core.Mix.Tracks + columns - 1) / columns;
         for (int t = 0; t < Core.Mix.Tracks; t++)

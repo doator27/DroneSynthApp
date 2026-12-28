@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <InternalsVisibleTo Include="DroneSynth.Tests" />
     <ProjectReference Include="../DroneSynth.Core/DroneSynth.Core.csproj" />
   </ItemGroup>
 </Project>
