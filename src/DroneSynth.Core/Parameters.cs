@@ -104,7 +104,7 @@ public static class Params
     public static float RatioKnob(float ratio) => ExpInverse(ratio, RatioMin, RatioMax);
 
     /// <summary>Reads a ratio as people write it: 1.5, 1,5, 3/2 or 3:2, with or without an x.</summary>
-    public static bool TryRatio(string text, out float ratio)
+    public static bool TryRatio(string text, out float ratio, float min = RatioMin, float max = RatioMax)
     {
         ratio = 0f;
         var parts = text.Trim().TrimEnd('x', 'X', '×').Replace(',', '.').Split('/', ':');
@@ -113,7 +113,7 @@ public static class Params
         for (int i = 0; i < parts.Length; i++)
             if (!float.TryParse(parts[i].Trim(), System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out n[i]) || !(n[i] > 0f)) return false;
         ratio = n[0] / n[1];
-        return ratio is >= RatioMin and <= RatioMax;
+        return ratio >= min && ratio <= max;
     }
 
     public static float DelaySeconds(float x) => DelayMin + (DelayMax - DelayMin) * x;

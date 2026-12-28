@@ -83,6 +83,8 @@ public sealed partial class PhoneApp
         {
             if (sideways) _rollLeft -= notches * _rollSpan / 8f; else _rollTop[_tab[RollSection]] -= notches * 48;
         }
+        else if (z.Id == "more-strip") { _moreScroll -= notches * 92; _moreSpeed = 0; }
+        else if (z.Turn is not null) z.Turn(notches * (sideways ? 0.002f : 0.02f));
         else if (ControlOf(z) is { } id && Params.Get(id) is var info && (info.Options is null || z.Id == id.ToString() && info.Steps > 2)) _app.Nudge(id, notches * (sideways ? 0.002f : 0.02f), Math.Sign(notches));
     }
 
@@ -143,7 +145,7 @@ public sealed partial class PhoneApp
             case Key.Less: Turn(-1, 0.01f); break;
             case Key.MuchMore: Turn(1, 0.1f); break;
             case Key.MuchLess: Turn(-1, 0.1f); break;
-            case Key.Backspace or Key.Delete: if (Focused is { } d && ControlOf(d) is { } reset) _app.Reset(reset); break;
+            case Key.Backspace or Key.Delete: if (Focused is { } d) { if (ControlOf(d) is { } reset) _app.Reset(reset); else d.DoubleTap?.Invoke(); } break;
             case Key.NextTab or Key.LastTab: Page(_section); ChooseTab((_tab[_section] + (key == Key.NextTab ? 1 : Current.Tabs.Length - 1)) % Current.Tabs.Length); break;
             case Key.NextPage: Page((_section + 1) % Sections.Length); break;
             case Key.LastPage: Page((_section + Sections.Length - 1) % Sections.Length); break;
@@ -177,7 +179,9 @@ public sealed partial class PhoneApp
 
     private void Turn(int direction, float step)
     {
-        if (Focused is not { } z || ControlOf(z) is not { } id) return;
+        if (Focused is not { } z) return;
+        if (z.Turn is not null) { z.Turn(direction * step); return; }
+        if (ControlOf(z) is not { } id) return;
         _app.Nudge(id, direction * step, direction);
     }
 

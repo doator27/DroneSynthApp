@@ -24,6 +24,7 @@ public sealed partial class PhoneApp
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
+            Sheet.Arrange => 440,
             Sheet.Control => 300,
             Sheet.Update => 260,
             _ => Math.Max(room * 0.8f, 330),
@@ -47,7 +48,8 @@ public sealed partial class PhoneApp
             case Sheet.Meter: Title(head, _meterTrack < 0 ? "Time signatures" : $"{TrackName(_meterTrack)} time signature"); MeterSheet(r); break;
             case Sheet.Mood: Title(head, "Mood"); MoodSheet(r); break;
             case Sheet.Genre: Title(head, "Genre"); GenreSheet(r); break;
-            case Sheet.Wave: Title(head, $"{Waves.Parts[_wavePart]} wave"); WaveSheet(r); break;
+            case Sheet.Wave: Title(head, $"{(_wavePart < Waves.FirstMore ? Waves.Parts[_wavePart] : $"Drone {_wavePart - Waves.FirstMore + 3}")} wave"); WaveSheet(r); break;
+            case Sheet.Arrange: Title(head, "Tune the added drones"); ArrangeSheet(r); break;
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;

@@ -11,10 +11,11 @@ public sealed partial class PhoneApp
 
     private void OpenWave(int part) { _wavePart = part; Open(Sheet.Wave); }
     private string WaveLabel(int part) => _app.WaveOf(part) is > 0 and var w ? Kit.Nice(Waves.Names[w]) : "Wave";
-    private static SKColor WaveColour(int part) => part switch { 0 => Theme.Drone1, 1 => Theme.Drone2, >= Waves.FirstLfo => Theme.Motion, _ => Theme.Lines[part - Waves.FirstLine] };
+    private static SKColor WaveColour(int part) => part switch { 0 => Theme.Drone1, 1 => Theme.Drone2, >= Waves.FirstMore => MoreColour(part - Waves.FirstMore), >= Waves.FirstLfo => Theme.Motion, _ => Theme.Lines[part - Waves.FirstLine] };
 
     private void WaveSheet(SKRect r)
     {
+        if (_wavePart >= Waves.FirstMore + _app.Patch.More.Count) _wavePart = 0; // undone while open
         var tabs = r.CutTop(36);
         r.Top += 8;
         for (int i = 0; i < Waves.Parts.Length; i++)

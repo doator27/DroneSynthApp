@@ -176,6 +176,115 @@ public sealed class Controller : IDisposable
     public void Cycle(ParamId id) => Set(id, (Get(id) + 1) % Params.Get(id).Steps);
     public void Reset(ParamId id) => Set(id, Params.Get(id).Default);
 
+    // ---- More drones ----------------------------------------------------------------------------------------
+
+    private (int Drone, DroneControl Control) _lastMore = (-2, 0);
+    private int _layout;
+
+    /// <summary>All drones, the first two included.</summary>
+    public int DroneCount => Patch.More.Count + 2;
+
+    /// <summary>Adds or takes away drones at the end. New ones carry on with the layout chosen last.</summary>
+    public void SetDroneCount(int count)
+    {
+        count = Math.Clamp(count, 2, MoreDrone.MostDrones);
+        if (count == DroneCount) return;
+        ChangeMore(more =>
+        {
+            int before = more.Count;
+            if (count - 2 < before) { more.RemoveRange(count - 2, before + 2 - count); return; }
+            while (more.Count < count - 2) more.Add(new());
+            DroneLayout.Apply(_layout, Patch, before, _random);
+        });
+    }
+
+    /// <summary>Tunes and spreads every drone after the second in one go.</summary>
+    public void ArrangeDrones(int layout)
+    {
+        _layout = layout;
+        if (Patch.More.Count == 0) { SetDroneCount(8); return; }
+        ChangeMore(_ => DroneLayout.Apply(layout, Patch, 0, _random));
+    }
+
+    public void RemoveDrone(int i) { if (i >= 0 && i < Patch.More.Count) ChangeMore(more => more.RemoveAt(i)); }
+
+    /// <summary>Puts a copy after a drone.</summary>
+    public void CopyDrone(int i)
+    {
+        if (i < 0 || i >= Patch.More.Count) return;
+        if (Patch.More.Count >= MoreDrone.Most) { Say($"{MoreDrone.MostDrones} drones is the most"); return; }
+        ChangeMore(more => more.Insert(i + 1, more[i].Clone()));
+    }
+
+    private void ChangeMore(Action<List<MoreDrone>> change)
+    {
+        PushUndo();
+        FinishMorph();
+        change(Patch.More);
+        SendMore();
+    }
+    private void SendMore() { Engine.SetMore(Patch.More); _dirty = true; }
+
+    /// <summary>A drone's control; -1 reads the first of them, standing for all.</summary>
+    public float GetMore(int drone, DroneControl c) => Patch.More.Count == 0 ? MoreDrone.Info(c).Default : Patch.More[Math.Clamp(drone, 0, Patch.More.Count - 1)][c];
+
+    /// <summary>Sets a control of one drone, or with -1 of all of them. A run of changes to one control is a single undo step.</summary>
+    public void SetMore(int drone, DroneControl c, float value) => EditMore(drone, c, _ => value);
+
+    /// <summary>Turns a knob of one drone, or with -1 of all of them, which keep their differences.</summary>
+    public void TurnMore(int drone, DroneControl c, float travel) => EditMore(drone, c, v => v + travel);
+
+    private void EditMore(int drone, DroneControl c, Func<float, float> change)
+    {
+        var which = drone < 0 ? Patch.More : Patch.More.Skip(drone).Take(1).ToList();
+        if (which.All(d => MoreDrone.Info(c).Clamp(change(d[c])) == d[c])) return;
+        long now = Environment.TickCount64;
+        if (_lastMore != (drone, c) || now - _lastEditTime > 1000) { PushUndo(); FinishMorph(); }
+        (_lastMore, _lastEditTime) = ((drone, c), now);
+        foreach (var d in which) d[c] = change(d[c]);
+        SendMore();
+    }
+
+    /// <summary>Sets a pitch or ratio from typed text: a frequency, or a ratio such as 1.5 or 3/2.</summary>
+    public void TypeMore(int drone, DroneControl c, string text)
+    {
+        if (c == DroneControl.Pitch)
+        {
+            string number = text.ToLowerInvariant().Replace("hz", "").Replace(',', '.').Trim();
+            if (float.TryParse(number, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out float hz) && hz >= Params.PitchMin && hz <= Params.PitchMax)
+                SetMore(drone, c, Params.ExpInverse(hz, Params.PitchMin, Params.PitchMax));
+            else Say($"Type a pitch from {Params.PitchMin:0} to {Params.PitchMax:0} Hz");
+        }
+        else if (Params.TryRatio(text, out float ratio, MoreDrone.RatioMin, MoreDrone.RatioMax)) SetMore(drone, c, MoreDrone.RatioKnob(ratio));
+        else Say("Type a number from 1/64 to 64, such as 1.5 or 3/2");
+    }
+
+    /// <summary>Moves every drone to the nearest pitch at which they all share a standing wave.</summary>
+    public void TuneToStandingWave()
+    {
+        float first = Params.PitchHz(Patch[ParamId.Pitch1]);
+        bool link = Patch[ParamId.PitchLink] > 0;
+        float range = MathF.Log2(Params.PitchMax / Params.PitchMin);
+        float second = link ? MathF.Pow(2f, (Patch[ParamId.Pitch2] - 0.5f) * range) : Params.PitchHz(Patch[ParamId.Pitch2]) / first;
+        var tuned = StandingWave.Nearest([second, .. Patch.More.Select(d => d[DroneControl.Tuning] > 0 ? MoreDrone.Ratio(d[DroneControl.Ratio]) : Params.PitchHz(d[DroneControl.Pitch]) / first)]);
+        PushUndo();
+        FinishMorph();
+        float two = tuned[0];
+        if (!link) while (first * two > Params.PitchMax) two /= 2f;
+        if (!link) while (first * two < Params.PitchMin) two *= 2f;
+        Quietly(ParamId.Pitch2, link ? 0.5f + MathF.Log2(two) / range : Params.ExpInverse(first * two, Params.PitchMin, Params.PitchMax));
+        for (int i = 0; i < Patch.More.Count; i++)
+        {
+            Patch.More[i][DroneControl.Tuning] = 1;
+            Patch.More[i][DroneControl.Ratio] = MoreDrone.RatioKnob(tuned[i + 1]);
+        }
+        SendMore();
+        bool moving = false;
+        for (int d = 0; d < 2; d++)
+            moving |= Patch[ParamId.OscDest1 + d * (ParamId.XWave2 - ParamId.XWave1)] == 0 && MathF.Abs(Patch[ParamId.OscDepth1 + d * (ParamId.XWave2 - ParamId.XWave1)] - 0.5f) > 0.02f;
+        Say(moving ? "Tuned, but an LFO is moving a drone's pitch, so the wave can't hold still. Undo goes back" : "Every drone is tuned to share one standing wave. Undo goes back");
+    }
+
     // ---- Waves ----------------------------------------------------------------------------------------------
 
     private readonly float?[] _ownWave = new float?[Waves.FirstLfo]; // where the shape knobs were before another wave was chosen
@@ -183,13 +292,14 @@ public sealed class Controller : IDisposable
     private long _drewAt;
 
     private static ParamId ShapeKnob(int part) => part < Waves.FirstLine ? ParamId.XWave1 + part * (ParamId.XWave2 - ParamId.XWave1) : ParamId.LineWave1 + (part - Waves.FirstLine) * Params.LineStride;
-    public int WaveOf(int part) => (int)Patch[ParamId.WaveShape1 + part];
+    public int WaveOf(int part) => part < Waves.FirstMore ? (int)Patch[ParamId.WaveShape1 + part] : (int)GetMore(part - Waves.FirstMore, DroneControl.Wave);
 
     /// <summary>One cycle of a wave option as heard from a part.</summary>
     public float[] WavePoints(int part, int option)
     {
         if (option >= Waves.FirstMine) return Patch.Waves[option - Waves.FirstMine] ?? Waves.Sine;
         if (option > 0) return Waves.Shape(option);
+        if (part >= Waves.FirstMore) return Waves.Own(_ownMore is { } own && own.Part == part && WaveOf(part) > 0 ? own.Shape : GetMore(part - Waves.FirstMore, DroneControl.Shape));
         if (part < Waves.FirstLfo) return Waves.Own(Patch[ShapeKnob(part)]);
         int tap = part - Waves.FirstLfo + 1, wave = (int)Patch[ParamId.LfoWave1 + tap - 1];
         return Waves.Sample(p => LfoWaves.Eval(tap, wave, p));
@@ -203,8 +313,18 @@ public sealed class Controller : IDisposable
         PutWave(part, option);
     }
 
+    private (int Part, float Shape)? _ownMore;
     private void PutWave(int part, int option)
     {
+        if (part >= Waves.FirstMore)
+        {
+            var d = Patch.More[part - Waves.FirstMore];
+            if (d[DroneControl.Wave] == 0) { _ownMore = (part, d[DroneControl.Shape]); d[DroneControl.Shape] = 1f; }
+            else if (option == 0) d[DroneControl.Shape] = _ownMore is { } own && own.Part == part ? own.Shape : MoreDrone.Info(DroneControl.Shape).Default;
+            d[DroneControl.Wave] = option;
+            SendMore();
+            return;
+        }
         if (part < Waves.FirstLfo)
         {
             // With another wave the knob goes from a sine to the whole shape, so it starts at the whole.
@@ -224,7 +344,7 @@ public sealed class Controller : IDisposable
         int option = WaveOf(part), slot = option - Waves.FirstMine;
         if (slot < 0)
         {
-            slot = Enumerable.Range(0, Waves.Mine).Where(i => Patch.Waves[i] is null && Enumerable.Range(0, Waves.Parts.Length).All(p => WaveOf(p) != Waves.FirstMine + i)).DefaultIfEmpty(-1).First();
+            slot = Enumerable.Range(0, Waves.Mine).Where(i => Patch.Waves[i] is null && Enumerable.Range(0, Waves.Parts.Length).All(p => WaveOf(p) != Waves.FirstMine + i) && Patch.More.All(d => d[DroneControl.Wave] != Waves.FirstMine + i)).DefaultIfEmpty(-1).First();
             if (slot < 0) { Say("All eight of your waves are in use. Pick one of them to draw over it"); return false; }
         }
         var from = WavePoints(part, option);
@@ -257,6 +377,7 @@ public sealed class Controller : IDisposable
             foreach (var p in keep) _undo.Push(p);
         }
         _lastEdit = null;
+        _lastMore = (-2, 0);
     }
 
     public void Undo()
@@ -329,6 +450,8 @@ public sealed class Controller : IDisposable
         foreach (var info in Params.All)
             if (info.Options is null || info.Id is >= ParamId.Step1 and <= ParamId.Step8 or ParamId.Tempo)
                 p[info.Id] = a[info.Id] + (b[info.Id] - a[info.Id]) * s;
+        p.More.Clear();
+        p.More.AddRange(MoreDrone.Blend(a.More, b.More, s, t >= 0.5f));
         for (int i = 0; i < p.Cables.Count; i++) p.Cables[i] = p.Cables[i] with { Level = p.Cables[i].Level * cable };
         return p;
     }

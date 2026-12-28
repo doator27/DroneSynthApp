@@ -230,7 +230,7 @@ public sealed class PhoneTests : IDisposable
         }
         Assert.Equal(Enum.GetValues<DisplayMode>().Length, seen.Count);
         Tap("visual-back");
-        Assert.Equal(DisplayMode.Rig, Enum.Parse<DisplayMode>(new PresetStore(_app.Store.Root).LoadSettings().Visualizer));
+        Assert.Equal(DisplayMode.Standing, Enum.Parse<DisplayMode>(new PresetStore(_app.Store.Root).LoadSettings().Visualizer));
         Tap("visual-turns");
         Assert.True(_app.Settings.VisualizerChanges);
         Assert.True(_ui.Back());

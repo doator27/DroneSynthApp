@@ -101,13 +101,15 @@ public sealed class Kit(Controller app, TouchInput touch)
 
     // ---- Controls -------------------------------------------------------------------------------------------
 
-    /// <summary>Changes a control as a finger drags: up or right raises it, and slow movement is finer.</summary>
+    /// <summary>How far a finger's last step turns a knob: up or right raises it, and slow movement is finer.</summary>
+    private static float Travel(Finger f) { float d = f.Step.X * 0.6f - f.Step.Y; return d / 240f * (MathF.Abs(d) < 1.2f ? 0.35f : 1f); }
+
+    /// <summary>Changes a control as a finger drags.</summary>
     private void Drag(ParamId id, Finger f)
     {
-        float d = f.Step.X * 0.6f - f.Step.Y, travel = d / 240f * (MathF.Abs(d) < 1.2f ? 0.35f : 1f);
         var info = Params.Get(id);
-        if (info.Options is null) { app.Set(id, app.Get(id) + travel); return; }
-        float left = (f.Memory as float? ?? 0f) + d;
+        if (info.Options is null) { app.Set(id, app.Get(id) + Travel(f)); return; }
+        float left = (f.Memory as float? ?? 0f) + f.Step.X * 0.6f - f.Step.Y;
         float each = info.Steps > 40 ? 4 : 14;
         int whole = (int)(left / each);
         f.Memory = left - whole * each;
@@ -115,10 +117,9 @@ public sealed class Kit(Controller app, TouchInput touch)
     }
 
     /// <summary>A big reading above the finger, which would otherwise hide it.</summary>
-    private void Bubble(ParamId id, SKRect r, SKColor c)
+    private void Bubble(string id, string s, SKRect r, SKColor c)
     {
-        if (touch.HeldBy(id.ToString()) is not { Dragging: true }) return;
-        string s = Reading(id);
+        if (touch.HeldBy(id) is not { Dragging: true }) return;
         Overlay += () =>
         {
             float w = Theme.Font(24, true).MeasureText(s) + 32, x = Math.Clamp(r.MidX - w / 2, 8, Math.Max(8, Canvas.LocalClipBounds.Right - w - 8));
@@ -135,20 +136,26 @@ public sealed class Kit(Controller app, TouchInput touch)
     public void Knob(SKRect r, ParamId id, string label, SKColor c)
     {
         var info = Params.Get(id);
+        // Where EVOLVE has moved it to
+        float? moved = app.Get(ParamId.Evolve) > 0 && info.Options is null ? app.Engine.Effective[(int)id] : null;
+        Dial(r, id.ToString(), label, c, app.Get(id) / info.Max, info.Kind == ParamKind.Bipolar ? 0.5f : 0f, Reading(id), moved, null, () => app.Reset(id), () => Details?.Invoke(id, label), f => Drag(id, f));
+    }
+
+    /// <summary>A knob for anything. <paramref name="v"/> and <paramref name="zero"/>, where its arc starts, go from 0 to 1.</summary>
+    internal void Dial(SKRect r, string id, string label, SKColor c, float v, float zero, string reading, float? moved, Action<float>? turn, Action reset, Action details, Action<Finger>? drag = null)
+    {
         var all = r;
         // The knob and its words stay together in the middle of whatever room there is.
         float radius = Math.Clamp(Math.Min(r.Width, r.Height - 36) / 2 - 5, 10, Largest), spare = r.Height - 36 - 2 * radius - 12;
         if (spare > 0) r = r.Inset(0, spare / 2);
         Text(label, r.CutBottom(16), 12, Theme.Muted);
-        Text(Reading(id), r.CutBottom(18), 13, Theme.Text, true);
-        float v = app.Get(id) / info.Max;
+        Text(reading, r.CutBottom(18), 13, Theme.Text, true);
         var centre = new SKPoint(r.MidX, r.MidY + radius * 0.1f);
         var ring = new SKRect(centre.X - radius, centre.Y - radius, centre.X + radius, centre.Y + radius);
-        bool held = touch.IsHeld(id.ToString());
+        bool held = touch.IsHeld(id);
         Canvas.DrawCircle(centre, radius - 7, Fill(held ? Theme.Line : Theme.Raised));
         void Arc(float from, float to, SKColor colour) { using var p = new SKPath(); p.AddArc(ring, 135 + 270 * from, 270 * (to - from)); Canvas.DrawPath(p, Stroke(colour, 5)); }
         Arc(0, 1, Theme.Line);
-        float zero = info.Kind == ParamKind.Bipolar ? 0.5f : 0f;
         if (MathF.Abs(v - zero) > 0.004f) Arc(Math.Min(v, zero), Math.Max(v, zero), c);
         SKPoint On(float at, float distance)
         {
@@ -156,11 +163,9 @@ public sealed class Kit(Controller app, TouchInput touch)
             return new(centre.X + distance * MathF.Cos(a), centre.Y + distance * MathF.Sin(a));
         }
         Canvas.DrawLine(On(v, radius * 0.35f), On(v, radius - 9), Stroke(Theme.Text, 3));
-        // Where EVOLVE has moved it to
-        if (app.Get(ParamId.Evolve) > 0 && info.Options is null && app.Engine.Effective[(int)id] is var now && MathF.Abs(now - v) > 0.005f)
-            Canvas.DrawCircle(On(now, radius), 4, Fill(Theme.Text));
-        touch.Add(new(id.ToString(), all) { Slop = 5, Move = f => Drag(id, f), DoubleTap = () => app.Reset(id), Long = () => Details?.Invoke(id, label) });
-        Bubble(id, ring, c);
+        if (moved is { } now && MathF.Abs(now - v) > 0.005f) Canvas.DrawCircle(On(now, radius), 4, Fill(Theme.Text));
+        touch.Add(new(id, all) { Slop = 5, Move = drag ?? (f => turn!(Travel(f))), DoubleTap = reset, Long = details, Turn = turn });
+        Bubble(id, reading, ring, c);
     }
 
     /// <summary>An upright fader with a level meter in its track. The line marks where the control starts out.</summary>
@@ -222,7 +227,7 @@ public sealed class Kit(Controller app, TouchInput touch)
         Text("+", plus, 22, c, true);
         touch.Add(new(id + "-", minus) { Tap = _ => app.Set(id, app.Get(id) - 1) });
         touch.Add(new(id + "+", plus) { Tap = _ => app.Set(id, app.Get(id) + 1) });
-        Bubble(id, r, c);
+        Bubble(id.ToString(), Reading(id), r, c);
     }
 
     public void Button(SKRect r, string id, string text, Action tap, SKColor? on = null, float size = 13)

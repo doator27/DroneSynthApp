@@ -40,13 +40,35 @@ public sealed class SynthEngine
     // The second set is only used while the drones are in different mixer groups, and a while after for its tail.
     private readonly Delay[] _delay = [new(SampleRate), new(SampleRate)];
     private readonly Reverb[] _reverb = [new(SampleRate), new(SampleRate)];
+    private readonly DroneBank _more = new(SampleRate);
+    private readonly Func<int, WaveTable?> _tableOf;
+    private float _even = 1f; // turns the drones down as there get to be more
+    private float _thin;
+    private int _thinned;
     private const int Tail = SampleRate * 10;
     private int _tail;
     /// <summary>The drum machine and synth lines.</summary>
     public GrooveEngine Groove { get; }
     /// <summary>Music that makes itself up.</summary>
     public Endless Endless { get; }
-    public SynthEngine(int? seed = null) => Groove = new(Endless = new(seed)) { Table = Table };
+    public SynthEngine(int? seed = null)
+    {
+        Groove = new(Endless = new(seed)) { Table = Table };
+        _tableOf = Table;
+    }
+
+    /// <summary>Takes the drones after the second.</summary>
+    public void SetMore(IReadOnlyList<MoreDrone> drones)
+    {
+        foreach (var d in drones) MakeTable((int)d[DroneControl.Wave]);
+        _more.Set(drones);
+    }
+    /// <summary>How many of the drones after the second are heard: fewer than there are when the device can't keep up.</summary>
+    public int MoreSounding => _more.Sounding;
+    /// <summary>Time spent making sound as a part of how long the sound lasts.</summary>
+    public float Busy => _more.Load;
+    /// <summary>Lets drones rest when the device can't keep up. For playing live; sound worked out in advance has all the time it needs.</summary>
+    public bool EaseOff { get => _more.Adapt; set => _more.Adapt = value; }
     /// <summary>The last seconds of output, for the sampler's GRAB.</summary>
     public LoopGrabber Grabber { get; } = new();
     private int _bar = -1;
@@ -67,6 +89,10 @@ public sealed class SynthEngine
     public ScopeBuffer ScopeRight { get; } = new();
     public ScopeBuffer Scope1 { get; } = new();
     public ScopeBuffer Scope2 { get; } = new();
+    /// <summary>All drones together before delay and reverb, and the whole sound, both thinned for <see cref="StandingWave"/>.</summary>
+    public ScopeBuffer ScopeDrones { get; } = new();
+    public ScopeBuffer ScopeSlow { get; } = new();
+    private float _thinAll;
 
     /// <summary>LFO outputs, -1..+1, for the rate lights.</summary>
     public float Lfo1 { get; private set; }
@@ -101,9 +127,12 @@ public sealed class SynthEngine
     public void SetParam(ParamId id, float value)
     {
         value = Params.Get(id).Clamp(value);
-        if (id is >= ParamId.WaveShape1 and < ParamId.WaveShape6 && value > 0f && _tables[(int)value] is null)
-            _tables[(int)value] = (int)value < Waves.FirstMine ? Waves.Table((int)value) : Waves.Table(1);
+        if (id is >= ParamId.WaveShape1 and < ParamId.WaveShape6) MakeTable((int)value);
         _set[(int)id] = value;
+    }
+    private void MakeTable(int option)
+    {
+        if (option > 0 && _tables[option] is null) _tables[option] = option < Waves.FirstMine ? Waves.Table(option) : Waves.Table(1);
     }
     public void SetCables(IEnumerable<Cable> cables) => _cables = cables.ToArray();
     public void Load(Patch p)
@@ -111,6 +140,7 @@ public sealed class SynthEngine
         for (int i = 0; i < Waves.Mine; i++) SetWave(i, p.Waves[i]);
         foreach (var info in Params.All) SetParam(info.Id, p[info.Id]);
         SetCables(p.Cables);
+        SetMore(p.More);
         Groove.SetGroove(p.Groove);
     }
 
@@ -143,6 +173,7 @@ public sealed class SynthEngine
     public void Process(Span<float> output, ReadOnlySpan<float> aux = default)
     {
         int frames = output.Length / 2;
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         for (int start = 0; start < frames; start += ControlBlock)
         {
             int n = Math.Min(ControlBlock, frames - start);
@@ -160,6 +191,7 @@ public sealed class SynthEngine
         Grabber.Write(output);
         _recorder?.Write(output);
         ApplyListeningVolume(output);
+        _more.Took(System.Diagnostics.Stopwatch.GetTimestamp() - began, frames);
     }
 
     private float _listen;
@@ -211,6 +243,10 @@ public sealed class SynthEngine
         }
         bool split = _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones] != _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones + 1];
         if (split) _tail = Tail;
+        _more.Render(output.Length / 2, new(_voices[0].Locked, analog ? _voices[0].Drift : 0f, keys is 0 or > 2 ? note : 0f, scale, root, glideCoef, _lfoStep, _lfoPhase, analog), _tableOf);
+        bool more = _more.Active;
+        // However many there are, together they are about as loud as two.
+        float two1 = _voices[0].Gain * _voices[0].Gain + _voices[1].Gain * _voices[1].Gain, evenGoal = more ? 1f / MathF.Sqrt(MathF.Max(1f, (two1 + _more.Power) / MathF.Max(two1, 0.3f))) : 1f;
         bool auxPatched = cables.Any(c => c.To == Jack.AuxIn);
         FindMoving();
         Span<float> cv = stackalloc float[Jacks.Count];
@@ -231,7 +267,7 @@ public sealed class SynthEngine
 
             // LFO
             float reset = cv[(int)Jack.LfoResetIn];
-            if (reset >= 0.7f && _resetPrev < 0.7f) { _lfoPhase = _lfoPhase2 = 0; NewRandom(); }
+            if (reset >= 0.7f && _resetPrev < 0.7f) { _lfoPhase = _lfoPhase2 = 0; NewRandom(); _more.RestartLfos(); }
             _resetPrev = reset;
             _rate2 += (Effective[(int)ParamId.LfoRate2] - _rate2) * 0.004f;
             double apart = _lfoPhase2 - _lfoPhase;
@@ -283,7 +319,9 @@ public sealed class SynthEngine
             float auxIn = auxPatched ? cv[(int)Jack.AuxIn] / OscVolts : aux.IsEmpty ? 0f : aux[s];
             float level = P(ParamId.AuxLevel);
             auxIn *= level * level;
-            float x1 = (split ? d1 : d1 + d2) * 0.5f + auxIn, x2 = split ? d2 * 0.5f : 0f;
+            if (_even != evenGoal) _even = Fast.Abs(evenGoal - _even) < 1e-5f ? evenGoal : _even + (evenGoal - _even) * 0.001f;
+            float half = 0.5f * _even, extra = more ? _more.Mid[s] : 0f;
+            float x1 = ((split ? d1 : d1 + d2) + extra) * half + auxIn, x2 = split ? d2 * half : 0f;
 
             if (tick)
             {
@@ -293,6 +331,12 @@ public sealed class SynthEngine
                 _reverbBlend.Set(P(ParamId.ReverbMix));
             }
             var one = Space(0, x1, algo, analog, stereo);
+            if (more)
+            {
+                // Their places left and right are heard in the dry part.
+                float side = _reverbBlend.Dry(_delayBlend.Dry(_more.Side[s])) * half;
+                one = (one.L - side, one.R + side);
+            }
             (float L, float R) two = default;
             if (_tail > 0)
             {
@@ -322,6 +366,14 @@ public sealed class SynthEngine
             _peakL = Fast.Max(_peakL, Fast.Abs(left));
             _peakR = Fast.Max(_peakR, Fast.Abs(right));
             ScopeLeft.Write(left); ScopeRight.Write(right); Scope1.Write(d1); Scope2.Write(d2);
+            _thin += (d1 + d2 + extra) * half;
+            _thinAll += left + right;
+            if (++_thinned == StandingWave.Thinning)
+            {
+                ScopeDrones.Write(_thin * (1f / StandingWave.Thinning));
+                ScopeSlow.Write(_thinAll * (0.5f / StandingWave.Thinning));
+                (_thin, _thinAll, _thinned) = (0f, 0f, 0);
+            }
         }
     }
 
@@ -361,6 +413,7 @@ public sealed class SynthEngine
             if (m == _m && _dry + _wet > 0f) return;
             (_m, _dry, _wet) = (m, MathF.Cos(m * (MathF.PI / 2f)), MathF.Sin(m * (MathF.PI / 2f)));
         }
+        public readonly float Dry(float x) => Off ? x : x * _dry;
         public readonly float Mix(float dry, float wet) => dry * _dry + wet * _wet;
     }
 
@@ -486,6 +539,8 @@ public sealed class SynthEngine
     private void Recover()
     {
         foreach (var v in _voices) { v.Filter.Reset(); v.DcIn = v.DcOut = 0; for (int i = 0; i < 64; i++) v.Decimator.Push(0); }
+        _more.Recover();
+        (_thin, _thinAll) = (0f, 0f);
         Array.Clear(_volts);
         foreach (var d in _delay) d.Reset();
         foreach (var r in _reverb) r.Clear();

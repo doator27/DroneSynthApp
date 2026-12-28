@@ -38,7 +38,7 @@ public sealed partial class PhoneApp
     private sealed record Section(string Name, Icon Icon, SKColor Color, string[] Tabs);
     private static readonly Section[] Sections =
     [
-        new("Drones", Icon.Drones, Theme.Drone1, ["Drone I", "Drone II", "Main", "Space"]),
+        new("Drones", Icon.Drones, Theme.Drone1, ["Drone I", "Drone II", "More", "Main", "Space"]),
         new("Motion", Icon.Motion, Theme.Motion, ["LFO", "Steps", "Cables", "Evolve"]),
         new("Beat", Icon.Beat, Theme.Beat, ["Drums", "Samples", "Clock"]),
         new("Lines", Icon.Lines, Theme.Lines[0], ["Bass", "Lead", "Chords"]),
@@ -51,7 +51,7 @@ public sealed partial class PhoneApp
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Arrange }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;
@@ -167,7 +167,7 @@ public sealed partial class PhoneApp
         r.Right -= 6;
         if (_wide && Current.Tabs.Length > 1)
         {
-            _kit.Tabs(r.CutLeft(Math.Min(Current.Tabs.Length * 86, r.Width - 150)), Current.Tabs, _tab[_section], TabColor, ChooseTab);
+            _kit.Tabs(r.CutLeft(Math.Min(Current.Tabs.Length * (Current.Tabs.Length > 4 && r.Width < 640 ? 66 : 86), r.Width - 150)), Current.Tabs, _tab[_section], TabColor, ChooseTab);
             r.Left += 8;
         }
         // The sound's name opens the presets.
@@ -242,7 +242,9 @@ public sealed partial class PhoneApp
         Item(2, "visual-next", "Next", () => ChangeVisual(1));
         var name = new SKRect(r.MidX - 80, bar.Top - 40, r.MidX + 80, bar.Top - 10);
         _kit.Box(name, Theme.Card.WithAlpha(200));
-        _kit.Text(_display.Mode == DisplayMode.Rig ? "Light rig" : _display.Mode.ToString(), name, 15, Theme.Text, true);
+        if (_display.Mode == DisplayMode.Standing && !(_display.Standing.Match > 0.995f))
+            _kit.Button(new(r.MidX - 120, name.Top - 48, r.MidX + 120, name.Top - 6), "standing-tune", _display.Standing.Found ? "Tune the drones exactly" : "Tune the drones to one", () => { _app.TuneToStandingWave(); ShowControls(); }, Theme.Drone1, 15);
+        _kit.Text(_display.Mode == DisplayMode.Standing ? "Standing wave" : _display.Mode == DisplayMode.Rig ? "Light rig" : _display.Mode.ToString(), name, 15, Theme.Text, true);
     }
 
     private void CheckForUpdate()

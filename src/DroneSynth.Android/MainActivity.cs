@@ -57,7 +57,7 @@ public class MainActivity : Activity, IPhoneHost
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
         Window.Attributes!.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
 
-        Engine = new SynthEngine { Muted = true };
+        Engine = new SynthEngine { Muted = true, EaseOff = true };
         _midi = new AndroidMidi(this);
         string root = GetExternalFilesDir(null)?.AbsolutePath ?? FilesDir!.AbsolutePath;
         _app = new Controller(Engine, new PresetStore(root), _midi, new PermissionAux(this, _input = new OpenAlAudio(Engine, false)));
