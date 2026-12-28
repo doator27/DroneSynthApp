@@ -40,8 +40,8 @@ adb shell dumpsys activity services $app > check/service.txt
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 5
 shot 8-back
 # Endless music with the screen off: it must work ahead and never run dry
-section 5; tap $((w * 3 / 4)) $((h * 197 / 1000)); shot 9-endless
-tap $((w / 2)) $((h * 495 / 1000)); sleep 5; shot 9b-endless
+section 5; tap $((w * 3 / 4)) $((h * 250 / 1000)); shot 9-endless
+tap $((w / 2)) $((h * 523 / 1000)); sleep 5; shot 9b-endless
 adb shell input keyevent SLEEP; sleep 50
 adb logcat -d -s DroneSynth:I | tee check/sound.txt | tail -12
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 4; shot 9c-awake
