@@ -140,12 +140,8 @@ public sealed class Kit(Controller app, TouchInput touch)
         var info = Params.Get(id);
         // Where EVOLVE has moved it to
         float? moved = app.Get(ParamId.Evolve) > 0 && info.Options is null ? app.Engine.Effective[(int)id] : null;
-        Dial(r, id.ToString(), label, c, app.Get(id) / info.Max, info.Kind == ParamKind.Bipolar ? 0.5f : 0f, Reading(id), moved, null, () => app.Reset(id), () => Details?.Invoke(id, label), () => Typing?.Invoke(id, label), f => Drag(id, f));
-    }
-
-    /// <summary>A knob for anything. <paramref name="v"/> and <paramref name="zero"/>, where its arc starts, go from 0 to 1.</summary>
-    internal void Dial(SKRect r, string id, string label, SKColor c, float v, float zero, string reading, float? moved, Action<float>? turn, Action reset, Action details, Action type, Action<Finger>? drag = null)
-    {
+        float v = app.Get(id) / info.Max, zero = info.Kind == ParamKind.Bipolar ? 0.5f : 0f;
+        string reading = Reading(id), name = id.ToString();
         var all = r;
         // The knob and its words stay together in the middle of whatever room there is.
         float radius = Math.Clamp(Math.Min(r.Width, r.Height - 36) / 2 - 5, 10, Largest), spare = r.Height - 36 - 2 * radius - 12;
@@ -154,7 +150,7 @@ public sealed class Kit(Controller app, TouchInput touch)
         Text(reading, r.CutBottom(18), 13, Theme.Text, true);
         var centre = new SKPoint(r.MidX, r.MidY + radius * 0.1f);
         var ring = new SKRect(centre.X - radius, centre.Y - radius, centre.X + radius, centre.Y + radius);
-        bool held = touch.IsHeld(id);
+        bool held = touch.IsHeld(name);
         Canvas.DrawCircle(centre, radius - 7, Fill(held ? Theme.Line : Theme.Raised));
         void Arc(float from, float to, SKColor colour) { using var p = new SKPath(); p.AddArc(ring, 135 + 270 * from, 270 * (to - from)); Canvas.DrawPath(p, Stroke(colour, 5)); }
         Arc(0, 1, Theme.Line);
@@ -166,8 +162,8 @@ public sealed class Kit(Controller app, TouchInput touch)
         }
         Canvas.DrawLine(On(v, radius * 0.35f), On(v, radius - 9), Stroke(Theme.Text, 3));
         if (moved is { } now && MathF.Abs(now - v) > 0.005f) Canvas.DrawCircle(On(now, radius), 4, Fill(Theme.Text));
-        touch.Add(new(id, all) { Slop = 5, Move = drag ?? (f => turn!(Travel(f))), DoubleTap = reset, SingleTap = type, Long = details, Turn = turn });
-        Bubble(id, reading, ring, c);
+        touch.Add(new(name, all) { Slop = 5, Move = f => Drag(id, f), DoubleTap = () => app.Reset(id), SingleTap = () => Typing?.Invoke(id, label), Long = () => Details?.Invoke(id, label) });
+        Bubble(name, reading, ring, c);
     }
 
     /// <summary>An upright fader with a level meter in its track. The line marks where the control starts out.</summary>

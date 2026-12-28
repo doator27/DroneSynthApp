@@ -48,7 +48,6 @@ public static class Randomizer
         p[ParamId.ReverbMix] = R(0.1, 0.7);
         p[ParamId.ReverbAlgo] = r.Next(8);
 
-        DroneLayout.Apply(r.Next(DroneLayout.All.Length), p, 0, r); // as many drones as there were, tuned anew
         if (Chance(0.35)) p.Connect(Chance(0.5) ? Jack.Wave1Out : Jack.Wave2Out, Chance(0.5) ? Jack.Pwm1In : Jack.Pwm2In, R(0.3, 0.9));
         if (Chance(0.2)) p.Connect(Jack.Drone1Out, Jack.Cutoff2In, R(0.1, 0.6));
         return p;

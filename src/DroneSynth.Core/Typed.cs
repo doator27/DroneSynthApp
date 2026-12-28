@@ -27,15 +27,6 @@ public sealed record Typed(string Unit, Func<float, float> To, bool Ratio = fals
         _ => Params.Get(id).Kind == ParamKind.Bipolar ? Signed : Percent,
     };
 
-    public static Typed Of(DroneControl c) => c switch
-    {
-        DroneControl.Pitch => Pitch,
-        DroneControl.Cutoff => Cutoff,
-        DroneControl.LfoRate => Rate,
-        DroneControl.Ratio or DroneControl.LfoRatio => new("times", MoreDrone.Ratio, true),
-        _ => c == DroneControl.Pan || MoreDrone.Info(c).Bipolar ? Signed : Percent,
-    };
-
     /// <summary>A knob position as the number to type.</summary>
     public string Text(float knob)
     {
@@ -59,7 +50,7 @@ public sealed record Typed(string Unit, Func<float, float> To, bool Ratio = fals
     {
         knob = 0;
         float low = MathF.Min(To(0), To(1)), high = MathF.Max(To(0), To(1)), n;
-        if (Ratio) { if (!Params.TryRatio(text, out n, low, high)) return false; }
+        if (Ratio) { if (!Params.TryRatio(text, out n)) return false; }
         else
         {
             string s = text.Trim().ToLowerInvariant().Replace(',', '.').Replace('−', '-');

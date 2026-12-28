@@ -46,17 +46,11 @@ public sealed class Patch
     /// <summary>The user's drawn waves; null where nothing is drawn. A drawing is replaced, never changed.</summary>
     public float[]?[] Waves { get; private set; } = new float[]?[Core.Waves.Mine];
 
-    /// <summary>The drones after the second, in order.</summary>
-    public List<MoreDrone> More { get; private set; } = [];
-
-    /// <summary>Whether this was built up from a single tone: drones added to it then start out plain too.</summary>
-    public bool Plain { get; set; }
-
     /// <summary>One steady tone from drone I and nothing else: no movement, effects, cables, notes or second drone.</summary>
     /// <param name="wave">One of <see cref="Core.Waves.Names"/>.</param>
     public static Patch Blank(int wave)
     {
-        var p = new Patch { Name = "BLANK SLATE", Plain = true };
+        var p = new Patch { Name = "BLANK SLATE" };
         const int second = ParamId.XWave2 - ParamId.XWave1;
         for (int d = 0; d < 2; d++)
         {
@@ -74,7 +68,7 @@ public sealed class Patch
         return p;
     }
 
-    public Patch Clone() => new() { Plain = Plain, More = [.. More.Select(d => d.Clone())], Waves = [.. Waves], Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables], Groove = Groove.Clone(), Samples = (string?[])Samples.Clone(), GroupNames = [.. GroupNames] };
+    public Patch Clone() => new() { Waves = [.. Waves], Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables], Groove = Groove.Clone(), Samples = (string?[])Samples.Clone(), GroupNames = [.. GroupNames] };
 
     /// <summary>
     /// Connects two jacks in either order. An output can feed several inputs; an input takes one cable,
@@ -92,7 +86,7 @@ public sealed class Patch
     /// <summary>Unplugs an input's cable, or every cable on an output.</summary>
     public bool Disconnect(Jack j) => Cables.RemoveAll(c => c.From == j || c.To == j) > 0;
 
-    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups, Dictionary<string, string>? Meters = null, List<string?>? Waves = null, List<Dictionary<string, float>?>? More = null, bool? Plain = null);
+    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups, Dictionary<string, string>? Meters = null, List<string?>? Waves = null);
     private sealed record PatternDto(Dictionary<string, string>? Drums, Dictionary<string, string>? Lines, int Bars = 1);
     private sealed record CableDto(string? From, string? To, float Level);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -105,21 +99,20 @@ public sealed class Patch
             Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)), Groove[i].Bars)).ToList(),
         Groove.SongText, [.. Samples], [.. GroupNames],
         Enumerable.Range(0, Groove.TrackCount).Where(t => Groove.MeterOf(t) > 0).ToDictionary(TrackName, t => Meter.All[Groove.MeterOf(t)].Name),
-        [.. Waves.Select(w => w is null ? null : Core.Waves.ToText(w))], More.Count == 0 ? null : [.. More.Select(d => d.ToDto())], Plain ? true : null), Json);
+        [.. Waves.Select(w => w is null ? null : Core.Waves.ToText(w))]), Json);
     private static string TrackName(int track) => track < Groove.RowCount ? Groove.DrumNames[track] : Groove.LineNames[track - Groove.RowCount];
 
     /// <summary>Reads a preset. Unknown or missing entries fall back to defaults so old files keep loading.</summary>
     public static Patch FromJson(string text)
     {
         var dto = JsonSerializer.Deserialize<Dto>(text) ?? throw new JsonException("Empty preset");
-        var p = new Patch { Name = dto.Name ?? "UNTITLED", Plain = dto.Plain == true };
+        var p = new Patch { Name = dto.Name ?? "UNTITLED" };
         foreach (var (key, value) in dto.Values ?? [])
             if (Enum.TryParse<ParamId>(key, out var id) && Enum.IsDefined(id)) p[id] = value;
         foreach (var c in dto.Cables ?? [])
             if (Enum.TryParse<Jack>(c.From, out var f) && Enum.TryParse<Jack>(c.To, out var t)
                 && Enum.IsDefined(f) && Enum.IsDefined(t) && float.IsFinite(c.Level))
                 p.Connect(f, t, c.Level);
-        foreach (var d in (dto.More ?? []).Take(MoreDrone.Most)) p.More.Add(MoreDrone.FromDto(d));
         p.Groove.SongText = dto.Song ?? "";
         for (int i = 0; i < Math.Min(Groove.SampleCount, dto.Samples?.Count ?? 0); i++) p.Samples[i] = dto.Samples![i];
         for (int i = 0; i < Math.Min(Mix.Groups, dto.Groups?.Count ?? 0); i++) p.GroupNames[i] = Mix.CleanName(dto.Groups![i]) ?? Mix.GroupNames[i];

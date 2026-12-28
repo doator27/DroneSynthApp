@@ -11,8 +11,7 @@ public sealed partial class PhoneApp
         switch (_section)
         {
             case 0 when tab < 2: DronePage(r, tab); break;
-            case 0 when tab == 2: MorePage(r); break;
-            case 0 when tab == 3: MainPage(r); break;
+            case 0 when tab == 2: MainPage(r); break;
             case 0: SpacePage(r); break;
             case 1 when tab == 0: LfoPage(r); break;
             case 1 when tab == 1: StepsPage(r); break;

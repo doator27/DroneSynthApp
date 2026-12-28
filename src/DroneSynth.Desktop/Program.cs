@@ -11,7 +11,7 @@ var layout = new PanelLayout(args.Contains("--compact"), args.Contains("--touch"
 int at = Array.IndexOf(args, "--data");
 string root = at >= 0 && at + 1 < args.Length ? args[at + 1] : PresetStore.DefaultRoot;
 
-var engine = new SynthEngine { Muted = true, EaseOff = true }; // until the last session is loaded
+var engine = new SynthEngine { Muted = true }; // until the last session is loaded
 var midi = MidiInputs.Create();
 OpenAlAudio? audio = null;
 Controller? app = null;

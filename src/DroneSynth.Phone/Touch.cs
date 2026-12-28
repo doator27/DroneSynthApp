@@ -34,8 +34,6 @@ public sealed class Zone(string id, SKRect area)
     public Action? Long { get; init; }
     /// <summary>The second mouse button. Without one it does what a long press does.</summary>
     public Action<SKPoint>? Second { get; init; }
-    /// <summary>What the wheel and the plus and minus keys do here, by knob travel, for controls that are not in the parameter table.</summary>
-    public Action<float>? Turn { get; init; }
 }
 
 /// <summary>Finds what each finger touches and tells taps, double taps, long presses and drags apart.</summary>

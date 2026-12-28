@@ -112,15 +112,10 @@ clock), Lines, Roll, Song, Play and Mix.
 - **Random** on Lines makes a new bass, lead or chords that fits the other lines; **Random all** redoes the three together. With **Any note**,
   some of the notes step outside the key. Motion > Steps has the same for the drones.
 - **Blank slate** (Presets, or the three dots): starts over with one steady tone in the wave you choose, 220 Hz, with nothing else running: no effects, LFO
-  movement, cables, beat or second drone. Build it up from there; drones you add start as plain copies of that wave. Undo brings the old sound back.
-- **More drones** (Drones > More): up to 256 drones in all. Tap the number to type how many, drag it, or use − and +. **Arrange** tunes them together
-  (harmonics, fifths, close beating, your key, a just chord, golden ratio, random). Pick one in the strip to change it, or **All** to turn a knob on every one while
-  they keep their differences. Each has its own wave, filter, place left to right and an LFO, at any ratio of LFO I or **Free** at a speed of its own. **Draw** gives that LFO any wave, or one you draw. **Ratio** ties its pitch to drone I (tap the
-  knob to type one, such as 3/2); **Free** gives it a pitch of its own. They play through drone I's mixer group and have no cable jacks. When the device can't keep up, the last ones
-  rest and the page says how many are playing. The classic panel plays them but can't change them.
-- **Standing wave** (Drones > More, or in the visualizer): listens for the shortest time after which the whole sound repeats, down to 2 Hz. If there is one, it shows
+  movement, cables, beat or second drone. Build it up from there: drone II waits at the same pitch and wave with its volume down. Undo brings the old sound back.
+- **Standing wave** (one of the visualizers; tap the display, then Previous or Next): listens for the shortest time after which the whole sound repeats, down to 2 Hz. If there is one, it shows
   the wave moving on a string between fixed ends, with dots where it never moves. If not, it says how near the sound comes, and **Tune the drones to one**
-  moves each drone to the nearest pitch that shares one. LFOs on pitch keep it from holding still.
+  moves drone II to the nearest pitch that shares one. LFOs on pitch keep it from holding still.
 - **LFO speed** (Motion > LFO): **Same** runs both LFOs in step at one speed, **Free** gives LFO II its own over the same 0.02-70 Hz, and **Ratio** runs
   LFO II a number of times as fast as LFO I: pick a common one, turn the knob, or tap Type for any from 1/16 to 16, such as 1.5 or 3/2. It follows when LFO I's
   speed changes. Choosing Ratio gives Drone I to LFO I and Drone II to LFO II. The LFO speed and restart cables move both. On the panel these are LFO SYNC and

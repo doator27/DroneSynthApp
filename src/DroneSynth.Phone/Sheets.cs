@@ -24,7 +24,6 @@ public sealed partial class PhoneApp
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
-            Sheet.Arrange => 440,
             Sheet.Blank => 560,
             Sheet.Control => 300,
             Sheet.Update => 260,
@@ -49,8 +48,7 @@ public sealed partial class PhoneApp
             case Sheet.Meter: Title(head, _meterTrack < 0 ? "Time signatures" : $"{TrackName(_meterTrack)} time signature"); MeterSheet(r); break;
             case Sheet.Mood: Title(head, "Mood"); MoodSheet(r); break;
             case Sheet.Genre: Title(head, "Genre"); GenreSheet(r); break;
-            case Sheet.Wave: Title(head, $"{WavePartName} wave"); WaveSheet(r); break;
-            case Sheet.Arrange: Title(head, "Tune the added drones"); ArrangeSheet(r); break;
+            case Sheet.Wave: Title(head, $"{Waves.Parts[_wavePart]} wave"); WaveSheet(r); break;
             case Sheet.Blank: Title(head, "Blank slate"); BlankSheet(r); break;
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
@@ -204,10 +202,9 @@ public sealed partial class PhoneApp
     {
         var info = Params.Get(id);
         if (info.Options is { } options) { _host.AskText($"{label}, {options[0]} to {options[^1]}", info.Format(_app.Get(id)), s => _app.Type(id, s), TypedText.Number); return; }
-        Ask(label, Typed.Of(id), _app.Get(id), s => _app.Type(id, s));
+        var typed = Typed.Of(id);
+        _host.AskText($"{label}, {typed.Range}", typed.Text(_app.Get(id)), s => _app.Type(id, s), typed.Ratio ? TypedText.Ratio : TypedText.Number);
     }
-    private void Ask(string label, Typed typed, float knob, Action<string> done) =>
-        _host.AskText($"{label}, {typed.Range}", typed.Text(knob), done, typed.Ratio ? TypedText.Ratio : TypedText.Number);
 
     private void Control(SKRect r)
     {

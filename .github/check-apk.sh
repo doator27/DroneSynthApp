@@ -52,13 +52,10 @@ PY
   tap $x $y; shot $1-done
 }
 adb shell input tap $((w / 8)) $((h * 40 / 100)); answer 6b-type 440
-# The same on an added drone, after holding the knob, which once closed the app
-tap $((w / 2)) $((h * 255 / 1000)); shot 6c-more
-tap $((w * 32 / 100)) $((h * 49 / 100)); shot 6d-eight
-adb shell input swipe $((w / 6)) $((h * 54 / 100)) $((w / 6)) $((h * 54 / 100)) 1200; sleep 2
-adb shell input tap $((w / 6)) $((h * 54 / 100)); answer 6e-ratio 1.5
-for _ in 1 2; do tap $((w * 54 / 100)) $((h * 82 / 1000)); done # undo the ratio and the drones: what follows is about the usual load
-tap $((w / 10)) $((h * 255 / 1000)); shot 6f-undone
+# Holding one opens fine control, where tapping the number asks too
+adb shell input swipe $((w / 8)) $((h * 40 / 100)) $((w / 8)) $((h * 40 / 100)) 1200; sleep 3; shot 6c-fine
+adb shell input keyevent BACK; sleep 2
+adb shell input tap $((w * 3 / 8)) $((h * 74 / 100)); answer 6d-resonance 25
 [ "$first" = "$(adb shell pidof $app)" ] || { echo "The app closed"; exit 1; }
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 4; shot 7-sideways

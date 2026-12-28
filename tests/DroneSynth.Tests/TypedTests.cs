@@ -42,8 +42,6 @@ public sealed class TypedTests : IDisposable
     {
         foreach (var info in Params.All.Where(p => p.Options is null))
             for (float v = 0; v <= 1; v += 0.0625f) Check(Typed.Of(info.Id), v, info.Id.ToString());
-        foreach (var info in MoreDrone.Controls.Where(c => c.Options is null))
-            for (float v = 0; v <= 1; v += 0.0625f) Check(Typed.Of(info.Id), v, "More " + info.Id);
 
         static void Check(Typed t, float v, string name)
         {
@@ -111,23 +109,6 @@ public sealed class TypedTests : IDisposable
         _ui.Touch.Up(0, new(z.MidX, z.MidY - 30));
         Wait(400);
         Assert.Single(_asked);
-    }
-
-    [Fact]
-    public void TheAddedDronesKnobsAreTypedToo()
-    {
-        _app.SetDroneCount(5);
-        _ui.Show(0, 2);
-        _answer = "3/2";
-        Tap("more:Ratio"); Wait(400);
-        Assert.Equal(TypedText.Ratio, _asked[^1].Kind);
-        Assert.All(_app.Patch.More, d => Assert.Equal(1.5f, MoreDrone.Ratio(d[DroneControl.Ratio]), 3));
-        _answer = "2k";
-        Tap("more:Cutoff"); Wait(400);
-        Assert.All(_app.Patch.More, d => Assert.Equal(2000f, Params.CutoffHz(d[DroneControl.Cutoff]), 0));
-        _answer = "-50";
-        Tap("more:Pan"); Wait(400);
-        Assert.All(_app.Patch.More, d => Assert.Equal(0.25f, d[DroneControl.Pan], 3));
     }
 
     [Fact]
