@@ -15,8 +15,12 @@ trap report EXIT
 adb install DroneSynth-android.apk
 adb logcat -c
 adb shell settings put secure immersive_mode_confirmations confirmed # hide Android's one-time full-screen tip
+adb shell settings put global hide_error_dialogs 1 # the emulator's home screen sometimes hangs, and its warning would take our taps
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1
 sleep 25
+infront() { adb shell dumpsys window | grep -q "mCurrentFocus=.*$app"; }
+for _ in 1 2 3; do infront && break; adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 8; done
+infront || { echo "The app isn't in front"; exit 1; }
 first=$(adb shell pidof $app)
 shot() { adb exec-out screencap -p > check/$1.png; }
 shot 1-drones
@@ -33,18 +37,29 @@ section 6; adb shell input swipe $((w / 8)) $((h * 80 / 100)) $((w * 7 / 8)) $((
 section 7; adb shell input swipe $((w / 10)) $((h * 45 / 100)) $((w / 10)) $((h * 60 / 100)) 600; shot 5b-mix # turns a group down
 section 0; adb shell input swipe $((w / 8)) $((h * 34 / 100)) $((w / 8)) $((h * 25 / 100)) 600; shot 6-knob
 # One tap on a knob asks for its value in a window of Android's own
-adb shell input tap $((w / 8)) $((h * 34 / 100)); sleep 4; shot 6b-type
-adb shell uiautomator dump /sdcard/window.xml; adb shell cat /sdcard/window.xml > check/window.xml
-grep -q 'EditText' check/window.xml || { echo "Tapping a knob doesn't ask for a value"; exit 1; }
-adb shell input text 440
-read -r x y < <(python3 - <<'PY'
+answer() { # name of the picture, text to type
+  sleep 4; shot $1
+  adb shell uiautomator dump /sdcard/window.xml; adb shell cat /sdcard/window.xml > check/window.xml
+  grep -q 'EditText' check/window.xml || { echo "Tapping a knob doesn't ask for a value ($1)"; exit 1; }
+  adb shell input text $2
+  python3 - > check/set.txt <<'PY'
 import re
 s = open('check/window.xml').read()
 a = [int(n) for n in re.search(r'text="set"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s, re.I).groups()]
 print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)
 PY
-)
-tap $x $y; shot 6c-typed
+  read -r x y < check/set.txt
+  tap $x $y; shot $1-done
+}
+adb shell input tap $((w / 8)) $((h * 40 / 100)); answer 6b-type 440
+# The same on an added drone, after holding the knob, which once closed the app
+tap $((w / 2)) $((h * 255 / 1000)); shot 6c-more
+tap $((w * 32 / 100)) $((h * 49 / 100)); shot 6d-eight
+adb shell input swipe $((w / 6)) $((h * 54 / 100)) $((w / 6)) $((h * 54 / 100)) 1200; sleep 2
+adb shell input tap $((w / 6)) $((h * 54 / 100)); answer 6e-ratio 1.5
+for _ in 1 2; do tap $((w * 54 / 100)) $((h * 82 / 1000)); done # undo the ratio and the drones: what follows is about the usual load
+tap $((w / 10)) $((h * 255 / 1000)); shot 6f-undone
+[ "$first" = "$(adb shell pidof $app)" ] || { echo "The app closed"; exit 1; }
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 4; shot 7-sideways
 adb shell settings put system user_rotation 0; sleep 3
