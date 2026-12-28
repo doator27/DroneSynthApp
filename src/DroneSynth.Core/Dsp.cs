@@ -28,6 +28,31 @@ internal struct Oscillator
     /// <param name="syncFraction">Hard sync position within this step, or -1.</param>
     public float Step(float dt, float xwave, float width, float mix, int subOctaves, float syncFraction)
     {
+        Advance(dt, syncFraction);
+        float p = _phase, main = Own(p, dt, xwave, width);
+        return mix <= 0f ? main : WithSub(main, p, dt, mix, subOctaves);
+    }
+
+    /// <summary>The same with any shape in place of its own wave, or part way from one to another. <paramref name="xwave"/> then goes from a sine to the whole shape.</summary>
+    public float Step(float dt, float xwave, float width, float mix, int subOctaves, float syncFraction, in WaveFade fade, int level)
+    {
+        Advance(dt, syncFraction);
+        float p = _phase, main = Shaped(p, dt, xwave, width, fade.From, level);
+        if (!ReferenceEquals(fade.From, fade.To)) main += (Shaped(p, dt, xwave, width, fade.To, level) - main) * fade.Mix;
+        return mix <= 0f ? main : WithSub(main, p, dt, mix, subOctaves);
+    }
+
+    private static float Shaped(float p, float dt, float xwave, float width, WaveTable? table, int level)
+    {
+        if (table is null) return Own(p, dt, xwave, width);
+        if (width != 0.5f) p = p < width ? p / width * 0.5f : 0.5f + (p - width) / (1f - width) * 0.5f; // leans the shape to one side
+        float x = WaveTable.Read(table[level], p);
+        return xwave >= 1f ? x : x * xwave + WaveTable.Read(WaveTable.Sine, p) * 0.9f * (1f - xwave);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Advance(float dt, float syncFraction)
+    {
         _phase += dt;
         WrapFraction = -1f;
         if (_phase >= 1f)
@@ -42,18 +67,22 @@ internal struct Oscillator
             _cycles = (_cycles + 1) & 3;
         }
 
-        float p = _phase, main;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Own(float p, float dt, float xwave, float width)
+    {
         if (xwave < 0.5f)
         {
             float b = xwave * 2f;
-            main = Pulse(p, dt, width) * 0.8f * (1f - b) + Tri(p) * b;
+            return Pulse(p, dt, width) * 0.8f * (1f - b) + Tri(p) * b;
         }
-        else
-        {
-            float b = xwave * 2f - 1f;
-            main = Tri(p) * (1f - b) + Saw(p, dt) * b;
-        }
-        if (mix <= 0f) return main;
+        float c = xwave * 2f - 1f;
+        return Tri(p) * (1f - c) + Saw(p, dt) * c;
+    }
+
+    private readonly float WithSub(float main, float p, float dt, float mix, int subOctaves)
+    {
         int div = 1 << subOctaves;
         float sub = Pulse(((_cycles & (div - 1)) + p) / div, dt / div, 0.5f) * 0.8f;
         return main * (1f - mix) + sub * mix;

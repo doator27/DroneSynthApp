@@ -102,6 +102,9 @@ public sealed class GrooveEngine(Endless endless)
     /// <summary>How much to turn the drones down right now.</summary>
     internal float DroneGain => 1f - _pump * _duck;
 
+    /// <summary>Finds the wave for a shape option, or null for the instrument's own.</summary>
+    internal Func<int, WaveTable?> Table { private get; set; } = _ => null;
+
     /// <summary>Reads the controls. Called before each block of samples.</summary>
     internal void Prepare(float[] p)
     {
@@ -142,6 +145,7 @@ public sealed class GrooveEngine(Endless endless)
             bool on = L(ParamId.LineOn1) < 0.5f;
             _lines[l].Set(L(ParamId.LineWave1), L(ParamId.LineCutoff1), L(ParamId.LineReso1), L(ParamId.LineEnv1),
                 L(ParamId.LineAttack1), L(ParamId.LineDecay1), on ? L(ParamId.LineLevel1) : 0f);
+            _lines[l].SetShape(Table((int)V(ParamId.WaveShape1 + Waves.FirstLine + l)));
             _echoSend[l] = L(ParamId.LineEcho1);
             _reverbSend[l] = L(ParamId.LineReverb1);
         }

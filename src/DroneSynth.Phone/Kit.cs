@@ -92,6 +92,13 @@ public sealed class Kit(Controller app, TouchInput touch)
         return id is ParamId.Volume1 or ParamId.Volume2 && s[0] == 'D' ? $"Drive {s[1..]}" : Nice(s);
     }
 
+    /// <summary>A control's value now. The shape knobs of a drone or line with another wave say how much of it there is.</summary>
+    private string Reading(ParamId id)
+    {
+        int part = id switch { ParamId.XWave1 => 0, ParamId.XWave2 => 1, ParamId.LineWave1 => 2, ParamId.LineWave2 => 3, ParamId.LineWave3 => 4, _ => -1 };
+        return part >= 0 && app.WaveOf(part) > 0 ? $"{app.Get(id) * 100:0}%" : Value(id, app.Get(id));
+    }
+
     // ---- Controls -------------------------------------------------------------------------------------------
 
     /// <summary>Changes a control as a finger drags: up or right raises it, and slow movement is finer.</summary>
@@ -111,7 +118,7 @@ public sealed class Kit(Controller app, TouchInput touch)
     private void Bubble(ParamId id, SKRect r, SKColor c)
     {
         if (touch.HeldBy(id.ToString()) is not { Dragging: true }) return;
-        string s = Value(id, app.Get(id));
+        string s = Reading(id);
         Overlay += () =>
         {
             float w = Theme.Font(24, true).MeasureText(s) + 32, x = Math.Clamp(r.MidX - w / 2, 8, Math.Max(8, Canvas.LocalClipBounds.Right - w - 8));
@@ -130,7 +137,7 @@ public sealed class Kit(Controller app, TouchInput touch)
         float radius = Math.Clamp(Math.Min(r.Width, r.Height - 36) / 2 - 5, 10, 44), spare = r.Height - 36 - 2 * radius - 12;
         if (spare > 0) r = r.Inset(0, spare / 2);
         Text(label, r.CutBottom(16), 12, Theme.Muted);
-        Text(Value(id, app.Get(id)), r.CutBottom(18), 13, Theme.Text, true);
+        Text(Reading(id), r.CutBottom(18), 13, Theme.Text, true);
         float v = app.Get(id) / info.Max;
         var centre = new SKPoint(r.MidX, r.MidY + radius * 0.1f);
         var ring = new SKRect(centre.X - radius, centre.Y - radius, centre.X + radius, centre.Y + radius);

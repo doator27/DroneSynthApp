@@ -25,6 +25,8 @@ public sealed class SynthEngine
         public float Dt, X, Width, Mix, G, K, Gain, Drive;
         public int Sub;
         public bool HighPass;
+        public WaveFade Shape;
+        public int Level;
     }
 
     private readonly float[] _set = Params.Defaults(); // as the user has them
@@ -44,7 +46,7 @@ public sealed class SynthEngine
     public GrooveEngine Groove { get; }
     /// <summary>Music that makes itself up.</summary>
     public Endless Endless { get; }
-    public SynthEngine(int? seed = null) => Groove = new(Endless = new(seed));
+    public SynthEngine(int? seed = null) => Groove = new(Endless = new(seed)) { Table = Table };
     /// <summary>The last seconds of output, for the sampler's GRAB.</summary>
     public LoopGrabber Grabber { get; } = new();
     private int _bar = -1;
@@ -77,10 +79,36 @@ public sealed class SynthEngine
     private volatile WavRecorder? _recorder;
     public volatile bool Muted;
 
-    public void SetParam(ParamId id, float value) => _set[(int)id] = Params.Get(id).Clamp(value);
+    // The user's drawn waves, and every shape in a form the oscillators can play. Made when a sound asks for them, never while playing.
+    private readonly float[]?[] _drawn = new float[]?[Waves.Mine];
+    private readonly WaveTable?[] _tables = new WaveTable?[Waves.Names.Length];
+    private WaveTable? Table(int option) => option == 0 ? null : _tables[option];
+
+    /// <summary>Takes a drawing; an empty place holds a sine.</summary>
+    public void SetWave(int slot, float[]? shape)
+    {
+        if (_tables[Waves.FirstMine + slot] is not null && ReferenceEquals(_drawn[slot], shape)) return;
+        _tables[Waves.FirstMine + slot] = shape is null ? Waves.Table(1) : new(shape);
+        _drawn[slot] = shape;
+    }
+
+    /// <summary>One cycle of a shape as it is drawn.</summary>
+    private float[] Points(int option) => option < Waves.FirstMine ? Waves.Shape(option) : _drawn[option - Waves.FirstMine] ?? Waves.Sine;
+
+    /// <summary>An LFO's height at a phase, whichever wave it has.</summary>
+    private float Lfo(int tap, int wave, int shape, float phase) => shape == 0 ? LfoWaves.Eval(tap, wave, phase) : Waves.At(Points(shape), phase);
+
+    public void SetParam(ParamId id, float value)
+    {
+        value = Params.Get(id).Clamp(value);
+        if (id is >= ParamId.WaveShape1 and < ParamId.WaveShape6 && value > 0f && _tables[(int)value] is null)
+            _tables[(int)value] = (int)value < Waves.FirstMine ? Waves.Table((int)value) : Waves.Table(1);
+        _set[(int)id] = value;
+    }
     public void SetCables(IEnumerable<Cable> cables) => _cables = cables.ToArray();
     public void Load(Patch p)
     {
+        for (int i = 0; i < Waves.Mine; i++) SetWave(i, p.Waves[i]);
         foreach (var info in Params.All) SetParam(info.Id, p[info.Id]);
         SetCables(p.Cables);
         Groove.SetGroove(p.Groove);
@@ -164,6 +192,7 @@ public sealed class SynthEngine
         bool analog = On(ParamId.Analog), stereo = !On(ParamId.ReverbStereo);
         bool sync = On(ParamId.HardSync), link = On(ParamId.PitchLink);
         int wave1 = (int)_target[(int)ParamId.LfoWave1], wave2 = (int)_target[(int)ParamId.LfoWave2];
+        int shape1 = (int)_target[(int)ParamId.WaveShape6], shape2 = (int)_target[(int)ParamId.WaveShape7];
         bool together = !On(ParamId.LfoSync);
         if (_rate2 < 0f) _rate2 = Effective[(int)ParamId.LfoRate2];
         int algo = (int)_target[(int)ParamId.ReverbAlgo], keys = (int)_target[(int)ParamId.KeyTarget];
@@ -221,7 +250,7 @@ public sealed class SynthEngine
             }
             else _lfoPhase2 = _lfoPhase;
             while (_lfoPhase2 >= 1) _lfoPhase2 -= 1;
-            float l1 = LfoWaves.Eval(1, wave1, (float)_lfoPhase), l2 = LfoWaves.Eval(2, wave2, (float)_lfoPhase2);
+            float l1 = Lfo(1, wave1, shape1, (float)_lfoPhase), l2 = Lfo(2, wave2, shape2, (float)_lfoPhase2);
             Lfo1 = l1; Lfo2 = l2;
             _volts[(int)Jack.Wave1Out] = l1 * LfoVolts;
             _volts[(int)Jack.Wave2Out] = l2 * LfoVolts;
@@ -401,6 +430,8 @@ public sealed class SynthEngine
         }
         float hz = Math.Clamp(MathF.Pow(2f, octaves), 1f, 22000f);
         v.Dt = hz / (SampleRate * Over);
+        v.Shape.Update(Table((int)_target[(int)ParamId.WaveShape1 + i]), samples * (1f / (0.02f * SampleRate)));
+        if (!v.Shape.Plain) v.Level = WaveTable.LevelFor(hz / SampleRate);
         v.X = Math.Clamp(Val(ParamId.XWave1) + (toWave ? oscLfo : 0f), 0f, 1f);
         v.Width = Math.Clamp(0.5f + cv[(int)Jack.Pwm1In + jack] * 0.125f, 0.05f, 0.95f);
         v.Mix = Val(ParamId.OscMix1);
@@ -427,10 +458,10 @@ public sealed class SynthEngine
         var (osc, filter, noise) = (v.Osc, v.Filter, v.Noise);
         float dt = v.Dt, wave = v.X, width = v.Width, mix = v.Mix, g = v.G, k = v.K, gain = v.Gain, drive = v.Drive, hiss = analog ? 0.0015f : 1e-6f;
         int sub = v.Sub;
-        bool high = v.HighPass;
+        bool high = v.HighPass, plain = v.Shape.Plain;
         for (int i = 0; i < steps; i++)
         {
-            float x = osc.Step(dt, wave, width, mix, sub, sync) + noise.Next() * hiss;
+            float x = (plain ? osc.Step(dt, wave, width, mix, sub, sync) : osc.Step(dt, wave, width, mix, sub, sync, v.Shape, v.Level)) + noise.Next() * hiss;
             if (analog) x = 1.3f * Fast.Tanh(x / 1.3f);
             x = filter.Step(x, g, k, high, analog);
             // Blends in the saturated path over the first part of the drive range.

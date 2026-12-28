@@ -79,7 +79,8 @@ public sealed class PhoneTests : IDisposable
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
-        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre" };
+        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre",
+            [ParamId.WaveShape1] = "wave", [ParamId.WaveShape2] = "wave", [ParamId.WaveShape3] = "wave", [ParamId.WaveShape4] = "wave", [ParamId.WaveShape5] = "wave", [ParamId.WaveShape6] = "wave-lfo1", [ParamId.WaveShape7] = "wave-lfo2" };
         // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
         Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound12).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
     }
@@ -242,6 +243,24 @@ public sealed class PhoneTests : IDisposable
         Tap("mood"); Tap("mood:3");
         Assert.Equal(3, _app.Get(ParamId.EndlessMood));
         Assert.Equal(2, _app.Get(ParamId.EndlessDrums));
+    }
+
+    [Fact]
+    public void AWaveIsDrawnWithAFingerAndGivenToAnotherPart()
+    {
+        Go(0, 1);
+        Tap("wave");
+        var board = Area("wave-board").Inset(8, 10);
+        SKPoint At(float x, float y) => new(board.Left + board.Width * x, board.MidY - y * board.Height / 2);
+        _ui.Touch.Down(0, At(0.1f, 0.8f)); _ui.Touch.Move(0, At(0.5f, 0.8f)); _ui.Touch.Move(0, At(0.9f, -0.6f)); _ui.Touch.Up(0, At(0.9f, -0.6f));
+        Assert.Equal(Waves.FirstMine, _app.WaveOf(1));
+        var drawn = _app.Patch.Waves[0]!;
+        Assert.Equal(0.8f, drawn[Waves.Points * 3 / 10], 0.03f);
+        Assert.Equal(0.1f, drawn[Waves.Points * 7 / 10], 0.03f);
+        Tap("wave-part:5"); Tap($"wave:{Waves.FirstMine}");
+        Assert.Equal(Waves.FirstMine, _app.WaveOf(5));
+        Tap("wave-undo"); Tap("wave-undo");
+        Assert.Null(_app.Patch.Waves[0]);
     }
 
     [Fact]

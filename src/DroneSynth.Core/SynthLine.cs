@@ -18,6 +18,8 @@ internal sealed class SynthLine(float sampleRate)
     private bool _attacking, _held;
     private float _release;
     // Settings, updated once per block
+    private WaveFade _shape;
+    private readonly int[] _tableLevel = new int[4];
     private float _wave, _cutoff, _k, _env, _attack, _fall, _filterFall, _volume;
 
     /// <summary>Pitch of the lowest note, in octaves above C2, for the BASS jack.</summary>
@@ -26,6 +28,13 @@ internal sealed class SynthLine(float sampleRate)
 
     /// <summary>How far each of the twelve notes is moved, in octaves, for scales that need it.</summary>
     public float[] Tuning { private get; set; } = Scales.Tuning(0, 0);
+
+    /// <summary>Another wave than its own, or null. Called once per block of samples.</summary>
+    public void SetShape(WaveTable? table)
+    {
+        _shape.Update(table, 0.02f);
+        for (int i = 0; i < _voices && !_shape.Plain; i++) _tableLevel[i] = WaveTable.LevelFor(_dt[i]);
+    }
 
     public void Set(float wave, float cutoff, float reso, float env, float attack, float decay, float level)
     {
@@ -79,6 +88,7 @@ internal sealed class SynthLine(float sampleRate)
         else if (!_held || _amp > 0.55f) _amp *= Fast.Min(_fall, _release);
         _filterEnv *= _filterFall;
 
+        bool plain = _shape.Plain;
         float x = 0f;
         for (int i = 0; i < _voices; i++)
         {
@@ -88,7 +98,7 @@ internal sealed class SynthLine(float sampleRate)
                 _pitch[i] = apart is < 1e-5f and > -1e-5f ? _goal[i] : _pitch[i] + apart * _glide;
                 _dt[i] = Tune(_pitch[i]);
             }
-            x += _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f);
+            x += plain ? _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f) : _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f, _shape, _tableLevel[i]);
         }
         x *= _share;
         if ((_count++ & 7) == 0)

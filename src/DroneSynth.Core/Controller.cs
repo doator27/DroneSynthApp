@@ -154,6 +154,77 @@ public sealed class Controller : IDisposable
     public void Cycle(ParamId id) => Set(id, (Get(id) + 1) % Params.Get(id).Steps);
     public void Reset(ParamId id) => Set(id, Params.Get(id).Default);
 
+    // ---- Waves ----------------------------------------------------------------------------------------------
+
+    private readonly float?[] _ownWave = new float?[Waves.FirstLfo]; // where the shape knobs were before another wave was chosen
+    private int _drawing = -1;
+    private long _drewAt;
+
+    private static ParamId ShapeKnob(int part) => part < Waves.FirstLine ? ParamId.XWave1 + part * (ParamId.XWave2 - ParamId.XWave1) : ParamId.LineWave1 + (part - Waves.FirstLine) * Params.LineStride;
+    public int WaveOf(int part) => (int)Patch[ParamId.WaveShape1 + part];
+
+    /// <summary>One cycle of a wave option as heard from a part.</summary>
+    public float[] WavePoints(int part, int option)
+    {
+        if (option >= Waves.FirstMine) return Patch.Waves[option - Waves.FirstMine] ?? Waves.Sine;
+        if (option > 0) return Waves.Shape(option);
+        if (part < Waves.FirstLfo) return Waves.Own(Patch[ShapeKnob(part)]);
+        int tap = part - Waves.FirstLfo + 1, wave = (int)Patch[ParamId.LfoWave1 + tap - 1];
+        return Waves.Sample(p => LfoWaves.Eval(tap, wave, p));
+    }
+
+    /// <summary>Gives a drone, line or LFO any wave: 0 is its own.</summary>
+    public void ChooseWave(int part, int option)
+    {
+        if (option == WaveOf(part)) return;
+        PushUndo();
+        PutWave(part, option);
+    }
+
+    private void PutWave(int part, int option)
+    {
+        if (part < Waves.FirstLfo)
+        {
+            // With another wave the knob goes from a sine to the whole shape, so it starts at the whole.
+            if (WaveOf(part) == 0) { _ownWave[part] = Patch[ShapeKnob(part)]; Quietly(ShapeKnob(part), 1f); }
+            else if (option == 0 && _ownWave[part] is { } own) Quietly(ShapeKnob(part), own);
+        }
+        Quietly(ParamId.WaveShape1 + part, option);
+        _dirty = true;
+    }
+
+    /// <summary>
+    /// Changes the drawing a part uses. A part without one gets the first free place, starting from the wave it has now.
+    /// False when all places are taken. With <paramref name="start"/> it is a new step to undo.
+    /// </summary>
+    public bool EditWave(int part, Func<float[], float[]> change, bool start = true)
+    {
+        int option = WaveOf(part), slot = option - Waves.FirstMine;
+        if (slot < 0)
+        {
+            slot = Enumerable.Range(0, Waves.Mine).Where(i => Patch.Waves[i] is null && Enumerable.Range(0, Waves.Parts.Length).All(p => WaveOf(p) != Waves.FirstMine + i)).DefaultIfEmpty(-1).First();
+            if (slot < 0) { Say("All eight of your waves are in use. Pick one of them to draw over it"); return false; }
+        }
+        var from = WavePoints(part, option);
+        if (start) PushUndo();
+        FinishMorph();
+        Patch.Waves[slot] = change(from);
+        if (option < Waves.FirstMine) { SendDrawing(slot); PutWave(part, Waves.FirstMine + slot); }
+        else if (_drawing >= 0 && _drawing != slot) SendDrawing(_drawing);
+        _drawing = slot;
+        _dirty = true;
+        return true;
+    }
+
+    /// <summary>Lets the engine have the drawing, a few times a second while it goes on changing.</summary>
+    private void PlayDrawing()
+    {
+        if (_drawing < 0 || Environment.TickCount64 - _drewAt < 80) return;
+        SendDrawing(_drawing);
+        _drawing = -1;
+    }
+    private void SendDrawing(int slot) { Engine.SetWave(slot, Patch.Waves[slot]); _drewAt = Environment.TickCount64; }
+
     private void PushUndo()
     {
         _undo.Push(Patch.Clone());
@@ -195,6 +266,7 @@ public sealed class Controller : IDisposable
     {
         var next = p.Clone();
         foreach (var id in Params.KeptOnLoad) next[id] = Patch[id];
+        for (int i = 0; i < Waves.Mine; i++) next.Waves[i] ??= Patch.Waves[i]; // drawings stay at hand for every sound
         if (next[ParamId.Endless] > 0) next[ParamId.Play] = 1; // it goes on over the new sound
         return next;
     }
@@ -784,6 +856,7 @@ public sealed class Controller : IDisposable
         if (_preview.Line >= 0 && Environment.TickCount64 >= _preview.Until) EndPreview();
         while (_controls.TryDequeue(out var m)) HandleControl(m);
         UpdateMorph();
+        PlayDrawing();
         TakeRecordedNotes();
         if (Engine.Groove.Finished && Patch[ParamId.Play] >= 0.5f)
         {

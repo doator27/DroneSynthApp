@@ -56,6 +56,7 @@ public enum ParamId
     DrumSound1, DrumSound2, DrumSound3, DrumSound4, DrumSound5, DrumSound6, DrumSound7, DrumSound8, DrumSound9, DrumSound10, DrumSound11, DrumSound12,
     Endless, EndlessPace, EndlessBusy, EndlessDrums, EndlessKey, EndlessSounds,
     EndlessMood, EndlessGenre,
+    WaveShape1, WaveShape2, WaveShape3, WaveShape4, WaveShape5, WaveShape6, WaveShape7, // both drones, the three lines, both LFOs
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -277,6 +278,7 @@ public static class Params
         Sel(ParamId.EndlessSounds, "ENDLESS SOUNDS", 0, ["CHANGE", "KEEP"], "Whether endless music changes the instruments' sounds or keeps yours");
         Sel(ParamId.EndlessMood, "MOOD", 0, [.. Mood.All.Select(m => m.Name.ToUpperInvariant())], "The feeling endless music goes for. With no key chosen it also picks the scale");
         Sel(ParamId.EndlessGenre, "GENRE", 0, [.. Genre.All.Select(g => g.Name.ToUpperInvariant())], "The kind of music endless music plays. AMBIENT is slow and drifting");
+        for (int i = 0; i < Waves.Parts.Length; i++) Sel(ParamId.WaveShape1 + i, Waves.Parts[i].ToUpperInvariant() + " SHAPE", 0, Waves.Names, "The wave it uses: its own, any built-in shape, or one you drew");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");

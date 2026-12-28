@@ -75,7 +75,7 @@ public static class Tones
         return [.. LineTable.OrderBy(t => t.For == line ? 0 : 1).Select(t => new Tone(t.Name, t.For switch { 0 => "Good for bass", 1 => "Good for leads", _ => "Good for chords" },
         [
             (P(ParamId.LineWave1), t.V[0]), (P(ParamId.LineCutoff1), Cut(t.V[1])), (P(ParamId.LineReso1), t.V[2]), (P(ParamId.LineEnv1), t.V[3]),
-            (P(ParamId.LineAttack1), t.V[4]), (P(ParamId.LineDecay1), t.V[5]), (P(ParamId.LineEcho1), t.V[6]), (P(ParamId.LineReverb1), t.V[7]),
+            (P(ParamId.LineAttack1), t.V[4]), (P(ParamId.LineDecay1), t.V[5]), (P(ParamId.LineEcho1), t.V[6]), (P(ParamId.LineReverb1), t.V[7]), (ParamId.WaveShape1 + Waves.FirstLine + line, 0),
         ]))];
     }
 
@@ -95,7 +95,7 @@ public static class Tones
         return [.. DroneTable.Select(t => new Tone(t.Name, t.Note,
         [
             (P(ParamId.XWave1), t.V[0]), (P(ParamId.OscMix1), t.V[1]), (P(ParamId.SubOct1), t.V[2]), (P(ParamId.Mode1), t.V[3]), (P(ParamId.Cutoff1), Cut(t.V[4])),
-            (P(ParamId.Reso1), t.V[5]), (P(ParamId.CutDepth1), t.V[6]), (P(ParamId.OscDest1), t.V[7]), (P(ParamId.OscDepth1), t.V[8]),
+            (P(ParamId.Reso1), t.V[5]), (P(ParamId.CutDepth1), t.V[6]), (P(ParamId.OscDest1), t.V[7]), (P(ParamId.OscDepth1), t.V[8]), (ParamId.WaveShape1 + drone, 0),
         ]))];
     }
 

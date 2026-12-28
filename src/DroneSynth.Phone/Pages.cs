@@ -50,6 +50,7 @@ public sealed partial class PhoneApp
 
         var a = _kit.Card(cards[0], "Oscillator", c);
         TitleButton(cards[0], "sounds", "Sounds", () => OpenTones(d == 0 ? "Drone I sounds" : "Drone II sounds", Tones.ForDrone(d)));
+        TitleButton(cards[0], "wave", WaveLabel(d), () => OpenWave(d), 1, _app.WaveOf(d) > 0 ? c : null);
         var choices = a.CutBottom(54);
         a.Bottom -= 6;
         _kit.Knobs(a, 4, c, (P(ParamId.Pitch1), "Pitch"), (P(ParamId.XWave1), "Shape"), (P(ParamId.OscMix1), "Sub mix"), (P(ParamId.OscDepth1), "LFO amount"));
@@ -126,11 +127,13 @@ public sealed partial class PhoneApp
         {
             var id = tap == 1 ? ParamId.LfoWave1 : ParamId.LfoWave2;
             var a = _kit.Card(parts[tap], $"LFO {(tap == 1 ? "I" : "II")}", c);
+            int part = Waves.FirstLfo + tap - 1;
+            TitleButton(parts[tap], $"wave-lfo{tap}", WaveLabel(part), () => OpenWave(part), on: _app.WaveOf(part) > 0 ? c : null);
             int columns = _wide ? 2 : 4, rows = 8 / columns;
             for (int w = 0; w < 8; w++)
             {
                 var cell = a.Cell(w % columns, columns, w / columns, rows);
-                bool on = (int)_app.Get(id) == w;
+                bool on = (int)_app.Get(id) == w && _app.WaveOf(part) == 0;
                 int pick = w;
                 _kit.Box(cell, on ? c : Theme.Raised);
                 var picture = cell.Inset(10, 6);
@@ -148,7 +151,7 @@ public sealed partial class PhoneApp
                     float phase = (tap == 1 ? _app.Engine.LfoPhase : _app.Engine.LfoPhase2) % 1f;
                     _kit.Canvas.DrawCircle(picture.Left + picture.Width * phase, picture.MidY - LfoWaves.Eval(tap, w, phase) * picture.Height * 0.46f, 4, _kit.Fill(Theme.Ink));
                 }
-                _kit.Zone(new($"{id}:{w}", cell) { Tap = _ => _app.Set(id, pick) });
+                _kit.Zone(new($"{id}:{w}", cell) { Tap = _ => { _app.ChooseWave(part, 0); _app.Set(id, pick); } });
             }
         }
     }
@@ -523,11 +526,12 @@ public sealed partial class PhoneApp
         bool on = _app.Get(P(ParamId.LineOn1)) == 0;
         var bottom = b.CutBottom(56);
         b.Bottom -= 4;
-        _kit.Stepper(bottom.CutLeft(bottom.Width * 0.42f), P(ParamId.LineChord1), "Notes per step", c);
+        _kit.Stepper(bottom.CutLeft(bottom.Width * 0.38f), P(ParamId.LineChord1), "Notes per step", c);
         bottom.Top += 17;
         bottom.Left += 6;
-        _kit.Button(bottom.Cell(0, 2), "sounds", "Sounds", () => OpenTones($"{Current.Tabs[l]} sounds", Tones.ForLine(l)));
-        _kit.Button(bottom.Cell(1, 2), "line-on", on ? "Line is on" : "Line is off", () => _app.Cycle(P(ParamId.LineOn1)), on ? c : null);
+        _kit.Button(bottom.Cell(1, 3), "wave", WaveLabel(Waves.FirstLine + l), () => OpenWave(Waves.FirstLine + l), _app.WaveOf(Waves.FirstLine + l) > 0 ? c : null);
+        _kit.Button(bottom.Cell(0, 3), "sounds", "Sounds", () => OpenTones($"{Current.Tabs[l]} sounds", Tones.ForLine(l)));
+        _kit.Button(bottom.Cell(2, 3), "line-on", on ? "Line on" : "Line off", () => _app.Cycle(P(ParamId.LineOn1)), on ? c : null);
         _kit.Knobs(b, 5, c, (P(ParamId.LineWave1), "Shape"), (P(ParamId.LineCutoff1), "Cutoff"), (P(ParamId.LineReso1), "Resonance"), (P(ParamId.LineEnv1), "Envelope"), (P(ParamId.LineLevel1), "Level"),
             (P(ParamId.LineAttack1), "Attack"), (P(ParamId.LineDecay1), "Decay"), (P(ParamId.LineEcho1), "Echo"), (P(ParamId.LineReverb1), "Reverb"), (ParamId.EchoRepeats, "Repeats"));
     }

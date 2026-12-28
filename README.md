@@ -116,6 +116,8 @@ clock), Lines, Roll, Song, Play and Mix.
   on, **Notes** how many it plays; **Wander** lets it visit other keys, **Keep** leaves your sounds alone, **Something new** changes it all at the next bar.
   It plays over your sound without changing your knobs or patterns, follows the mixer and what you have switched off, and goes on with the screen off.
   You can load other presets, play along and record meanwhile. Stop ends it. It can only be started on a phone.
+- **Any wave, anywhere**: tap Wave on a drone or line (the button shows the wave's name once you've chosen one), or on an LFO, and draw one cycle with a finger, or pick
+  one of 18 shapes. All shapes and your eight drawings work on both drones, bass, lead, chords and both LFOs. Drawings are saved in presets. (Drawing is on the phone; the desktop app plays them.)
 - **Genre** (Song > Endless) picks the kind of music. Ambient is the slow, drifting music from before. Western: Rock, Blues, Jazz, Country, Funk,
   Hip-hop, Classical, House, Techno, Trance, Drum & bass, Gabber and Synthwave. Around the world: Reggae, Dub, Irish jig and reel, Gamelan,
   Hindustani, Flamenco, Arabic, Klezmer, Bossa nova, Salsa, Afrobeat, Kora, Ethio-jazz and Japanese. Each has its own rhythm, bass, bar length,

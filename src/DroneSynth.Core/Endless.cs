@@ -126,6 +126,7 @@ public sealed class Endless
                 else if (i == Drums) p[(int)id] = t < 0.5f ? from.Values[k].Value : value;
             }
         }
+        if (!_keepSounds && _amount > 0.5f) for (int i = 0; i < Waves.FirstLfo; i++) p[(int)ParamId.WaveShape1 + i] = 0; // its sounds are made with the instruments' own waves
         static ParamId Of(ParamId first, int line) => first + line * Params.LineStride;
         for (int l = 0; l < Lines; l++) Fade(Of(ParamId.LineLevel1, l), _presence[l]);
         Fade(ParamId.DrumLevel, _presence[Drums] * (_drums == 1 ? 0.65f : 0.9f));
