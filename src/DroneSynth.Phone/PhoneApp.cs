@@ -30,7 +30,7 @@ public sealed partial class PhoneApp
         new("Beat", Icon.Beat, Theme.Beat, ["Drums", "Samples", "Clock"]),
         new("Lines", Icon.Lines, Theme.Lines[0], ["Bass", "Lead", "Chords"]),
         new("Roll", Icon.Roll, Theme.Drone2, ["Drums", "Bass", "Lead", "Chords"]),
-        new("Song", Icon.Song, Theme.Song, ["Song"]),
+        new("Song", Icon.Song, Theme.Song, ["Song", "Endless"]),
         new("Play", Icon.Keys, Theme.Play, ["Keys", "Arp"]),
         new("Mix", Icon.Mix, Theme.Lines[2], ["Faders", "Effects", "Groups"]),
     ];

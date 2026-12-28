@@ -111,6 +111,11 @@ clock), Lines, Roll, Song, Play and Mix.
   sample and line can have its own, from 2/4 to 15/16, and then goes round at its own length against the others at the same tempo. It is the same
   in all four patterns, and every instrument starts from its first beat when another pattern comes on. A pattern holds at most three bars of 5/4,
   two of 6/4, 7/4, 11/8 or 12/8. On Windows and Linux they play but can't be changed.
+- **Endless** (Song > Endless) is ambient music that makes itself up in the key you choose, or one it picks. Phrases of different lengths go round
+  against each other and change a note at a time, chords wander and come home, sounds melt into others, and instruments fade in and out. **Pace** is how soon it moves
+  on, **Notes** how many it plays; **Wander** lets it visit other keys, **Keep** leaves your sounds alone, **Something new** changes it all at the next bar.
+  It plays over your sound without changing your knobs or patterns, follows the mixer and what you have switched off, and goes on with the screen off.
+  You can load other presets, play along and record meanwhile. Stop ends it. It can only be started on a phone.
 - **Drop in** (Roll): ready-made beats, fills, basslines, melodies and chords in your key, at the bar you choose; **Repeat** fills the rest of the
   pattern. **Select**, drag, then **Save** keeps your own piece under **Mine**, for every preset.
 - **Kits** and **Sounds** (Beat, Lines, Drones) are ready-made sounds for all drums, one drum, a line or one drone. **Random** beside a drum's name

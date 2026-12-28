@@ -73,12 +73,13 @@ public sealed class PhoneTests : IDisposable
             Go(s, t);
             Look();
             if (s == 1 && t == 0) { Tap("LfoSync"); Look(); }
+            if (s == 5 && t == 1) { Tap("endless"); Look(); Tap("endless"); }
             if (s is 2 or 3 or 4 && !(s == 2 && t == 2)) { _app.SetBars(4); _app.Set(ParamId.NoteGrid, 2); Frame(); Look(); _app.SetBars(1); _app.Set(ParamId.NoteGrid, 0); Frame(); }
             if (s == 2 && t < 2)
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
-        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key" };
+        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless" };
         // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
         Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound12).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
     }
@@ -205,6 +206,21 @@ public sealed class PhoneTests : IDisposable
         Drag(0, new(Roll(4.4f, 0).X, r.Bottom - 8), new(Roll(12.4f, 0).X, r.Bottom - 8));
         Assert.Equal(Hit.Accent, _app.EditPattern.Hits[Groove.Kick, 12]);
         Assert.Equal(3, _app.HitsIn(Groove.Kick, 4));
+    }
+
+    [Fact]
+    public void EndlessMusicStartsAndStopsFromItsPage()
+    {
+        Go(5, 1);
+        Tap("endless");
+        for (int i = 0; i < 60; i++) _app.Engine.Process(new float[9600]);
+        Tap("endless-new");
+        Tap("EndlessDrums:2");
+        foreach (var (s, t) in Pages) { Go(s, t); }
+        Assert.Equal(-1, _app.Engine.Groove.PlayingPattern);
+        Go(5, 1);
+        Tap("endless");
+        Assert.Equal(0, _app.Get(ParamId.Play));
     }
 
     [Fact]

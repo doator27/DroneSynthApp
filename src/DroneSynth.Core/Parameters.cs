@@ -54,6 +54,7 @@ public enum ParamId
     KeyLock, NoteGrid,
     LfoSync, LfoRate2,
     DrumSound1, DrumSound2, DrumSound3, DrumSound4, DrumSound5, DrumSound6, DrumSound7, DrumSound8, DrumSound9, DrumSound10, DrumSound11, DrumSound12,
+    Endless, EndlessPace, EndlessBusy, EndlessDrums, EndlessKey, EndlessSounds,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -267,6 +268,12 @@ public static class Params
         Sel(ParamId.LfoSync, "LFO SYNC", 0, ["ON", "OFF"], "ON runs both LFOs together at RATE; OFF gives LFO II its own RATE II");
         Knob(ParamId.LfoRate2, "RATE II", 0.18f, v => Hz(RateHz(v)), "Speed of LFO II with SYNC off, 0.02 Hz to 70 Hz");
         for (int i = 0; i < Groove.DrumCount; i++) Sel(ParamId.DrumSound1 + i, Groove.DrumNames[i] + " SOUND", 0, DrumKit.Names, "Which kit this drum comes from");
+        Sel(ParamId.Endless, "ENDLESS", 0, ["OFF", "ON"], "Music that makes itself up and never repeats, in the chosen key");
+        Knob(ParamId.EndlessPace, "PACE", 0.35f, Pct, "How soon endless music moves on to other chords and sounds");
+        Knob(ParamId.EndlessBusy, "NOTES", 0.3f, Pct, "How many notes endless music plays");
+        Sel(ParamId.EndlessDrums, "ENDLESS DRUMS", 1, ["NONE", "SOFT", "BEAT"], "Drums in endless music");
+        Sel(ParamId.EndlessKey, "ENDLESS KEY", 0, ["STAY", "WANDER"], "Whether endless music stays in the chosen key or moves to others over time");
+        Sel(ParamId.EndlessSounds, "ENDLESS SOUNDS", 0, ["CHANGE", "KEEP"], "Whether endless music changes the instruments' sounds or keeps yours");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
@@ -303,5 +310,6 @@ public static class Params
     private static string SecondsText(float s) => s < 10f ? $"{s:0.0}s" : s < 100f ? $"{s:0}s" : $"{s / 60:0.0}m";
 
     /// <summary>Settings about how you listen and play, left alone when another sound is loaded.</summary>
-    public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep, ParamId.LiveRecord, ParamId.Hold, ParamId.NoteGrid];
+    public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep, ParamId.LiveRecord, ParamId.Hold, ParamId.NoteGrid,
+        ParamId.Endless, ParamId.EndlessPace, ParamId.EndlessBusy, ParamId.EndlessDrums, ParamId.EndlessKey, ParamId.EndlessSounds];
 }

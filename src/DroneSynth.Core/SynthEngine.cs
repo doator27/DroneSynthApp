@@ -27,7 +27,8 @@ public sealed class SynthEngine
         public bool HighPass;
     }
 
-    private readonly float[] _target = Params.Defaults();
+    private readonly float[] _set = Params.Defaults(); // as the user has them
+    private readonly float[] _target = Params.Defaults(); // as they sound: endless music lays its own over them
     private readonly float[] _smooth = Params.Defaults();
     /// <summary>Control values including evolve movement, for display.</summary>
     public float[] Effective { get; } = Params.Defaults();
@@ -40,7 +41,10 @@ public sealed class SynthEngine
     private const int Tail = SampleRate * 10;
     private int _tail;
     /// <summary>The drum machine and synth lines.</summary>
-    public GrooveEngine Groove { get; } = new();
+    public GrooveEngine Groove { get; }
+    /// <summary>Music that makes itself up.</summary>
+    public Endless Endless { get; }
+    public SynthEngine(int? seed = null) => Groove = new(Endless = new(seed));
     /// <summary>The last seconds of output, for the sampler's GRAB.</summary>
     public LoopGrabber Grabber { get; } = new();
     private int _bar = -1;
@@ -73,7 +77,7 @@ public sealed class SynthEngine
     private volatile WavRecorder? _recorder;
     public volatile bool Muted;
 
-    public void SetParam(ParamId id, float value) => _target[(int)id] = Params.Get(id).Clamp(value);
+    public void SetParam(ParamId id, float value) => _set[(int)id] = Params.Get(id).Clamp(value);
     public void SetCables(IEnumerable<Cable> cables) => _cables = cables.ToArray();
     public void Load(Patch p)
     {
@@ -114,6 +118,8 @@ public sealed class SynthEngine
         for (int start = 0; start < frames; start += ControlBlock)
         {
             int n = Math.Min(ControlBlock, frames - start);
+            Array.Copy(_set, _target, _set.Length);
+            Endless.Apply(_target, (float)n / SampleRate);
             _evolver.Apply(_target, Effective, (float)n / SampleRate);
             Groove.Prepare(_target);
             Block(output.Slice(start * 2, n * 2), aux.Length >= start + n ? aux.Slice(start, n) : default);

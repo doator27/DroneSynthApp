@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace DroneSynth.Core;
 
 /// <summary>The clock, song, drum machine, sampler, arpeggiator and synth lines, then the mixer with its shared echo and reverb. Runs on the audio thread.</summary>
-public sealed class GrooveEngine
+public sealed class GrooveEngine(Endless endless)
 {
     private const float Rate = SynthEngine.SampleRate;
     private readonly DrumKit _drums = new(Rate);
@@ -16,6 +16,9 @@ public sealed class GrooveEngine
     private Noise _chance = new((uint)Environment.TickCount * 31u | 1);
     private volatile Groove _groove = new();
 
+    private volatile bool _improvising; // endless music plays instead of the patterns; changes over at the start of a bar
+    /// <summary>The pattern that is heard: one of the user's, or the one endless music is writing.</summary>
+    public Pattern Current => _improvising ? endless.Pattern : _groove[_pattern];
     private bool _playing;
     private double _position; // in sixteenths since play was pressed
     private long _next;       // the next sixteenth to start
@@ -81,11 +84,11 @@ public sealed class GrooveEngine
     private int At => (Math.Max(0, _barIn) * Groove.Steps + _step) * Groove.TicksPerStep + _sub;
     /// <summary>The 64th an instrument is playing now, or -1 when stopped. Those with their own time signature go round at their own length.</summary>
     public int TickOf(int track) => _playing && _step >= 0 ? AtOf(track) : -1;
-    private int AtOf(int track) => _groove[_pattern] is var p && p.IsOwn(track) ? Math.Max(0, _run) % p.EndOf(track) : At;
+    private int AtOf(int track) => Current is var p && p.IsOwn(track) ? Math.Max(0, _run) % p.EndOf(track) : At;
     /// <summary>Which bar of the pattern is playing.</summary>
     public int PatternBar => Math.Max(0, _barIn);
-    /// <summary>Which pattern is playing.</summary>
-    public int PlayingPattern => _pattern;
+    /// <summary>Which pattern is playing, or -1 while it is endless music.</summary>
+    public int PlayingPattern => _improvising ? -1 : _pattern;
     /// <summary>Sixteenths since play was pressed, or -1 when stopped.</summary>
     internal long Sixteenths => _playing ? _next - 1 : -1;
 
@@ -216,9 +219,18 @@ public sealed class GrooveEngine
             _step = 0;
             _bar++;
             int before = _pattern;
+            bool improvised = _improvising;
+            _improvising = endless.On;
+            if (improvised && !_improvising) (_barIn, before) = (-1, -1); // back to the pattern from its beginning
             // Pattern changes wait for the start of a bar.
             int chain = (int)p[(int)ParamId.Chain];
-            if (chain == 4) { if (!NextSongBar(p)) return; }
+            if (_improvising)
+            {
+                (_barIn, _parts, _songAt) = (endless.NextBar(p), Parts.All, -1);
+                (_scale, _root) = (endless.Scale, endless.Root); // it may have moved to another key just now
+                foreach (var synth in _lines) synth.Tuning = Scales.Tuning(_scale, _root);
+            }
+            else if (chain == 4) { if (!NextSongBar(p)) return; }
             else
             {
                 bool done = _barIn < 0 || _barIn + 1 >= _groove[_pattern].Bars || _songAt >= 0;
@@ -229,7 +241,7 @@ public sealed class GrooveEngine
                 (_pattern, _parts, _songAt) = (next, Parts.All, -1);
             }
             if (_pattern != before) _run = -1;
-            if (_parts is Parts.Drums or Parts.Drones || IsEmpty(_groove[_pattern], _arpLine)) _arpCount = 0;
+            if (_parts is Parts.Drums or Parts.Drones || IsEmpty(Current, _arpLine)) _arpCount = 0;
         }
         StartTick(p);
     }
@@ -246,7 +258,7 @@ public sealed class GrooveEngine
     private void StartTick(float[] p)
     {
         _run = (_run + 1) & int.MaxValue;
-        var pattern = _groove[_pattern];
+        var pattern = Current;
         for (int d = 0; d < Groove.RowCount && _parts != Parts.Drones; d++)
         {
             if (_parts == Parts.Lines && d < Groove.DrumCount) continue;
@@ -371,7 +383,7 @@ public sealed class GrooveEngine
     /// <summary>Notes the place on the grid nearest to a played key.</summary>
     private void Record(Request r, float[] p)
     {
-        if (!_playing || _step < 0 || p[(int)ParamId.LiveRecord] < 0.5f) return;
+        if (!_playing || _improvising || _step < 0 || p[(int)ParamId.LiveRecord] < 0.5f) return;
         double now = Now;
         int grid = Grid(p), into = (int)(Math.Floor(now / grid + 0.5) * grid - (_next - 1) * Groove.TicksPerStep);
         // A bar may have fewer than sixteen steps, so count within the bars that play and then find the place in the pattern.

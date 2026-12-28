@@ -29,7 +29,7 @@ public sealed class DrumLabel(int drum, int x, int y, int h, int section) : Para
     {
         bool off = c.App.Get(Id) >= 0.5f;
         int tick = c.App.Engine.Groove.TickOf(drum);
-        bool hit = !off && tick >= 0 && c.App.Patch.Groove[c.App.Engine.Groove.PlayingPattern].Drums[drum, tick / Groove.TicksPerStep] != Hit.Off;
+        bool hit = !off && tick >= 0 && c.App.Engine.Groove.Current.Drums[drum, tick / Groove.TicksPerStep] != Hit.Off;
         var bg = c.Selected ? Dos.Yellow : hit ? c.Accent : off ? Dos.Black : Dos.Gray;
         c.Canvas.Fill(Area.X, Area.Y, Area.Width, 1, bg);
         string name = drum >= Groove.DrumCount && c.App.Patch.Samples[drum - Groove.DrumCount] is { } sample ? sample[..Math.Min(7, sample.Length)] : Groove.DrumNames[drum];

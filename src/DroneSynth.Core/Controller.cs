@@ -25,7 +25,7 @@ public sealed class Controller : IDisposable
     private bool _dirty;
     private Patch? _morphFrom, _morphTo;
     private long _morphStart;
-    private bool _sleeping;
+    private bool _sleeping, _playedBefore;
 
     /// <summary>Raised with the file path after a recording is saved.</summary>
     public event Action<string>? RecordingSaved;
@@ -76,6 +76,14 @@ public sealed class Controller : IDisposable
         if (id == ParamId.LfoSync && value > 0 && Patch[ParamId.LfoRate2] == Params.Get(ParamId.LfoRate2).Default) Quietly(ParamId.LfoRate2, Patch[ParamId.LfoRate]);
         if (id == ParamId.LfoRate2 && Patch[ParamId.LfoSync] == 0) Quietly(ParamId.LfoSync, 1);
         if (id == ParamId.Sleep) SleepChanged(value);
+        // Endless music needs the clock running, and stopping the clock ends it.
+        if (id == ParamId.Endless)
+        {
+            if (value > 0) _playedBefore = Patch[ParamId.Play] > 0;
+            Quietly(ParamId.Play, value > 0 || _playedBefore ? 1 : 0);
+            Say(value > 0 ? "Endless music. Your sound and patterns stay as they are" : "Endless music has stopped");
+        }
+        if (id == ParamId.Play && value == 0 && Patch[ParamId.Endless] > 0) { Quietly(ParamId.Endless, 0); Say("Endless music has stopped"); }
     }
 
     /// <summary>Sets a control as part of the current undo step.</summary>
@@ -153,6 +161,7 @@ public sealed class Controller : IDisposable
     {
         var next = p.Clone();
         foreach (var id in Params.KeptOnLoad) next[id] = Patch[id];
+        if (next[ParamId.Endless] > 0) next[ParamId.Play] = 1; // it goes on over the new sound
         return next;
     }
 
@@ -523,7 +532,7 @@ public sealed class Controller : IDisposable
     private void PlayIfStopped(string made)
     {
         if (Get(ParamId.Play) < 0.5f) { Patch[ParamId.Play] = 1; Engine.SetParam(ParamId.Play, 1); }
-        Say($"{made} in pattern {PatternName(Get(ParamId.Pattern))}. Undo goes back");
+        Say($"{made} in pattern {PatternName(Get(ParamId.Pattern))}. {(Get(ParamId.Endless) > 0 ? "Stop endless music to hear it" : "Undo goes back")}");
     }
 
     public void CopyPattern()

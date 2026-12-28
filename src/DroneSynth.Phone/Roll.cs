@@ -427,8 +427,10 @@ public sealed partial class PhoneApp
     /// <summary>All the parts of the pattern that is playing. Tap one to change it.</summary>
     private void Everything(SKRect head, SKRect r)
     {
-        var p = _app.Patch.Groove[_app.Engine.Groove.PlayingPattern];
-        _kit.Text($"Pattern {(char)('A' + _app.Engine.Groove.PlayingPattern)}, everything. Tap a part to change it", head.Inset(4, 0), 13, Theme.Muted, align: -1);
+        bool endless = _app.Engine.Groove.PlayingPattern < 0;
+        var p = endless ? _app.Engine.Groove.Current : _app.Patch.Groove[_app.Engine.Groove.PlayingPattern];
+        IEnumerable<int> Heard(int line, NoteStep n) => endless ? n.All().Select(b => (int)b) : _app.Sounding(line, n); // endless music has a key of its own
+        _kit.Text(endless ? $"Endless music in {_app.Engine.Endless.KeyName}" : $"Pattern {(char)('A' + _app.Engine.Groove.PlayingPattern)}, everything. Tap a part to change it", head.Inset(4, 0), 13, Theme.Muted, align: -1);
         var drums = Groove.RowOrder.Reverse().Where(d => Enumerable.Range(0, p.EndOf(d)).Any(t => p.Hits[d, t] != Hit.Off)).ToArray();
         var areas = r.Share(false, 5, 0.7f, 0.8f, 0.6f, Math.Clamp(drums.Length / 8f, 0.5f, 1.4f));
         for (int i = 0; i < 4; i++)
@@ -466,14 +468,14 @@ public sealed partial class PhoneApp
             else
             {
                 int low = 127, high = 0;
-                for (int t = 0; t < whole; t++) foreach (int n in _app.Sounding(line, p.Ticks[line, t])) (low, high) = (Math.Min(low, n), Math.Max(high, n));
+                for (int t = 0; t < whole; t++) foreach (int n in Heard(line, p.Ticks[line, t])) (low, high) = (Math.Min(low, n), Math.Max(high, n));
                 (low, high) = (low - 1, Math.Max(high + 1, low + 9));
                 float h = a.Height / (high - low + 1);
                 for (int t = 0; t < whole; t++)
                 {
                     if (p.Ticks[line, t].IsRest) continue;
                     int end = NoteEnd(p, line, t, 4);
-                    foreach (int n in _app.Sounding(line, p.Ticks[line, t]))
+                    foreach (int n in Heard(line, p.Ticks[line, t]))
                         _kit.Box(new(X(t) + 0.5f, a.Top + (high - n) * h - 1, Math.Max(X(t) + 3, X(end) - 1), a.Top + (high - n + 1) * h + 1), now >= t && now < end ? Theme.Text : c, 2.5f);
                 }
             }

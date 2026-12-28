@@ -21,7 +21,8 @@ public sealed partial class PhoneApp
             case 2: ClockPage(r); break;
             case 3: LinePage(r, tab); break;
             case RollSection: RollPage(r, tab); break;
-            case 5: SongPage(r); break;
+            case 5 when tab == 0: SongPage(r); break;
+            case 5: EndlessPage(r); break;
             case 6 when tab == 0: KeysPage(r); break;
             case 6: ArpPage(r); break;
             case 7 when tab == 0: FadersPage(r); break;
