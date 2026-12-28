@@ -3,14 +3,16 @@ using SkiaSharp;
 
 namespace DroneSynth.Phone;
 
-public enum DisplayMode { Wave, Spectrum, Orbit }
+/// <summary>Kept by name in the settings.</summary>
+public enum DisplayMode { Wave, Spectrum, Orbit, Classic, Ridges, Stars, Fire, Tunnel, Kaleidoscope, Aurora }
 
 /// <summary>Live pictures of the sound.</summary>
-public sealed class Display(SynthEngine engine)
+public sealed partial class Display(SynthEngine engine)
 {
     private const int Shown = 1920; // 40 ms
     private readonly float[] _a = new float[Shown * 2], _b = new float[Shown * 2];
     private readonly Spectrum _spectrum = new();
+    private float _orbit;
     private float[] _bars = [];
     public DisplayMode Mode { get; set; }
 
@@ -21,7 +23,15 @@ public sealed class Display(SynthEngine engine)
         kit.Canvas.Save();
         kit.Canvas.ClipRect(inside);
         using var path = new SKPath();
+        if (mode > DisplayMode.Orbit) Listen();
         if (mode == DisplayMode.Spectrum) Bars(kit, inside, c);
+        else if (mode == DisplayMode.Classic) Classic(kit, inside);
+        else if (mode == DisplayMode.Ridges) Ridges(kit, inside);
+        else if (mode == DisplayMode.Stars) Stars(kit, inside);
+        else if (mode == DisplayMode.Fire) Fire(kit, inside);
+        else if (mode == DisplayMode.Tunnel) Tunnel(kit, inside);
+        else if (mode == DisplayMode.Kaleidoscope) Kaleidoscope(kit, inside);
+        else if (mode == DisplayMode.Aurora) Aurora(kit, inside);
         else
         {
             if (mode == DisplayMode.Wave)
@@ -38,8 +48,10 @@ public sealed class Display(SynthEngine engine)
             {
                 engine.Scope1.Latest(_a);
                 engine.Scope2.Latest(_b);
-                float size = Math.Min(inside.Width, inside.Height) * 0.48f;
-                for (int i = 0; i < Shown; i += 2) Add(path, i, inside.MidX + Math.Clamp(_a[i], -1, 1) * size, inside.MidY - Math.Clamp(_b[i], -1, 1) * size);
+                float size = Math.Min(inside.Width, inside.Height) * 0.48f, most = 0.05f;
+                for (int i = 0; i < Shown; i++) most = Math.Max(most, Math.Max(Math.Abs(_a[i]), Math.Abs(_b[i])));
+                size /= _orbit = Math.Max(most, _orbit * 0.98f); // fills the picture however quiet the drones are
+                for (int i = 0; i < Shown; i += 2) Add(path, i, inside.MidX + _a[i] * size, inside.MidY - _b[i] * size);
             }
             kit.Canvas.DrawPath(path, kit.Stroke(c.WithAlpha(60), 6));
             kit.Canvas.DrawPath(path, kit.Stroke(c, 2));

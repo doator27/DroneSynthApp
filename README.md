@@ -116,6 +116,13 @@ clock), Lines, Roll, Song, Play and Mix.
   on, **Notes** how many it plays; **Wander** lets it visit other keys, **Keep** leaves your sounds alone, **Something new** changes it all at the next bar.
   It plays over your sound without changing your knobs or patterns, follows the mixer and what you have switched off, and goes on with the screen off.
   You can load other presets, play along and record meanwhile. Stop ends it. It can only be started on a phone.
+- **Mood** (Song > Endless) gives endless music a direction: Happy, Sad, Upbeat, Triumphant, Melancholy, Focused, Calm, Dreamy or Mysterious. Each has its own
+  chord progressions, rhythms, melodies, sounds and speed, and sets Pace, Notes, Drums and Tempo to suit, which you can then change. A key you chose stays;
+  with any key allowed the mood also picks the scale. Your own tempo comes back when endless music stops.
+- **Visualizers** (tap the picture at the top, or More > Visualizer): Wave, Spectrum, Orbit, Classic, Ridges, Stars, Fire, Tunnel, Kaleidoscope and Aurora.
+  Tap for the next one, or let them take turns every 25 seconds.
+- **With the screen off** the phone moves apps to slow processor cores, so the app then makes the sound over a second ahead. If it still stutters, choose
+  More > Play with screen off, which asks Android's battery saver to leave the app alone. The last line of More shows how busy the phone is and counts gaps in the sound.
 - **Drop in** (Roll): ready-made beats, fills, basslines, melodies and chords in your key, at the bar you choose; **Repeat** fills the rest of the
   pattern. **Select**, drag, then **Save** keeps your own piece under **Mine**, for every preset.
 - **Kits** and **Sounds** (Beat, Lines, Drones) are ready-made sounds for all drums, one drum, a line or one drone. **Random** beside a drum's name

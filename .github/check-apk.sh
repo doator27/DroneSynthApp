@@ -39,6 +39,13 @@ adb shell input keyevent BACK; sleep 8                               # keeps pla
 adb shell dumpsys activity services $app > check/service.txt
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 5
 shot 8-back
+# Endless music with the screen off: it must work ahead and never run dry
+section 5; tap $((w * 3 / 4)) $((h * 197 / 1000)); shot 9-endless
+tap $((w / 2)) $((h * 495 / 1000)); sleep 5; shot 9b-endless
+adb shell input keyevent SLEEP; sleep 50
+adb logcat -d -s DroneSynth:I | tee check/sound.txt | tail -12
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 4; shot 9c-awake
+grep 'Ahead' check/sound.txt | tail -1 | grep -q 'In the background: .* no gaps' || { echo "The sound had gaps, or never worked ahead"; exit 1; }
 adb shell input keyevent HOME; sleep 3; adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 4 # and once more
 last=$(adb shell pidof $app)
 echo "Process $first then $last"

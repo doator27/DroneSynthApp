@@ -9,7 +9,10 @@ internal sealed class SynthLine(float sampleRate)
 
     private readonly Oscillator[] _osc = new Oscillator[4];
     private readonly float[] _pitch = new float[4], _goal = new float[4]; // octaves above 1 Hz
+    private readonly float[] _dt = new float[4]; // how far each oscillator turns in a sample
     private StateFilter _filter;
+    private float _share = 0.6f;
+    private float Tune(float pitch) => MathF.Min(0.4f, MathF.Pow(2f, pitch) / sampleRate);
     private int _voices, _count;
     private float _amp, _filterEnv, _velocity, _glide = 1f, _g = 0.1f, _dc, _level;
     private bool _attacking, _held;
@@ -50,9 +53,10 @@ internal sealed class SynthLine(float sampleRate)
         for (int i = 0; i < notes.Length; i++)
         {
             _goal[i] = MathF.Log2(Scales.MidiHz(notes[i])) + Tuning[((notes[i] % 12) + 12) % 12];
-            if (!slide || i >= _voices) _pitch[i] = _goal[i];
+            if (!slide || i >= _voices) (_pitch[i], _dt[i]) = (_goal[i], Tune(_goal[i]));
         }
         _voices = notes.Length;
+        _share = 0.6f / MathF.Sqrt(_voices);
         (_held, _release) = (held, 1f);
         _glide = 1f - MathF.Exp(-1f / (0.03f * sampleRate));
         _velocity = velocity;
@@ -72,20 +76,24 @@ internal sealed class SynthLine(float sampleRate)
     {
         if (_voices == 0 || (!_attacking && _amp < 1e-4f)) return 0f;
         if (_attacking) { _amp += (1.05f - _amp) * _attack; if (_amp >= 1f) { _amp = 1f; _attacking = false; } }
-        else if (!_held || _amp > 0.55f) _amp *= MathF.Min(_fall, _release);
+        else if (!_held || _amp > 0.55f) _amp *= Fast.Min(_fall, _release);
         _filterEnv *= _filterFall;
 
         float x = 0f;
         for (int i = 0; i < _voices; i++)
         {
-            _pitch[i] += (_goal[i] - _pitch[i]) * _glide;
-            float dt = MathF.Min(0.4f, MathF.Pow(2f, _pitch[i]) / sampleRate);
-            x += _osc[i].Step(dt, _wave, 0.5f, 0f, 1, -1f);
+            float apart = _goal[i] - _pitch[i];
+            if (apart != 0f)
+            {
+                _pitch[i] = apart is < 1e-5f and > -1e-5f ? _goal[i] : _pitch[i] + apart * _glide;
+                _dt[i] = Tune(_pitch[i]);
+            }
+            x += _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f);
         }
-        x *= 0.6f / MathF.Sqrt(_voices);
+        x *= _share;
         if ((_count++ & 7) == 0)
-            _g = MathF.Tan(MathF.PI * MathF.Min(_cutoff * MathF.Pow(2f, _env * _filterEnv), 15000f) / sampleRate);
-        x = MathF.Tanh(1.4f * _filter.Step(x, _g, _k, false, true));
+            _g = Fast.Tan(MathF.PI * MathF.Min(_cutoff * MathF.Pow(2f, _env * _filterEnv), 15000f) / sampleRate);
+        x = Fast.Tanh(1.4f * _filter.Step(x, _g, _k, false, true));
         _dc += (x - _dc) * 0.001f;
         _level += (_volume * _velocity - _level) * 0.01f;
         return (x - _dc) * _amp * _level;

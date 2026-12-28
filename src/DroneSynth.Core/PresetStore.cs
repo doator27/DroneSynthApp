@@ -11,6 +11,9 @@ public sealed class AppSettings
     /// <summary>Phone: look for a newer version when the app opens, at most once a day.</summary>
     public bool CheckForUpdates { get; set; } = true;
     public DateTime LastUpdateCheck { get; set; }
+    /// <summary>Phone: the chosen visualizer, and whether they take turns.</summary>
+    public string Visualizer { get; set; } = "Wave";
+    public bool VisualizerChanges { get; set; }
 }
 
 /// <summary>Built-in sounds plus the user's presets, last session and settings on disk.</summary>

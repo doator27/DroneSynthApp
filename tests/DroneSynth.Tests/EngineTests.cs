@@ -59,6 +59,13 @@ public class EngineTests
     }
 
     [Fact]
+    public void QuickMathsIsCloseToTheRealThing()
+    {
+        for (float x = -9f; x < 9f; x += 0.003f) Assert.True(MathF.Abs(Fast.Tanh(x) - MathF.Tanh(x)) < 2e-4f, $"tanh {x}");
+        for (float x = 0f; x < 1.2f; x += 0.001f) Assert.True(MathF.Abs(Fast.Tan(x) - MathF.Tan(x)) < 2e-4f * (1 + MathF.Tan(x)), $"tan {x}");
+    }
+
+    [Fact]
     public void KnobRangesMatchManual()
     {
         Assert.Equal(0.02f, Params.RateHz(0), 4); Assert.Equal(70f, Params.RateHz(1), 2);

@@ -35,7 +35,10 @@ public sealed partial class PhoneApp
 
         var b = _kit.Card(parts[1]);
         // It always keeps to a key: the chosen one, or one it picks.
-        _kit.Button(b.CutTop(34), "key", _app.Get(ParamId.Scale) > 1 ? _app.KeyName : "Any key: tap to choose one", OpenKeys, size: 14);
+        var row = b.CutTop(34);
+        int mood = (int)_app.Get(ParamId.EndlessMood);
+        _kit.Button(row.Cell(0, 2, gap: 6), "mood", mood > 0 ? Mood.All[mood].Name : "Any mood", () => Open(Sheet.Mood), mood > 0 ? c : null, 14);
+        _kit.Button(row.Cell(1, 2, gap: 6), "key", _app.Get(ParamId.Scale) > 1 ? _app.KeyName : "Any key", OpenKeys, size: 14);
         b.Top += 6;
         var choices = b.CutBottom(Math.Clamp(b.Height * 0.55f, 104, 128));
         b.Bottom -= 4;
@@ -44,5 +47,21 @@ public sealed partial class PhoneApp
         _kit.Choice(last.Cell(0, 2, gap: 6), ParamId.EndlessKey, "Key", c, ["Stay", "Wander"]);
         _kit.Choice(last.Cell(1, 2, gap: 6), ParamId.EndlessSounds, "Sounds", c, ["Change", "Keep"]);
         _kit.Knobs(b, 3, c, (ParamId.EndlessPace, "Pace"), (ParamId.EndlessBusy, "Notes"), (ParamId.Tempo, "Tempo"));
+    }
+
+    private void MoodSheet(SKRect r)
+    {
+        int columns = _wide ? 3 : 2, rows = (Mood.All.Length + columns - 1) / columns;
+        for (int i = 0; i < Mood.All.Length; i++)
+        {
+            var cell = r.Cell(i % columns, columns, i / columns, rows, 8);
+            int pick = i;
+            bool here = i == (int)_app.Get(ParamId.EndlessMood);
+            _kit.Box(cell, here ? Theme.Song : Theme.Raised);
+            var words = cell.Inset(10, 4);
+            if (cell.Height > 62) { var about = words.CutBottom(words.Height * 0.6f); _kit.Paragraph(Mood.All[i].About, about, 12, here ? Theme.Ink : Theme.Muted); }
+            _kit.Text(Mood.All[i].Name, words, 15, here ? Theme.Ink : Theme.Text, true, -1);
+            _kit.Zone(new($"mood:{i}", cell) { Tap = _ => { _app.Set(ParamId.EndlessMood, pick); Close(); } });
+        }
     }
 }

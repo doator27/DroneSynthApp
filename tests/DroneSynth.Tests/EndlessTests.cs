@@ -94,6 +94,98 @@ public sealed class EndlessTests : IDisposable
         Assert.True(e.Endless.Scale >= 2);
     }
 
+    public static TheoryData<int> Moods => [.. Enumerable.Range(0, Mood.All.Length)];
+
+    [Theory]
+    [MemberData(nameof(Moods))]
+    public void EveryMoodKeepsToItsOwnScalesOrTheChosenKey(int mood)
+    {
+        foreach (int chosen in new[] { 0, 3 })
+        {
+            var e = new SynthEngine(mood + 20);
+            var p = Quick(chosen);
+            p[ParamId.EndlessMood] = mood;
+            p[ParamId.EndlessBusy] = Mood.All[mood].Notes;
+            p[ParamId.EndlessDrums] = 2;
+            e.Load(p);
+            int notes = 0;
+            Bars(e, 24, (q, from) =>
+            {
+                for (int t = from; t < from + Groove.Ticks; t++)
+                    for (int l = 0; l < Groove.LineCount; l++)
+                        foreach (byte n in q.Ticks[l, t].All()) { notes++; Assert.Equal(n, Scales.SnapMidi(n, e.Endless.Scale, e.Endless.Root)); }
+            });
+            Assert.True(notes > 20);
+            if (chosen == 0) Assert.Contains(e.Endless.Scale, Mood.All[mood].Scales);
+            else Assert.Equal((3, 9), (e.Endless.Scale, e.Endless.Root));
+        }
+    }
+
+    [Fact]
+    public void MoodsDiffer()
+    {
+        (float Notes, float Hits, float Rise) Hear(string name)
+        {
+            int mood = Array.FindIndex(Mood.All, m => m.Name == name);
+            var e = new SynthEngine(8);
+            var p = Quick(0);
+            p[ParamId.EndlessMood] = mood; p[ParamId.EndlessPace] = Mood.All[mood].Pace; p[ParamId.EndlessBusy] = Mood.All[mood].Notes; p[ParamId.EndlessDrums] = Mood.All[mood].Drums;
+            e.Load(p);
+            int notes = 0, hits = 0, up = 0, down = 0;
+            Bars(e, 40, (q, from) =>
+            {
+                int last = 0;
+                for (int t = from; t < from + Groove.Ticks; t++)
+                {
+                    for (int l = 0; l < Groove.LineCount; l++) if (!q.Ticks[l, t].IsRest) notes++;
+                    for (int d = 0; d < Groove.DrumCount; d++) if (q.Hits[d, t] != Hit.Off) hits++;
+                    if (q.Ticks[1, t].IsRest) continue;
+                    int n = q.Ticks[1, t].Note;
+                    if (last > 0 && n > last) up++; else if (last > 0 && n < last) down++;
+                    last = n;
+                }
+            });
+            return (notes / 40f, hits / 40f, up - down);
+        }
+        var (happy, sad, upbeat, triumph) = (Hear("Happy"), Hear("Sad"), Hear("Upbeat"), Hear("Triumphant"));
+        Assert.True(upbeat.Notes > 3 * sad.Notes, $"{upbeat.Notes} {sad.Notes}");
+        Assert.True(happy.Notes > 2 * sad.Notes);
+        Assert.Equal(0, sad.Hits);
+        Assert.True(upbeat.Hits > 10);
+        Assert.True(triumph.Rise > 0 && sad.Rise < 0, $"{triumph.Rise} {sad.Rise}");
+    }
+
+    [Fact]
+    public void AMoodBringsItsTempoAndGivesYoursBack()
+    {
+        using var app = new Controller(new SynthEngine(2), new PresetStore(_dir));
+        app.Set(ParamId.Scale, 0);
+        float tempo = app.Get(ParamId.Tempo);
+        app.Set(ParamId.EndlessMood, 3);
+        Assert.Equal(tempo, app.Get(ParamId.Tempo));
+        app.Set(ParamId.Endless, 1);
+        Assert.Equal(Mood.All[3].Bpm, Params.Bpm(app.Get(ParamId.Tempo)));
+        app.Set(ParamId.EndlessMood, 2);
+        Assert.Equal(Mood.All[2].Bpm, Params.Bpm(app.Get(ParamId.Tempo)));
+        app.Set(ParamId.Play, 0);
+        Assert.Equal(tempo, app.Get(ParamId.Tempo));
+    }
+
+    [Fact]
+    public void AnotherMoodIsTakenUpAtTheNextBar()
+    {
+        var e = new SynthEngine(3);
+        var p = Quick(0);
+        p[ParamId.EndlessMood] = 1;
+        e.Load(p);
+        Bars(e, 3, (_, _) => { });
+        int root = e.Endless.Root;
+        e.SetParam(ParamId.EndlessMood, 2);
+        Bars(e, 2, (_, _) => { });
+        Assert.Contains(e.Endless.Scale, Mood.All[2].Scales);
+        Assert.Equal(root, e.Endless.Root);
+    }
+
     [Fact]
     public void ANewKeyIsTakenUpAtTheNextBar()
     {

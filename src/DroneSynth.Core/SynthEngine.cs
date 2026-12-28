@@ -151,8 +151,8 @@ public sealed class SynthEngine
     /// <summary>Transparent up to 0.7, then bends smoothly to a ceiling of 1.</summary>
     private static float Limit(float x)
     {
-        float a = MathF.Abs(x);
-        return a <= 0.7f ? x : MathF.CopySign(0.7f + 0.3f * MathF.Tanh((a - 0.7f) / 0.3f), x);
+        float a = Fast.Abs(x);
+        return a <= 0.7f ? x : MathF.CopySign(0.7f + 0.3f * Fast.Tanh((a - 0.7f) / 0.3f), x);
     }
 
     private float P(ParamId id) => _smooth[(int)id];
@@ -181,26 +181,38 @@ public sealed class SynthEngine
         bool split = _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones] != _target[(int)ParamId.TrackGroup1 + Core.Mix.Drones + 1];
         if (split) _tail = Tail;
         bool auxPatched = cables.Any(c => c.To == Jack.AuxIn);
+        FindMoving();
         Span<float> cv = stackalloc float[Jacks.Count];
+        cv.Clear();
+        // Cables can carry sound, so with any plugged in everything is worked out for every sample; otherwise pitches and filters move every few.
+        bool patched = cables.Length > 0;
+        int every = patched ? 1 : Every;
+        float glideStep = 1f - MathF.Pow(1f - glideCoef, every);
 
         for (int s = 0; s < output.Length / 2; s++)
         {
-            for (int i = 0; i < Params.DroneCount; i++) _smooth[i] += (Effective[i] - _smooth[i]) * 0.004f;
+            bool tick = s % every == 0;
+            Smooth();
 
             // Patch bay. Outputs hold last sample's voltage, so feedback patches are fine.
-            cv.Clear();
+            if (patched) cv.Clear();
             foreach (var c in cables) cv[(int)c.To] += _volts[(int)c.From] * c.Level;
 
             // LFO
             float reset = cv[(int)Jack.LfoResetIn];
             if (reset >= 0.7f && _resetPrev < 0.7f) { _lfoPhase = _lfoPhase2 = 0; NewRandom(); }
             _resetPrev = reset;
-            float faster = MathF.Pow(2f, Math.Clamp(cv[(int)Jack.LfoRateIn], -7.5f, 7.5f)); // the RATE jack moves both
             _rate2 += (Effective[(int)ParamId.LfoRate2] - _rate2) * 0.004f;
             double apart = _lfoPhase2 - _lfoPhase;
-            _lfoPhase += Math.Clamp(Params.RateHz(P(ParamId.LfoRate)) * faster, 0.006f, 140f) / (double)SampleRate;
+            if (tick)
+            {
+                float faster = MathF.Pow(2f, Math.Clamp(cv[(int)Jack.LfoRateIn], -7.5f, 7.5f)); // the RATE jack moves both
+                _lfoStep = Math.Clamp(Params.RateHz(P(ParamId.LfoRate)) * faster, 0.006f, 140f) / (double)SampleRate;
+                _lfoStep2 = Math.Clamp(Params.RateHz(_rate2) * faster, 0.006f, 140f) / (double)SampleRate;
+            }
+            _lfoPhase += _lfoStep;
             if (_lfoPhase >= 1) { _lfoPhase -= 1; NewRandom(); }
-            if (!together) _lfoPhase2 += Math.Clamp(Params.RateHz(_rate2) * faster, 0.006f, 140f) / (double)SampleRate;
+            if (!together) _lfoPhase2 += _lfoStep2;
             else if (apart != 0)
             {
                 // Take the short way round, smoothly, so switching SYNC on doesn't click.
@@ -219,14 +231,19 @@ public sealed class SynthEngine
             _volts[(int)Jack.RandomOut] = _held * LfoVolts;
             _volts[(int)Jack.DriftOut] = (_heldPrev + (_held - _heldPrev) * p * p * (3f - 2f * p)) * LfoVolts;
 
-            Prepare(0, link, scale != 0, glideCoef, l1, l2, analog, cv);
-            Prepare(1, link, scale != 0, glideCoef, l1, l2, analog, cv);
-            Voice a = _voices[0], b = _voices[1];
-            for (int j = 0; j < Over; j++)
+            if (tick)
             {
-                Render(a, -1f, analog);
-                Render(b, sync ? a.Osc.WrapFraction : -1f, analog);
+                Prepare(0, link, scale != 0, glideStep, every, l1, l2, analog, cv);
+                Prepare(1, link, scale != 0, glideStep, every, l1, l2, analog, cv);
             }
+            Voice a = _voices[0], b = _voices[1];
+            if (sync)
+                for (int j = 0; j < Over; j++)
+                {
+                    Render(a, -1f, 1, analog);
+                    Render(b, a.Osc.WrapFraction, 1, analog);
+                }
+            else { Render(a, -1f, Over, analog); Render(b, -1f, Over, analog); }
             float d1 = Finish(a), d2 = Finish(b);
             _volts[(int)Jack.Drone1Out] = d1 * OscVolts;
             _volts[(int)Jack.Drone2Out] = d2 * OscVolts;
@@ -237,24 +254,18 @@ public sealed class SynthEngine
             auxIn *= level * level;
             float x1 = (split ? d1 : d1 + d2) * 0.5f + auxIn, x2 = split ? d2 * 0.5f : 0f;
 
-            float dm = P(ParamId.DelayMix);
-            float mod = (On(ParamId.DelayWave) ? l2 : l1) * Params.Bipolar(P(ParamId.DelayDepth));
-            float time = Params.DelaySeconds(P(ParamId.DelayTime)) * MathF.Pow(2f, mod), rm = P(ParamId.ReverbMix);
-            (float L, float R) Space(int set, float x)
+            if (tick)
             {
-                if (analog) x = 1.8f * MathF.Tanh(x / 1.8f);
-                float wet = _delay[set].Step(x, time, P(ParamId.DelayRepeats), analog);
-                if (dm > 0.0005f) x = Mix(x, wet, dm);
-                var (rl, rr) = _reverb[set].Step(x, algo);
-                if (rm <= 0.0005f) return (x, x);
-                if (!stereo) rl = rr = (rl + rr) * 0.5f;
-                return (Mix(x, rl, rm), Mix(x, rr, rm));
+                float mod = (On(ParamId.DelayWave) ? l2 : l1) * Params.Bipolar(P(ParamId.DelayDepth));
+                _delaySeconds = Params.DelaySeconds(P(ParamId.DelayTime)) * MathF.Pow(2f, mod);
+                _delayBlend.Set(P(ParamId.DelayMix));
+                _reverbBlend.Set(P(ParamId.ReverbMix));
             }
-            var one = Space(0, x1);
+            var one = Space(0, x1, algo, analog, stereo);
             (float L, float R) two = default;
             if (_tail > 0)
             {
-                two = Space(1, x2);
+                two = Space(1, x2, algo, analog, stereo);
                 float fade = MathF.Min(1f, _tail / (float)SampleRate);
                 two = (two.L * fade, two.R * fade);
                 if (!split && --_tail == 0) { _delay[1].Reset(); _reverb[1].Clear(); }
@@ -277,8 +288,8 @@ public sealed class SynthEngine
 
             output[s * 2] = left;
             output[s * 2 + 1] = right;
-            _peakL = MathF.Max(_peakL, MathF.Abs(left));
-            _peakR = MathF.Max(_peakR, MathF.Abs(right));
+            _peakL = Fast.Max(_peakL, Fast.Abs(left));
+            _peakR = Fast.Max(_peakR, Fast.Abs(right));
             ScopeLeft.Write(left); ScopeRight.Write(right); Scope1.Write(d1); Scope2.Write(d2);
         }
     }
@@ -304,14 +315,63 @@ public sealed class SynthEngine
         return (_target[(int)ParamId.Step1 + _step] - 12f) / 12f;
     }
 
+    private const int Every = 8;
+    private double _lfoStep, _lfoStep2;
+    private float _delaySeconds = 0.2f;
+    private Blend _delayBlend, _reverbBlend;
+
     /// <summary>Equal-power crossfade; exactly dry at 0 and exactly wet at 1.</summary>
-    private static float Mix(float dry, float wet, float m)
+    private struct Blend
     {
-        float angle = m * (MathF.PI / 2f);
-        return dry * MathF.Cos(angle) + wet * MathF.Sin(angle);
+        private float _m, _dry, _wet;
+        public readonly bool Off => _m <= 0.0005f;
+        public void Set(float m)
+        {
+            if (m == _m && _dry + _wet > 0f) return;
+            (_m, _dry, _wet) = (m, MathF.Cos(m * (MathF.PI / 2f)), MathF.Sin(m * (MathF.PI / 2f)));
+        }
+        public readonly float Mix(float dry, float wet) => dry * _dry + wet * _wet;
     }
 
-    private void Prepare(int i, bool link, bool locked, float glide, float l1, float l2, bool analog, Span<float> cv)
+    /// <summary>The drones' own delay and reverb.</summary>
+    private (float L, float R) Space(int set, float x, int algo, bool analog, bool stereo)
+    {
+        if (analog) x = 1.8f * Fast.Tanh(x / 1.8f);
+        float wet = _delay[set].Step(x, _delaySeconds, P(ParamId.DelayRepeats), analog);
+        if (!_delayBlend.Off) x = _delayBlend.Mix(x, wet);
+        var (rl, rr) = _reverb[set].Step(x, algo);
+        if (_reverbBlend.Off) return (x, x);
+        if (!stereo) rl = rr = (rl + rr) * 0.5f;
+        return (_reverbBlend.Mix(x, rl), _reverbBlend.Mix(x, rr));
+    }
+
+    private readonly int[] _moving = new int[Params.DroneCount]; // the controls that haven't arrived yet
+    private int _movingCount;
+
+    private void FindMoving()
+    {
+        _movingCount = 0;
+        for (int i = 0; i < Params.DroneCount; i++)
+        {
+            float apart = Effective[i] - _smooth[i];
+            if (apart is < 1e-6f and > -1e-6f) _smooth[i] = Effective[i];
+            else _moving[_movingCount++] = i;
+        }
+    }
+
+    /// <summary>Eases the controls towards where they are set, so turning them doesn't crackle.</summary>
+    private void Smooth()
+    {
+        float[] now = _smooth, goal = Effective;
+        for (int k = 0; k < _movingCount; k++)
+        {
+            int i = _moving[k];
+            float v = now[i];
+            now[i] = v + (goal[i] - v) * 0.004f;
+        }
+    }
+
+    private void Prepare(int i, bool link, bool locked, float glide, int samples, float l1, float l2, bool analog, Span<float> cv)
     {
         var v = _voices[i];
         int o = i * (ParamId.XWave2 - ParamId.XWave1);
@@ -335,8 +395,8 @@ public sealed class SynthEngine
         octaves += basePitch;
         if (analog)
         {
-            if (--v.DriftCount <= 0) { v.DriftTarget = v.Noise.Next() * 0.004f; v.DriftCount = 60000; } // ±5 cents
-            v.Drift += (v.DriftTarget - v.Drift) * 0.00002f;
+            if ((v.DriftCount -= samples) <= 0) { v.DriftTarget = v.Noise.Next() * 0.004f; v.DriftCount = 60000; } // ±5 cents
+            v.Drift += (v.DriftTarget - v.Drift) * 0.00002f * samples;
             octaves += v.Drift;
         }
         float hz = Math.Clamp(MathF.Pow(2f, octaves), 1f, 22000f);
@@ -350,7 +410,7 @@ public sealed class SynthEngine
         float cutLfo = (On(ParamId.DestFilter1 + i) ? l2 : l1) * Params.Bipolar(Val(ParamId.CutDepth1));
         float cutOct = Math.Clamp(cv[(int)Jack.Cutoff1In + jack], -4f, 7f) + cutLfo * 5f;
         float fc = Math.Clamp(Params.CutoffHz(Val(ParamId.Cutoff1)) * MathF.Pow(2f, cutOct), 15f, 22000f);
-        v.G = MathF.Tan(MathF.PI * fc / (SampleRate * Over));
+        v.G = Fast.Tan(MathF.PI * fc / (SampleRate * Over));
         float r = Val(ParamId.Reso1);
         v.K = 1.45f * (1f - r) * (1f - r) - 0.08f * r * r * r * r; // below zero = self-oscillation
         v.HighPass = On(ParamId.Mode1 + o);
@@ -361,19 +421,23 @@ public sealed class SynthEngine
         v.Drive = vol > 0.8f ? 1f + (vol - 0.8f) * 20f : 1f;
     }
 
-    private static void Render(Voice v, float sync, bool analog)
+    private static void Render(Voice v, float sync, int steps, bool analog)
     {
-        float x = v.Osc.Step(v.Dt, v.X, v.Width, v.Mix, v.Sub, sync);
-        x += v.Noise.Next() * (analog ? 0.0015f : 1e-6f);
-        if (analog) x = 1.3f * MathF.Tanh(x / 1.3f);
-        x = v.Filter.Step(x, v.G, v.K, v.HighPass, analog);
-        // Blends in the saturated path over the first part of the drive range.
-        if (v.Drive > 1f)
+        // Working on copies is much quicker than reaching into the voice each time.
+        var (osc, filter, noise) = (v.Osc, v.Filter, v.Noise);
+        float dt = v.Dt, wave = v.X, width = v.Width, mix = v.Mix, g = v.G, k = v.K, gain = v.Gain, drive = v.Drive, hiss = analog ? 0.0015f : 1e-6f;
+        int sub = v.Sub;
+        bool high = v.HighPass;
+        for (int i = 0; i < steps; i++)
         {
-            float amount = MathF.Min(1f, (v.Drive - 1f) * 1.5f);
-            x += (MathF.Tanh(x * v.Drive) - x) * amount;
+            float x = osc.Step(dt, wave, width, mix, sub, sync) + noise.Next() * hiss;
+            if (analog) x = 1.3f * Fast.Tanh(x / 1.3f);
+            x = filter.Step(x, g, k, high, analog);
+            // Blends in the saturated path over the first part of the drive range.
+            if (drive > 1f) x += (Fast.Tanh(x * drive) - x) * Fast.Min(1f, (drive - 1f) * 1.5f);
+            v.Decimator.Push(x * gain);
         }
-        v.Decimator.Push(x * v.Gain);
+        (v.Osc, v.Filter, v.Noise) = (osc, filter, noise);
     }
 
     private static float Finish(Voice v)

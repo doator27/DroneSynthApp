@@ -8,6 +8,12 @@ public interface IPhoneHost
 {
     /// <summary>Short state of the sound output, such as "48 kHz".</summary>
     string AudioStatus { get; }
+    /// <summary>How hard the phone works on the sound, and any gaps in it.</summary>
+    string AudioDetail => "";
+    /// <summary>Whether Android's battery saver leaves the app alone; null when there is no such thing.</summary>
+    bool? RunsFreely => null;
+    /// <summary>Asks Android for that.</summary>
+    void AskToRunFreely() { }
     /// <summary>Shows the keyboard and calls back with the text, unless cancelled.</summary>
     void AskText(string title, string text, Action<string> done);
 }
@@ -38,7 +44,7 @@ public sealed partial class PhoneApp
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;
@@ -46,7 +52,7 @@ public sealed partial class PhoneApp
     public PhoneApp(Controller app, IPhoneHost host, Updates? updates = null)
     {
         (_app, _host, _updates) = (app, host, updates);
-        _display = new(app.Engine);
+        _display = new(app.Engine) { Mode = Enum.TryParse<DisplayMode>(app.Settings.Visualizer, out var shown) && Enum.IsDefined(shown) ? shown : DisplayMode.Wave };
         _kit = new(app, Touch) { Details = (id, label) => { (_detail, _detailLabel) = (id, label); Open(Sheet.Control); } };
         if (updates is not null && app.Settings.CheckForUpdates && DateTime.UtcNow - app.Settings.LastUpdateCheck > TimeSpan.FromDays(1)) CheckForUpdate();
     }
@@ -92,7 +98,7 @@ public sealed partial class PhoneApp
             {
                 var strip = r.CutTop(Math.Clamp(height * 0.11f, 84, 120));
                 _display.Draw(_kit, strip, _display.Mode, Current.Color);
-                _kit.Zone(new("display", strip) { Tap = _ => _fullDisplay = true });
+                _kit.Zone(new("display", strip) { Tap = _ => OpenDisplay() });
                 r.Top += 4;
             }
             var s = Current;
@@ -179,12 +185,51 @@ public sealed partial class PhoneApp
         };
     }
 
+    private long _controlsUntil, _nextVisual;
+    private void OpenDisplay() { _fullDisplay = true; ShowControls(); }
+    private void ShowControls() => _controlsUntil = Environment.TickCount64 + 4000;
+
+    private void ChangeVisual(int by)
+    {
+        int count = Enum.GetValues<DisplayMode>().Length;
+        _display.Mode = (DisplayMode)(((int)_display.Mode + by + count) % count);
+        _nextVisual = Environment.TickCount64 + 25_000;
+        SaveVisual();
+    }
+
+    private void SaveVisual()
+    {
+        _app.Settings.Visualizer = _display.Mode.ToString();
+        _app.Try("save settings", () => _app.Store.SaveSettings(_app.Settings));
+    }
+
+    /// <summary>The visualizer over the whole screen. Its buttons go away after a moment and come back with a tap.</summary>
     private void FullDisplay(SKRect r)
     {
+        bool turns = _app.Settings.VisualizerChanges;
+        if (turns && Environment.TickCount64 > _nextVisual)
+        {
+            if (_nextVisual > 0) _display.Mode = (DisplayMode)(((int)_display.Mode + 1) % Enum.GetValues<DisplayMode>().Length);
+            _nextVisual = Environment.TickCount64 + 25_000;
+        }
         _display.Draw(_kit, r.Inset(8), _display.Mode, Theme.Drone1);
-        _kit.Zone(new("display", r) { Tap = _ => _display.Mode = (DisplayMode)(((int)_display.Mode + 1) % 3) });
-        _kit.Text($"{_display.Mode}  ·  tap to change", new(r.Left, r.Bottom - 40, r.Right, r.Bottom - 16), 13, Theme.Muted);
+        bool controls = Environment.TickCount64 < _controlsUntil;
+        _kit.Zone(new("display", r) { Tap = _ => { if (controls) ChangeVisual(1); ShowControls(); } });
+        if (!controls) return;
         _kit.IconButton(new(r.Right - 60, r.Top + 16, r.Right - 16, r.Top + 60), "close", Icon.Close, () => _fullDisplay = false);
+        var bar = new SKRect(r.MidX - Math.Min(r.Width - 32, 380) / 2, r.Bottom - 68, r.MidX + Math.Min(r.Width - 32, 380) / 2, r.Bottom - 20);
+        void Item(int i, string id, string text, Action tap, SKColor? on = null) => _kit.Button(bar.Cell(i, 3, gap: 8), id, text, () => { tap(); ShowControls(); }, on, 15);
+        Item(0, "visual-back", "Previous", () => ChangeVisual(-1));
+        Item(1, "visual-turns", turns ? "Changing" : "Stay on this", () =>
+        {
+            _app.Settings.VisualizerChanges = !turns;
+            _nextVisual = Environment.TickCount64 + 25_000;
+            SaveVisual();
+        }, turns ? Theme.Drone1 : null);
+        Item(2, "visual-next", "Next", () => ChangeVisual(1));
+        var name = new SKRect(r.MidX - 80, bar.Top - 40, r.MidX + 80, bar.Top - 10);
+        _kit.Box(name, Theme.Card.WithAlpha(200));
+        _kit.Text(_display.Mode.ToString(), name, 15, Theme.Text, true);
     }
 
     private void CheckForUpdate()

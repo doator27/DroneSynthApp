@@ -84,12 +84,14 @@ internal sealed class GroupMixer(float sampleRate)
         _duck += (kick - _duck) * 0.01f; // a couple of milliseconds, so ducking doesn't click
         for (int g = 0; g < _bus.Length; g++) _bus[g].L = _bus[g].R = _bus[g].Echo = _bus[g].Room = 0f;
         if (--_wander <= 0) { _wander = (int)(sampleRate * 1.5f); _side = !_side; Hit(Mix.Drones + (_side ? 1 : 0)); } // drones have no hits: they wander
-        for (int t = 0; t < _place.Length; t++) _place[t] += (_placeGoal[t] - _place[t]) * (t >= Mix.Drones ? 0.00002f : 0.01f);
+        if ((_count & 7) == 0)
+            for (int t = 0; t < _place.Length; t++) _place[t] += (_placeGoal[t] - _place[t]) * (t >= Mix.Drones ? 0.00016f : 0.0773f);
     }
 
     /// <summary>Adds an instrument, with how much of it goes to the echo and reverb by its own controls.</summary>
     public void Add(int track, float left, float right, float echo = 0f, float room = 0f)
     {
+        if (left == 0f && right == 0f) return;
         ref var b = ref _bus[_group[track]];
         if (track > 0) // the kick doesn't duck itself
         {
@@ -97,8 +99,8 @@ internal sealed class GroupMixer(float sampleRate)
             left *= duck; right *= duck;
         }
         float mono = (left + right) * 0.5f, place = _place[track] * b.Spread;
-        b.L += left * (1f - MathF.Max(0f, place));
-        b.R += right * (1f + MathF.Min(0f, place));
+        b.L += left * (1f - Fast.Max(0f, place));
+        b.R += right * (1f + Fast.Min(0f, place));
         b.Echo += mono * echo;
         b.Room += mono * room;
     }
@@ -110,29 +112,32 @@ internal sealed class GroupMixer(float sampleRate)
         for (int g = 0; g < _bus.Length; g++)
         {
             ref var b = ref _bus[g];
-            const float ease = 0.004f;
-            b.Level += (b.LevelGoal - b.Level) * ease;
-            b.Pan += (b.PanGoal - b.Pan) * ease;
-            b.Filter += (b.FilterGoal - b.Filter) * ease;
-            b.Drive += (b.DriveGoal - b.Drive) * ease;
-            b.Pump += (b.PumpGoal - b.Pump) * ease;
-            b.Spread += (b.SpreadGoal - b.Spread) * ease;
-            b.ToEcho += (b.EchoGoal - b.ToEcho) * ease;
-            b.ToRoom += (b.RoomGoal - b.ToRoom) * ease;
+            if ((_count & 7) == 0)
+            {
+                const float ease = 0.0316f;
+                b.Pan += (b.PanGoal - b.Pan) * ease;
+                b.Filter += (b.FilterGoal - b.Filter) * ease;
+                b.Drive += (b.DriveGoal - b.Drive) * ease;
+                b.Pump += (b.PumpGoal - b.Pump) * ease;
+                b.Spread += (b.SpreadGoal - b.Spread) * ease;
+                b.ToEcho += (b.EchoGoal - b.ToEcho) * ease;
+                b.ToRoom += (b.RoomGoal - b.ToRoom) * ease;
+            }
+            b.Level += (b.LevelGoal - b.Level) * 0.004f;
             if (!b.Used) continue;
             float l = b.L, r = b.R, e = b.Echo, m = b.Room;
             if (b.Drive > 0.001f)
             {
-                float k = 1f + 11f * b.Drive * b.Drive, after = MathF.Pow(k, -0.3f), amount = MathF.Min(1f, b.Drive * 5f);
-                l += (MathF.Tanh(l * k) * after - l) * amount;
-                r += (MathF.Tanh(r * k) * after - r) * amount;
+                float k = 1f + 11f * b.Drive * b.Drive, after = MathF.Pow(k, -0.3f), amount = Fast.Min(1f, b.Drive * 5f);
+                l += (Fast.Tanh(l * k) * after - l) * amount;
+                r += (Fast.Tanh(r * k) * after - r) * amount;
             }
-            float far = MathF.Abs(b.Filter);
+            float far = Fast.Abs(b.Filter);
             if (far > 0.005f)
             {
                 bool high = b.Filter > 0f;
-                if ((_count & 7) == 0 || b.G == 0f) b.G = MathF.Tan(MathF.PI * Params.SweepHz(b.Filter) / sampleRate);
-                float amount = MathF.Min(1f, (far - 0.005f) * 20f); // slides in, so passing the middle doesn't click
+                if ((_count & 7) == 0 || b.G == 0f) b.G = Fast.Tan(MathF.PI * Params.SweepHz(b.Filter) / sampleRate);
+                float amount = Fast.Min(1f, (far - 0.005f) * 20f); // slides in, so passing the middle doesn't click
                 l += (b.FilterL.Step(l + 1e-12f, b.G, 1f, high, false) - l) * amount;
                 r += (b.FilterR.Step(r + 1e-12f, b.G, 1f, high, false) - r) * amount;
                 e += (b.FilterEcho.Step(e + 1e-12f, b.G, 1f, high, false) - e) * amount;
@@ -142,10 +147,10 @@ internal sealed class GroupMixer(float sampleRate)
             float mono = (l + r) * 0.5f;
             echo += e * b.Level + mono * b.ToEcho;
             room += m * b.Level + mono * b.ToRoom;
-            l *= 1f - MathF.Max(0f, b.Pan);
-            r *= 1f + MathF.Min(0f, b.Pan);
+            l *= 1f - Fast.Max(0f, b.Pan);
+            r *= 1f + Fast.Min(0f, b.Pan);
             left += l; right += r;
-            float peak = MathF.Max(MathF.Abs(l), MathF.Abs(r));
+            float peak = Fast.Max(Fast.Abs(l), Fast.Abs(r));
             if (peak > _peaks[g]) _peaks[g] = peak;
         }
         _count++;

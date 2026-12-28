@@ -1,4 +1,5 @@
-using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace DroneSynth.Core;
 
@@ -52,13 +53,17 @@ internal struct Oscillator
             float b = xwave * 2f - 1f;
             main = Tri(p) * (1f - b) + Saw(p, dt) * b;
         }
+        if (mix <= 0f) return main;
         int div = 1 << subOctaves;
         float sub = Pulse(((_cycles & (div - 1)) + p) / div, dt / div, 0.5f) * 0.8f;
         return main * (1f - mix) + sub * mix;
     }
 
-    private static float Tri(float p) => 1f - 4f * MathF.Abs(p - 0.5f);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Tri(float p) => 1f - 4f * Fast.Abs(p - 0.5f);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Saw(float p, float dt) => 2f * p - 1f - Blep(p, dt);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Pulse(float p, float dt, float w)
     {
         float q = p - w;
@@ -67,6 +72,7 @@ internal struct Oscillator
     }
 
     /// <summary>Polynomial band-limited step: rounds off the jump at phase 0 to reduce aliasing.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Blep(float t, float dt)
     {
         if (t < dt) { t /= dt; return t + t - t * t - 1f; }
@@ -83,7 +89,7 @@ internal struct StateFilter
     public float Step(float x, float g, float k, bool highPass, bool saturate)
     {
         // Damping rises with band-pass level, so negative damping settles into a steady sine.
-        float damp = k + (saturate ? 0.2f : 0.12f) * MathF.Min(_s1 * _s1, 100f);
+        float damp = k + (saturate ? 0.2f : 0.12f) * Fast.Min(_s1 * _s1, 100f);
         float hp = (x - (damp + g) * _s1 - _s2) / (1f + g * (g + damp));
         float v1 = g * hp, bp = v1 + _s1;
         _s1 = bp + v1;
@@ -94,10 +100,11 @@ internal struct StateFilter
     }
 
     /// <summary>Untouched up to 1.5, then bends to a ceiling of 3. Starting lower would drain the resonance.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Soft(float v)
     {
-        float a = MathF.Abs(v);
-        return a <= 1.5f ? v : MathF.CopySign(1.5f + 1.5f * MathF.Tanh((a - 1.5f) / 1.5f), v);
+        float a = Fast.Abs(v);
+        return a <= 1.5f ? v : MathF.CopySign(1.5f + 1.5f * Fast.Tanh((a - 1.5f) / 1.5f), v);
     }
     public void Reset() => _s1 = _s2 = 0f;
 }
@@ -118,12 +125,16 @@ internal sealed class Decimator
 
     public float Read()
     {
-        var a = new ReadOnlySpan<float>(_buf, _pos, Taps);
-        ReadOnlySpan<float> k = Kernel;
-        var sum = Vector<float>.Zero;
-        int i = 0, w = Vector<float>.Count;
-        for (; i <= Taps - w; i += w) sum += new Vector<float>(a[i..]) * new Vector<float>(k[i..]);
-        return Vector.Sum(sum);
+        ref float a = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_buf), _pos);
+        ref float k = ref MemoryMarshal.GetArrayDataReference(Kernel);
+        // The kernel is the same from both ends. Plain sums: on phones these are far quicker than vectors.
+        float even = 0f, odd = 0f;
+        for (int i = 0, j = Taps - 1; i < Taps / 2; i += 4, j -= 4)
+        {
+            even += (Unsafe.Add(ref a, i) + Unsafe.Add(ref a, j)) * Unsafe.Add(ref k, i) + (Unsafe.Add(ref a, i + 1) + Unsafe.Add(ref a, j - 1)) * Unsafe.Add(ref k, i + 1);
+            odd += (Unsafe.Add(ref a, i + 2) + Unsafe.Add(ref a, j - 2)) * Unsafe.Add(ref k, i + 2) + (Unsafe.Add(ref a, i + 3) + Unsafe.Add(ref a, j - 3)) * Unsafe.Add(ref k, i + 3);
+        }
+        return even + odd;
     }
 
     private static float[] MakeKernel()
@@ -171,7 +182,7 @@ internal sealed class Delay(float sampleRate)
         if (analog)
         {
             // The chip's coarse converter: noise that follows the signal level.
-            _env += (MathF.Abs(y) - _env) * 0.002f;
+            _env += (Fast.Abs(y) - _env) * 0.002f;
             y += _noise.Next() * (_env * 0.02f + 0.0004f);
         }
         _lp1 += (y - _lp1) * coef;
@@ -181,7 +192,7 @@ internal sealed class Delay(float sampleRate)
         float fb = repeats * 1.12f;
         float input = x + y * fb + 1e-12f;
         _hp += (input - _hp) * 0.0015f; // keeps DC out of the loop
-        _buf[_w] = 1.6f * MathF.Tanh((input - _hp) / 1.6f);
+        _buf[_w] = 1.6f * Fast.Tanh((input - _hp) / 1.6f);
         _w = (_w + 1) & m;
         return y;
     }
@@ -211,18 +222,18 @@ public sealed class Reverb
     private static readonly float[] BaseMs = [29.7f, 37.1f, 41.1f, 43.7f, 53.3f, 59.9f, 67.1f, 73.9f];
     private const int Size = 8192, Mask = Size - 1;
     private readonly float _sr;
-    private readonly float[][] _lines = new float[8][];
+    private readonly float[] _lines = new float[8 * Size]; // eight delays, one after another
+    private readonly float[] _far = new float[8], _farStep = new float[8]; // how far back each is read, and how that moves
     private readonly float[] _damp = new float[8], _gain = new float[8], _len = new float[8], _y = new float[8];
     private readonly float[] _pre = new float[Size];
     private readonly float[][] _ap = [new float[1024], new float[1024], new float[1024]];
     private static readonly int[] ApLen = [241, 443, 677];
     private int _w, _algo = -1, _preLen;
-    private float _coef, _lfo, _fade = 1f;
+    private float _coef, _fade = 1f;
 
     public Reverb(float sampleRate)
     {
         _sr = sampleRate;
-        for (int i = 0; i < 8; i++) _lines[i] = new float[Size];
     }
 
     private void Select(int algo)
@@ -260,32 +271,55 @@ public sealed class Reverb
             x = d + 0.6f * v;
         }
 
-        _lfo += 0.6f / _sr;
-        if (_lfo >= 1f) _lfo -= 1f;
-        float depth = Algos[_algo].ChorusMs * 0.001f * _sr, sum = 0f;
-        for (int i = 0; i < 8; i++)
+        if ((_w & 15) == 0 || _fade < 1f) Chorus();
+        // Phones check every place in an array, so this goes past the checks. The masks and the loop keep it inside.
+        ref float lines = ref MemoryMarshal.GetArrayDataReference(_lines), damp = ref MemoryMarshal.GetArrayDataReference(_damp),
+            gain = ref MemoryMarshal.GetArrayDataReference(_gain), far = ref MemoryMarshal.GetArrayDataReference(_far),
+            step = ref MemoryMarshal.GetArrayDataReference(_farStep), y = ref MemoryMarshal.GetArrayDataReference(_y);
+        float sum = 0f;
+        for (int i = 0, line = 0; i < 8; i++, line += Size)
         {
-            float ph = _lfo + i * 0.125f;
-            ph -= MathF.Floor(ph);
-            float pos = _w - _len[i] - depth * (1f + (1f - 4f * MathF.Abs(ph - 0.5f)));
-            int n = (int)MathF.Floor(pos);
-            float f = pos - n;
-            float s = _lines[i][n & Mask] * (1f - f) + _lines[i][(n + 1) & Mask] * f;
-            _damp[i] += (s - _damp[i]) * _coef;
-            _y[i] = _damp[i] * _gain[i];
-            sum += _y[i];
+            float back = Unsafe.Add(ref far, i) += Unsafe.Add(ref step, i);
+            int n = (int)back;
+            float f = back - n;
+            float s = Unsafe.Add(ref lines, line + ((_w - n) & Mask)) * (1f - f) + Unsafe.Add(ref lines, line + ((_w - n - 1) & Mask)) * f;
+            float d = Unsafe.Add(ref damp, i);
+            Unsafe.Add(ref damp, i) = d += (s - d) * _coef;
+            sum += Unsafe.Add(ref y, i) = d * Unsafe.Add(ref gain, i);
         }
         sum *= 0.25f; // Householder matrix: lossless mixing between the lines
-        for (int i = 0; i < 8; i++) _lines[i][_w & Mask] = x * ((i & 1) == 0 ? 0.5f : -0.5f) + _y[i] - sum;
+        float half = x * 0.5f;
+        for (int i = 0, at = _w & Mask; i < 8; i++, at += Size) { Unsafe.Add(ref lines, at) = half + Unsafe.Add(ref y, i) - sum; half = -half; }
         _w++;
-        float l = _y[0] - _y[1] + _y[2] - _y[3] + 0.5f * (_y[4] - _y[5]);
-        float r = _y[4] - _y[5] + _y[6] - _y[7] + 0.5f * (_y[1] - _y[2]);
+        float y1 = _y[1], y2 = _y[2], y45 = _y[4] - _y[5];
+        float l = _y[0] - y1 + y2 - _y[3] + 0.5f * y45;
+        float r = y45 + _y[6] - _y[7] + 0.5f * (y1 - y2);
         return (l * _fade * 0.8f, r * _fade * 0.8f);
+    }
+
+    /// <summary>Works out where the slowly moving delays are read for the next samples.</summary>
+    private void Chorus()
+    {
+        const int ahead = 16;
+        float depth = Algos[_algo].ChorusMs * 0.001f * _sr, now = (float)((uint)_w * (0.6 / _sr) % 1.0);
+        float then = now + ahead * 0.6f / _sr;
+        for (int i = 0; i < 8; i++)
+        {
+            float from = Back(i, now, depth), to = Back(i, then, depth);
+            (_far[i], _farStep[i]) = (from, (to - from) / ahead);
+        }
+    }
+
+    private float Back(int i, float lfo, float depth)
+    {
+        float ph = lfo + i * 0.125f;
+        ph -= MathF.Floor(ph);
+        return _len[i] + depth * (1f + (1f - 4f * MathF.Abs(ph - 0.5f)));
     }
 
     public void Clear()
     {
-        foreach (var l in _lines) Array.Clear(l);
+        Array.Clear(_lines);
         foreach (var a in _ap) Array.Clear(a);
         Array.Clear(_pre);
         Array.Clear(_damp);

@@ -79,11 +79,40 @@ public sealed class Controller : IDisposable
         // Endless music needs the clock running, and stopping the clock ends it.
         if (id == ParamId.Endless)
         {
-            if (value > 0) _playedBefore = Patch[ParamId.Play] > 0;
+            if (value > 0) { _playedBefore = Patch[ParamId.Play] > 0; MoodTempo(); }
+            else OwnTempo();
             Quietly(ParamId.Play, value > 0 || _playedBefore ? 1 : 0);
             Say(value > 0 ? "Endless music. Your sound and patterns stay as they are" : "Endless music has stopped");
         }
-        if (id == ParamId.Play && value == 0 && Patch[ParamId.Endless] > 0) { Quietly(ParamId.Endless, 0); Say("Endless music has stopped"); }
+        if (id == ParamId.EndlessMood) MoodChosen();
+        if (id == ParamId.Play && value == 0 && Patch[ParamId.Endless] > 0) { Quietly(ParamId.Endless, 0); OwnTempo(); Say("Endless music has stopped"); }
+    }
+
+    private Mood Mood => Mood.All[(int)Patch[ParamId.EndlessMood]];
+    private float? _ownTempo;
+
+    /// <summary>A mood comes with a speed and a number of notes and drums that suit it, which can then be changed.</summary>
+    private void MoodChosen()
+    {
+        Quietly(ParamId.EndlessPace, Mood.Pace);
+        Quietly(ParamId.EndlessBusy, Mood.Notes);
+        Quietly(ParamId.EndlessDrums, Mood.Drums);
+        if (Patch[ParamId.Endless] > 0) { if (Mood == Mood.All[0]) OwnTempo(); else MoodTempo(); }
+        Say(Mood == Mood.All[0] ? "Any mood: it goes wherever it likes" : Patch[ParamId.Scale] > 1 ? $"{Mood.Name}, in your key: {KeyName}. Choose Any note as the key to let the mood pick one" : $"{Mood.Name}. {Mood.About}");
+    }
+
+    private void MoodTempo()
+    {
+        if (Mood == Mood.All[0]) return;
+        _ownTempo ??= Patch[ParamId.Tempo];
+        Quietly(ParamId.Tempo, Mood.Bpm - Params.Bpm(0));
+    }
+
+    /// <summary>Goes back to the tempo from before the mood, so your patterns play as they did.</summary>
+    private void OwnTempo()
+    {
+        if (_ownTempo is { } tempo) Quietly(ParamId.Tempo, tempo);
+        _ownTempo = null;
     }
 
     /// <summary>Sets a control as part of the current undo step.</summary>

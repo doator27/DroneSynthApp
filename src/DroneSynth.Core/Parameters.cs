@@ -55,6 +55,7 @@ public enum ParamId
     LfoSync, LfoRate2,
     DrumSound1, DrumSound2, DrumSound3, DrumSound4, DrumSound5, DrumSound6, DrumSound7, DrumSound8, DrumSound9, DrumSound10, DrumSound11, DrumSound12,
     Endless, EndlessPace, EndlessBusy, EndlessDrums, EndlessKey, EndlessSounds,
+    EndlessMood,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -274,6 +275,7 @@ public static class Params
         Sel(ParamId.EndlessDrums, "ENDLESS DRUMS", 1, ["NONE", "SOFT", "BEAT"], "Drums in endless music");
         Sel(ParamId.EndlessKey, "ENDLESS KEY", 0, ["STAY", "WANDER"], "Whether endless music stays in the chosen key or moves to others over time");
         Sel(ParamId.EndlessSounds, "ENDLESS SOUNDS", 0, ["CHANGE", "KEEP"], "Whether endless music changes the instruments' sounds or keeps yours");
+        Sel(ParamId.EndlessMood, "MOOD", 0, [.. Mood.All.Select(m => m.Name.ToUpperInvariant())], "The feeling endless music goes for. With no key chosen it also picks the scale");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
@@ -311,5 +313,5 @@ public static class Params
 
     /// <summary>Settings about how you listen and play, left alone when another sound is loaded.</summary>
     public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep, ParamId.LiveRecord, ParamId.Hold, ParamId.NoteGrid,
-        ParamId.Endless, ParamId.EndlessPace, ParamId.EndlessBusy, ParamId.EndlessDrums, ParamId.EndlessKey, ParamId.EndlessSounds];
+        ParamId.Endless, ParamId.EndlessPace, ParamId.EndlessBusy, ParamId.EndlessDrums, ParamId.EndlessKey, ParamId.EndlessSounds, ParamId.EndlessMood];
 }

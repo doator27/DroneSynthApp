@@ -73,13 +73,13 @@ public sealed class PhoneTests : IDisposable
             Go(s, t);
             Look();
             if (s == 1 && t == 0) { Tap("LfoSync"); Look(); }
-            if (s == 5 && t == 1) { Tap("endless"); Look(); Tap("endless"); }
+            if (s == 5 && t == 1) { Tap("endless"); Look(); Tap("endless"); Tap("mood"); Look(); Tap("close"); }
             if (s is 2 or 3 or 4 && !(s == 2 && t == 2)) { _app.SetBars(4); _app.Set(ParamId.NoteGrid, 2); Frame(); Look(); _app.SetBars(1); _app.Set(ParamId.NoteGrid, 0); Frame(); }
             if (s == 2 && t < 2)
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
-        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless" };
+        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood" };
         // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
         Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound12).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
     }
@@ -206,6 +206,42 @@ public sealed class PhoneTests : IDisposable
         Drag(0, new(Roll(4.4f, 0).X, r.Bottom - 8), new(Roll(12.4f, 0).X, r.Bottom - 8));
         Assert.Equal(Hit.Accent, _app.EditPattern.Hits[Groove.Kick, 12]);
         Assert.Equal(3, _app.HitsIn(Groove.Kick, 4));
+    }
+
+    [Fact]
+    public void EveryVisualizerDrawsAndIsRemembered()
+    {
+        _app.Set(ParamId.Endless, 1);
+        for (int i = 0; i < 40; i++) _app.Engine.Process(new float[9600]);
+        Go(0, 0);
+        Tap("more"); Tap("full");
+        var seen = new HashSet<DisplayMode>();
+        for (int i = 0; i < Enum.GetValues<DisplayMode>().Length; i++)
+        {
+            var mode = Enum.Parse<DisplayMode>(_app.Settings.Visualizer);
+            seen.Add(mode);
+            using var bmp = new SKBitmap(200, 300);
+            using var c = new SKCanvas(bmp);
+            for (int f = 0; f < 6; f++) { _app.Engine.Process(new float[3200]); _ui.Draw(c, 200, 300, default); }
+            Assert.True(bmp.Pixels.Take(200 * 200).Distinct().Count() > 5, $"{mode} is empty");
+            Frame();
+            Tap("visual-next");
+        }
+        Assert.Equal(Enum.GetValues<DisplayMode>().Length, seen.Count);
+        Tap("visual-back");
+        Assert.Equal(DisplayMode.Aurora, Enum.Parse<DisplayMode>(new PresetStore(_app.Store.Root).LoadSettings().Visualizer));
+        Tap("visual-turns");
+        Assert.True(_app.Settings.VisualizerChanges);
+        Assert.True(_ui.Back());
+    }
+
+    [Fact]
+    public void AMoodIsChosenFromItsList()
+    {
+        Go(5, 1);
+        Tap("mood"); Tap("mood:3");
+        Assert.Equal(3, _app.Get(ParamId.EndlessMood));
+        Assert.Equal(2, _app.Get(ParamId.EndlessDrums));
     }
 
     [Fact]

@@ -34,18 +34,22 @@ public sealed class Endless
     private readonly float[] _presence = new float[Parts], _wanted = new float[Parts], _melt = new float[Parts];
     private readonly Tone?[] _from = new Tone?[Parts], _to = new Tone?[Parts];
 
-    // Sounds that suit slow music. The names are those in Tones.
     private static Tone[] Pick(IEnumerable<Tone> tones, params string[] names) => [.. names.Select(n => tones.First(t => t.Name == n))];
-    private static readonly Tone[][] Sounds =
-    [
-        Pick(Tones.ForLine(0), "Sub bass", "Rubber", "Reese growl", "Hollow choir", "Soft pad"),
-        Pick(Tones.ForLine(1), "Bell", "Glass", "Whistle", "Pluck", "Electric piano", "Square lead", "Strings"),
-        Pick(Tones.ForLine(2), "Soft pad", "Strings", "Hollow choir", "Organ", "Electric piano", "Brass"),
-        Pick(Tones.Kits, "Cavern", "Minimal", "808", "Lo-fi", "Acoustic", "Classic"),
-        Pick(Tones.ForDrone(0), "Deep hum", "Warm saw", "Hollow tube", "Breathing", "Shape shifter", "Pure tone", "Dark engine"),
-        Pick(Tones.ForDrone(1), "Deep hum", "Warm saw", "Hollow tube", "Breathing", "Shape shifter", "Pure tone", "Dark engine"),
-    ];
-    private static readonly int[] Pleasant = [2, 3, 4, 5, 6, 11, 12, 30, 32, 33, 35, 36]; // scales to choose from when none is chosen
+    private static readonly string[] DroneSounds = ["Deep hum", "Warm saw", "Hollow tube", "Breathing", "Shape shifter", "Pure tone", "Dark engine"];
+    /// <summary>For each mood, the sounds that suit each instrument.</summary>
+    private static readonly Tone[][][] SoundsOf = [.. Mood.All.Select(m => new[]
+    {
+        Pick(Tones.ForLine(0), m.Bass), Pick(Tones.ForLine(1), m.Lead), Pick(Tones.ForLine(2), m.Chords), Pick(Tones.Kits, m.Kits),
+        Pick(Tones.ForDrone(0), DroneSounds), Pick(Tones.ForDrone(1), DroneSounds),
+    })];
+    private int _moodIndex;
+    private Mood M => Mood.All[_moodIndex];
+    private Tone[][] Sounds => SoundsOf[_moodIndex];
+    private int[] _progression = [];
+    private int _progress;
+    private bool _newBeat;
+    private float _hurry; // seconds left of changing faster than usual, after another mood is chosen
+    private NoteStep _notes; // the chord now
 
     public Endless(int? seed = null) => _random = seed is { } s ? new(s) : new();
 
@@ -76,7 +80,14 @@ public sealed class Endless
         if (_amount <= 0f) return;
         if (on)
         {
-            (_pace, _busy, _drums) = (p[(int)ParamId.EndlessPace], p[(int)ParamId.EndlessBusy], (int)p[(int)ParamId.EndlessDrums]);
+            int drums = (int)p[(int)ParamId.EndlessDrums], mood = (int)p[(int)ParamId.EndlessMood];
+            if (drums != _drums) _newBeat = true;
+            (_pace, _busy, _drums) = (p[(int)ParamId.EndlessPace], p[(int)ParamId.EndlessBusy], drums);
+            if (mood != _moodIndex)
+            {
+                _moodIndex = mood;
+                if (_started) { _skip = true; _hurry = 20f; if (_askedScale is >= 0 and < 2) _askedScale = -2; } // a key of its own changes with the mood
+            }
             _keepSounds = p[(int)ParamId.EndlessSounds] >= 0.5f;
             _chordBars = 8 >> Math.Min(3, (int)(_pace * 4f));
             _sceneSeconds = 60f / Params.Bpm(p[(int)ParamId.Tempo]) * 4f * _chordBars * 4f;
@@ -84,10 +95,11 @@ public sealed class Endless
             Key(p);
             for (int i = 0; i < Parts; i++)
             {
-                float step = seconds / Math.Clamp(_sceneSeconds * 0.4f, 4f, 25f);
+                float quick = _hurry > 0f ? 4f : 1f, step = quick * seconds / Math.Clamp(_sceneSeconds * 0.4f, 4f, 25f);
                 _presence[i] += Math.Clamp((i == Drums && _drums == 0 ? 0f : _wanted[i]) - _presence[i], -step, step);
-                _melt[i] = Math.Min(1f, _melt[i] + seconds / Math.Clamp(_sceneSeconds * 0.7f, 5f, 60f));
+                _melt[i] = Math.Min(1f, _melt[i] + quick * seconds / Math.Clamp(_sceneSeconds * 0.7f, 5f, 60f));
             }
+            _hurry -= seconds;
             // The shape of the bar and the key are its own; the rest fades in over what is set.
             (p[(int)ParamId.Scale], p[(int)ParamId.ScaleRoot], p[(int)ParamId.KeyLock], p[(int)ParamId.GrooveLength]) = (_scale, _root, 0, Groove.Steps - 1);
             for (int l = 0; l < Lines; l++) p[(int)ParamId.LineChord1 + l * Params.LineStride] = 0;
@@ -111,13 +123,14 @@ public sealed class Endless
         static ParamId Of(ParamId first, int line) => first + line * Params.LineStride;
         for (int l = 0; l < Lines; l++) Fade(Of(ParamId.LineLevel1, l), _presence[l]);
         Fade(ParamId.DrumLevel, _presence[Drums] * (_drums == 1 ? 0.65f : 0.9f));
-        for (int d = 0; d < 2; d++) Fade(ParamId.Volume1 + d * (ParamId.XWave2 - ParamId.XWave1), 0.35f + 0.65f * _presence[Drones + d]);
+        for (int d = 0; d < 2; d++) Fade(ParamId.Volume1 + d * (ParamId.XWave2 - ParamId.XWave1), (0.35f + 0.65f * _presence[Drones + d]) * M.Drones);
         if (!_keepSounds)
         {
-            AtLeast(Of(ParamId.LineAttack1, Chords), 0.7f);
-            AtLeast(Of(ParamId.LineDecay1, Chords), 0.85f);
+            Turn(Of(ParamId.LineAttack1, Chords), M.Strum.Length > 0 ? M.Attack : Math.Max(p[(int)Of(ParamId.LineAttack1, Chords)], M.Attack));
+            AtLeast(Of(ParamId.LineDecay1, Chords), M.Decay);
             AtLeast(Of(ParamId.LineReverb1, Chords), 0.6f);
-            AtLeast(Of(ParamId.LineAttack1, Bass), 0.45f);
+            if (M.Pulse.Length == 0) AtLeast(Of(ParamId.LineAttack1, Bass), 0.45f);
+            else Turn(Of(ParamId.LineAttack1, Bass), 0.1f);
             AtLeast(Of(ParamId.LineDecay1, Lead), 0.6f);
             AtLeast(Of(ParamId.LineEcho1, Lead), 0.45f);
             AtLeast(Of(ParamId.LineReverb1, Lead), 0.55f);
@@ -149,8 +162,9 @@ public sealed class Endless
     {
         int scale = (int)p[(int)ParamId.Scale], root = (int)p[(int)ParamId.ScaleRoot];
         if (scale == _askedScale && root == _askedRoot) return;
+        bool sameHome = _askedScale == -2; // only the mood changed
         (_askedScale, _askedRoot) = (scale, root);
-        (_scale, _root) = scale >= 2 ? (scale, root) : (Any(Pleasant), _random.Next(12));
+        (_scale, _root) = scale >= 2 ? (scale, root) : (Any(M.Scales), sameHome ? _root : _random.Next(12));
         (_sinceKey, _newKey) = (0, true);
     }
 
@@ -159,7 +173,8 @@ public sealed class Endless
     private void Start(float[] p)
     {
         _started = true;
-        (_bar, _chords, _degree, _sinceKey, _askedScale, _skip) = (0, 0, 0, 0, -1, false);
+        (_bar, _chords, _degree, _sinceKey, _askedScale, _skip, _newBeat, _hurry) = (0, 0, 0, 0, -1, false, false, 0f);
+        NewProgression();
         Pattern.CopyFrom(new Pattern());
         Pattern.SetBars(Groove.MaxBars);
         for (int i = 0; i < Parts; i++)
@@ -167,7 +182,7 @@ public sealed class Endless
             _from[i] = _to[i] = Any(Sounds[i]);
             (_melt[i], _presence[i], _wanted[i]) = (1f, 0f, 1f);
         }
-        _wanted[Any([Bass, Lead, Drums])] = 0f; // leaves someone to come in later
+        _wanted[Any<int>(M.Drums == 2 ? [Lead, Drones + 1] : [Bass, Lead, Drums])] = 0f; // leaves someone to come in later
         NewPhrase();
         NewBeat();
         Key(p);
@@ -187,7 +202,11 @@ public sealed class Endless
             chord = true;
             NewPhrase();
             NewBeat();
+            NewProgression();
+            _degree = 0;
         }
+        else if (_newBeat) NewBeat();
+        _newBeat = false;
         if (chord && !settled && (_chords++ > 0 || skipped)) NextChord(p[(int)ParamId.EndlessKey] >= 0.5f, skipped);
         else if (_bar > 0) Grow();
         int at = _bar % Groove.MaxBars;
@@ -203,8 +222,14 @@ public sealed class Endless
         {
             // To a near key: a fourth or fifth away, or another scale on the same note.
             if (Chance(0.6)) _root = (_root + (Chance(0.5) ? 5 : 7)) % 12;
-            else _scale = Any(Pleasant);
+            else _scale = Any(M.Scales);
             (_sinceKey, _degree) = (0, 0);
+            NewProgression();
+        }
+        else if (_progression.Length > 0 && Scales.All[_scale].Notes.Length == 7)
+        {
+            if (!skipped && ++_progress >= _progression.Length * 2) { NewProgression(); _progress = 0; }
+            _degree = _progression[_progress % _progression.Length];
         }
         else if (_degree != 0 && Chance(0.4)) _degree = 0;
         else
@@ -219,12 +244,14 @@ public sealed class Endless
         foreach (int i in first == second ? new[] { first } : [first, second])
         {
             if (_wanted[i] <= 0f) { _wanted[i] = 1f; NewSound(i, true); }
-            else if (Chance(0.45) && _wanted.Count(w => w > 0f) > 3 && (i > Chords || _wanted[Lead] + _wanted[Chords] > 1f)) _wanted[i] = 0f;
+            else if (Chance(0.45) && !(i == Drums && M.Drums == 2) && _wanted.Count(w => w > 0f) > 3 && (i > Chords || _wanted[Lead] + _wanted[Chords] > 1f)) _wanted[i] = 0f;
             else NewSound(i);
             if (i == Lead && Chance(0.5)) NewPhrase();
             if (i == Drums) NewBeat();
         }
     }
+
+    private void NewProgression() => (_progression, _progress) = (M.Progressions.Length > 0 ? Any(M.Progressions) : [], 0);
 
     /// <summary>Starts melting an instrument into another sound; at once when it is silent.</summary>
     private void NewSound(int part, bool silent = false)
@@ -243,20 +270,50 @@ public sealed class Endless
     private Slot NewNote(int s)
     {
         // Mostly notes of the chord on the beat, and neighbours between.
-        int step = s % 4 == 0 || Chance(0.6) ? Any([0, 2, 4, 7]) : Any([1, 3, 5, 6]);
-        return new(true, step - (Chance(0.25) ? Scales.All[_scale].Notes.Length : 0), (short)Any([8, 12, 16, 24, 32]));
+        int step = s % 4 == 0 || Chance(0.6) ? Any(M.Strong) : Any(M.Between);
+        return new(true, step - (M.Contour == 0 && Chance(0.25) ? Scales.All[_scale].Notes.Length : 0), (short)Any(M.Lengths));
     }
 
     private void NewPhrase()
     {
-        _phrase = new Slot[Any([20, 24, 28, 32, 40, 48])]; // rarely the length of a bar, so it meets the chords somewhere new each time
+        _phrase = new Slot[Any(M.Phrases)];
         for (int s = 0; s < _phrase.Length; s += 2) if (Chance((s % 4 == 0 ? 0.14 : 0.05) + _busy * 0.4)) _phrase[s] = NewNote(s);
         if (_phrase.All(n => !n.On)) _phrase[0] = NewNote(0);
+        Shape();
+    }
+
+    /// <summary>Puts each bar's notes in order, rising or falling, when the mood asks for it.</summary>
+    private void Shape()
+    {
+        if (M.Contour == 0) return;
+        for (int from = 0; from < _phrase.Length; from += Groove.Steps)
+        {
+            var at = Enumerable.Range(from, Math.Min(Groove.Steps, _phrase.Length - from)).Where(s => _phrase[s].On).ToArray();
+            var steps = at.Select(s => _phrase[s].Step * M.Contour).Order().ToArray();
+            for (int i = 0; i < at.Length; i++) _phrase[at[i]] = _phrase[at[i]] with { Step = steps[i] * M.Contour };
+        }
     }
 
     private void NewBeat()
     {
         Array.Clear(_beatOn);
+        if (M.Beat.Length > 0)
+        {
+            foreach (var (row, steps) in M.Beat)
+            {
+                _beatOn[row] = true;
+                _beats[row].Length = Groove.Steps;
+                for (int s = 0; s < Groove.Steps; s++) _beats[row].Hits[s] = steps[s] switch { 'x' => Hit.On, 'o' => Hit.Maybe, _ => Hit.Off };
+            }
+            // And something of its own on top
+            int extra = Any([Groove.Rim, Groove.Bell, Groove.Ride, Groove.HighTom]);
+            if (_beatOn[extra] || !Chance(0.3 + _busy * 0.5)) return;
+            _beatOn[extra] = true;
+            Array.Clear(_beats[extra].Hits);
+            _beats[extra].Length = 32;
+            for (int i = 0; i < 3; i++) _beats[extra].Hits[_random.Next(16) * 2] = Hit.Maybe;
+            return;
+        }
         int[] rows = _drums == 2 ? [Groove.Kick, Groove.Rim, Groove.Hat, Groove.Ride, Groove.Bell, Groove.Clap, Groove.LowTom] : [Groove.Rim, Groove.Bell, Groove.Hat, Groove.Ride, Groove.LowTom, Groove.HighTom];
         int many = 2 + _random.Next(2) + (_busy > 0.6f ? 1 : 0);
         for (int i = 0; i < many; i++) _beatOn[Any(rows)] = true;
@@ -282,10 +339,11 @@ public sealed class Endless
             double most = 2 + _phrase.Length * (0.1 + _busy * 0.25);
             if (!_phrase[s].On) { if (on < most) _phrase[s] = NewNote(s); }
             else if (on > 1 && Chance(0.4)) _phrase[s] = default;
-            else _phrase[s] = _phrase[s] with { Step = _phrase[s].Step + (Chance(0.5) ? 1 : -1) };
+            else _phrase[s] = _phrase[s] with { Step = Math.Clamp(_phrase[s].Step + (Chance(0.5) ? 1 : -1), -8, 12) };
+            Shape();
         }
         int d = _random.Next(Groove.DrumCount);
-        if (!_beatOn[d] || d == Groove.Kick || !Chance(0.6)) return;
+        if (!_beatOn[d] || d == Groove.Kick || M.Beat.Any(b => b.Row == d) || !Chance(0.6)) return;
         var (length, hits) = _beats[d];
         int at = _random.Next(length / 2) * 2;
         hits[at] = hits[at] != Hit.Off ? Hit.Off : Chance(0.5) ? Hit.On : Hit.Maybe;
@@ -309,18 +367,25 @@ public sealed class Endless
             short length = (short)Math.Min(NoteStep.Longest, _chordBars * Groove.Ticks);
             // The chord stays in one place on the keyboard, so its notes move as little as possible from one to the next.
             NoteStep notes = default;
-            foreach (int step in _busy > 0.5f || Chance(0.3) ? new[] { 0, 2, 4, 6 } : [0, 2, 4]) notes = notes.With((byte)Within(Note(48, _degree + step), 52, 68));
-            p.Ticks[Chords, first] = notes with { Length = length };
-            p.Ticks[Bass, first] = new((byte)Within(Note(36, _degree), 29, 46), Length: (short)(length * 3 / 4));
+            foreach (int step in _busy > 0.5f || Chance(0.3) ? new[] { 0, 2, 4, 6 } : [0, 2, 4]) notes = notes.With((byte)Within(Note(48, _degree + step), 52 + M.Higher, 68 + M.Higher));
+            _notes = notes;
+            if (M.Strum.Length == 0) p.Ticks[Chords, first] = notes with { Length = length };
+            if (M.Pulse.Length == 0) p.Ticks[Bass, first] = new((byte)Within(Note(36, _degree), 29, 46), Length: (short)(length * 3 / 4));
         }
-        else if (Chance(_busy * 0.5)) p.Ticks[Bass, first + (Chance(0.5) ? 32 : 0)] = new((byte)Within(Note(36, _degree + Any([0, 0, 4])), 29, 50), Length: 24);
+        else if (M.Pulse.Length == 0 && Chance(_busy * 0.5)) p.Ticks[Bass, first + (Chance(0.5) ? 32 : 0)] = new((byte)Within(Note(36, _degree + Any([0, 0, 4])), 29, 50), Length: 24);
+
+        // Struck chords and a moving bass, each note lasting until shortly before the next.
+        for (int i = 0; i < M.Strum.Length; i++) p.Ticks[Chords, first + M.Strum[i] * Groove.TicksPerStep] = _notes with { Length = Until(M.Strum, i) };
+        for (int i = 0; i < M.Pulse.Length; i++)
+            p.Ticks[Bass, first + M.Pulse[i] * Groove.TicksPerStep] = new((byte)Within(Note(36, _degree + (i > 0 && i == M.Pulse.Length - 1 && Chance(0.3) ? 4 : 0)), 29, 46), Length: Until(M.Pulse, i));
+        static short Until(int[] steps, int i) => (short)Math.Max(2, ((i + 1 < steps.Length ? steps[i + 1] : Groove.Steps) - steps[i]) * Groove.TicksPerStep - 2);
 
         int from = _bar * Groove.Steps;
         for (int s = 0; s < Groove.Steps; s++)
         {
             int t = first + s * Groove.TicksPerStep;
             if (_phrase[(from + s) % _phrase.Length] is { On: true } n && Chance(0.88))
-                p.Ticks[Lead, t] = new((byte)Within(Note(60, _degree + n.Step), 57, 86), Length: n.Length);
+                p.Ticks[Lead, t] = new((byte)Within(Note(60, _degree + n.Step), 57 + M.Higher, 81 + M.Higher), Length: n.Length);
             for (int d = 0; d < Groove.DrumCount && _drums > 0; d++)
                 if (_beatOn[d]) p.Hits[d, t] = _beats[d].Hits[(from + s) % _beats[d].Length];
         }

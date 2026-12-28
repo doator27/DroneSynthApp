@@ -168,12 +168,12 @@ public sealed class GrooveEngine(Endless endless)
         Mixer.Add(Mix.Drones + 1, drone2.L * gain, drone2.R * gain);
 
         var (left, right, echo, room) = Mixer.Finish();
-        if (MathF.Abs(echo) + MathF.Abs(room) > 1e-6f) _dry = 0;
+        if (Fast.Abs(echo) + Fast.Abs(room) > 1e-6f) _dry = 0;
         if (_dry > Rate * 3) return (left, right); // nothing in the effects
         float wet = _echo.Step(echo, _echoSeconds, _repeats, false);
         var (rl, rr) = _reverb.Step(room + wet * 0.3f, _algo);
         float wl = wet * 0.8f + rl, wr = wet * 0.8f + rr;
-        _dry = MathF.Abs(wl) + MathF.Abs(wr) > 1e-4f ? 0 : _dry + 1;
+        _dry = Fast.Abs(wl) + Fast.Abs(wr) > 1e-4f ? 0 : _dry + 1;
         return (left + wl, right + wr);
     }
 
@@ -197,13 +197,13 @@ public sealed class GrooveEngine(Endless endless)
         for (int d = 0; d < Groove.RowCount; d++)
         {
             float l = _left[d] * _drumLevel, r = _right[d] * _drumLevel;
-            loud += MathF.Abs(l) + MathF.Abs(r);
+            loud += Fast.Abs(l) + Fast.Abs(r);
             Mixer.Add(d, l, r, 0f, _drumReverb);
         }
         for (int i = 0; i < _lines.Length; i++)
         {
             float x = _lines[i].Step();
-            loud += MathF.Abs(x);
+            loud += Fast.Abs(x);
             Mixer.Add(Mix.Lines + i, x, x, _echoSend[i], _reverbSend[i]);
         }
         _quiet = _playing || loud > 1e-4f ? 0 : _quiet + 1;

@@ -97,7 +97,7 @@ internal sealed class DrumKit(float sampleRate)
     /// <summary>Drive, and the steps of an old sampler.</summary>
     private static float Finish(float x, ref Drum d, in Style style)
     {
-        if (style.Drive > 1f) x = MathF.Tanh(x * style.Drive) / MathF.Sqrt(style.Drive);
+        if (style.Drive > 1f) x = Fast.Tanh(x * style.Drive) / MathF.Sqrt(style.Drive);
         if (style.Crush == 0) return x;
         if (d.Age % style.Crush == 0) d.Held = MathF.Round(x * 24f) / 24f;
         return d.Held;
@@ -126,7 +126,7 @@ internal sealed class DrumKit(float sampleRate)
         {
             case Groove.Kick:
                 float body = Sine(ref d.Phase, d.Hz * (1f + 4.5f * s.Sweep * d.Sweep * d.Sweep));
-                return MathF.Tanh(1.8f * MathF.Min(1f, s.Drive) * body * d.Env) * 0.9f + _noise.Next() * d.Sweep * d.Sweep * d.Sweep * 0.12f * s.Noise;
+                return Fast.Tanh(1.8f * MathF.Min(1f, s.Drive) * body * d.Env) * 0.9f + _noise.Next() * d.Sweep * d.Sweep * d.Sweep * 0.12f * s.Noise;
             case Groove.Snare:
                 float tone = Sine(ref d.Phase, d.Hz * (1f + 0.5f * s.Sweep * d.Sweep)) + 0.6f * Sine(ref d.Phase2, d.Hz * 1.83f);
                 return tone * d.Env * d.Env * 0.35f * s.Body + HighPass(ref d.Filter1, _noise.Next(), Coef(1200 * s.Bright)) * d.Env * 0.5f * s.Noise;
@@ -140,7 +140,7 @@ internal sealed class DrumKit(float sampleRate)
                 float m = HighPass(ref d.Filter1, Clash(_metal) * 0.2f * s.Body + _noise.Next() * 0.4f * s.Noise, Coef(6500 * s.Bright));
                 return HighPass(ref d.Filter2, m, Coef(6500 * s.Bright)) * d.Env * 2.6f;
             case Groove.Tom or Groove.LowTom or Groove.HighTom:
-                float skin = MathF.Tanh(1.3f * Sine(ref d.Phase, d.Hz * (1f + 0.9f * s.Sweep * d.Sweep)) * d.Env) * 1.05f;
+                float skin = Fast.Tanh(1.3f * Sine(ref d.Phase, d.Hz * (1f + 0.9f * s.Sweep * d.Sweep)) * d.Env) * 1.05f;
                 return d.Sound == 0 ? skin : skin + LowPass(ref d.Filter1, _noise.Next(), Coef(d.Hz * 8f * s.Bright)) * d.Env * d.Env * 0.35f * s.Noise;
             case Groove.Rim:
                 return (Sine(ref d.Phase, d.Hz * s.Bright) + 0.7f * s.Body * Sine(ref d.Phase2, d.Hz * 0.31f)) * d.Env * 0.5f;

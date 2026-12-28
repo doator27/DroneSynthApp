@@ -20,7 +20,8 @@ public sealed partial class PhoneApp
         float width = Math.Min(screen.Width - safe.Left - safe.Right, 520), top = safe.Top + 12, room = screen.Height - top - safe.Bottom;
         float height = Math.Min(room, _sheet switch
         {
-            Sheet.More => _updates is null ? 380 : 490,
+            Sheet.More => _updates is null ? 380 : 540,
+            Sheet.Mood => 520,
             Sheet.Control => 300,
             Sheet.Update => 260,
             _ => Math.Max(room * 0.8f, 330),
@@ -42,6 +43,7 @@ public sealed partial class PhoneApp
             case Sheet.Library: Title(head, "Drop in"); LibrarySheet(r); break;
             case Sheet.Tones: Title(head, _toneTitle); TonesSheet(r); break;
             case Sheet.Meter: Title(head, _meterTrack < 0 ? "Time signatures" : $"{TrackName(_meterTrack)} time signature"); MeterSheet(r); break;
+            case Sheet.Mood: Title(head, "Mood"); MoodSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }
@@ -51,7 +53,7 @@ public sealed partial class PhoneApp
 
     private void More(SKRect r)
     {
-        var parts = _updates is null ? [r] : r.Share(false, 10, 2f, 1);
+        var parts = _updates is null ? [r] : r.Share(false, 10, 1.55f, 1);
         bool recording = _app.Engine.Recorder is not null, live = _app.Aux?.Enabled == true;
         void Item(int i, string id, string text, Action tap, SKColor? on = null, bool close = true) =>
             _kit.Button(parts[0].Cell(i % 2, 2, i / 2, 4, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
@@ -59,11 +61,18 @@ public sealed partial class PhoneApp
         Item(1, "record", recording ? "Stop recording" : "Record", _app.ToggleRecording, recording ? Theme.Danger : null);
         Item(2, "save", "Save preset", AskSave);
         Item(3, "live", live ? "Live input is on" : "Live input", _app.ToggleAux, live ? Theme.Go : null);
-        Item(4, "full", "Full-screen display", () => _fullDisplay = true);
+        Item(4, "full", "Visualizer", OpenDisplay);
         Item(5, "presets2", "Presets", OpenPresets);
         Item(6, "midi", "MIDI keyboards", OpenMidi, _app.Midi?.Devices.Count > 0 ? Theme.Go : null);
+        if (_host.RunsFreely is { } free)
+            Item(7, "battery", free ? "Battery: unrestricted" : "Play with screen off", () =>
+            {
+                if (free) _app.Say("The battery saver leaves this app alone, so it can go on playing with the screen off");
+                else _host.AskToRunFreely();
+            }, free ? null : Theme.Motion);
         if (_updates is null) return;
         var b = parts[1];
+        if (_host.AudioDetail is { Length: > 0 } sound) _kit.Text(sound, b.CutBottom(20), 12, Theme.Muted, align: -1);
         _kit.Text($"Version {_updates.CurrentVersion}", b.CutTop(22), 13, Theme.Muted, align: -1);
         var row = b.CutTop(46);
         _kit.Button(row.Cell(0, 2, gap: 8), "check", "Check for updates", () => { CheckForUpdate(); _updateOffered = true; Open(Sheet.Update); }, size: 14);

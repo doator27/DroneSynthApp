@@ -27,7 +27,8 @@ public class MainActivity : Activity, IPhoneHost
     private readonly Handler _handler = new(Looper.MainLooper!);
     /// <summary>Drawing happens on the graphics thread, touches and timers on the main one; they take turns.</summary>
     private readonly object _turn = new();
-    private OpenAlAudio? _audio;
+    private OpenAlAudio? _input;
+    private AndroidAudio? _audio;
     private AndroidMidi? _midi;
     private Controller? _app;
     private PhoneApp? _phone;
@@ -38,6 +39,16 @@ public class MainActivity : Activity, IPhoneHost
 
     private float Density => Resources!.DisplayMetrics!.Density;
     public string AudioStatus => _audio?.Status ?? "";
+    public string AudioDetail => _audio?.Detail ?? "";
+    /// <summary>Silences the sound at once, along with what was made in advance.</summary>
+    internal static void Hush() => Current?._audio?.Hush();
+
+    public bool? RunsFreely => ((PowerManager)GetSystemService(PowerService)!).IsIgnoringBatteryOptimizations(PackageName);
+    public void AskToRunFreely()
+    {
+        try { StartActivity(new Intent(Settings.ActionRequestIgnoreBatteryOptimizations, global::Android.Net.Uri.Parse($"package:{PackageName}"))); }
+        catch (ActivityNotFoundException) { _app?.Say("In Android's settings, open Apps, Drone Synth, Battery and choose Unrestricted", 15); }
+    }
 
     protected override void OnCreate(Bundle? state)
     {
@@ -47,12 +58,14 @@ public class MainActivity : Activity, IPhoneHost
         Window.Attributes!.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
 
         Engine = new SynthEngine { Muted = true };
-        _audio = new OpenAlAudio(Engine);
         _midi = new AndroidMidi(this);
         string root = GetExternalFilesDir(null)?.AbsolutePath ?? FilesDir!.AbsolutePath;
-        _app = new Controller(Engine, new PresetStore(root), _midi, new PermissionAux(this, _audio));
+        _app = new Controller(Engine, new PresetStore(root), _midi, new PermissionAux(this, _input = new OpenAlAudio(Engine, false)));
         _app.RecordingSaved += file => Task.Run(() => PublishRecording(file));
         Engine.Muted = false;
+        // Not while someone plays: live input and MIDI keys have to be heard at once, also with the screen off.
+        var (app, input) = (_app, _input);
+        _audio = new AndroidAudio(Engine, input, () => !Visible && !input.Enabled && (app.LastMidi == 0 || System.Environment.TickCount64 - app.LastMidi > 30_000));
 
         string version = PackageManager!.GetPackageInfo(PackageName!, (PackageInfoFlags)0)!.VersionName ?? "0.0.0";
         _updates = new Updates(Http, version, Path.Combine(CacheDir!.AbsolutePath, "update"), Install);
@@ -184,6 +197,7 @@ public class MainActivity : Activity, IPhoneHost
     {
         base.OnResume();
         Visible = true;
+        _audio?.Wake();
         _view?.OnResume();
         HideSystemBars();
         StartForegroundService(new Intent(this, typeof(PlaybackService)));
@@ -193,6 +207,7 @@ public class MainActivity : Activity, IPhoneHost
     protected override void OnPause()
     {
         Visible = false;
+        _audio?.Wake();
         _view?.OnPause();
         lock (_turn) { _phone?.Touch.CancelAll(); _app?.SaveSession(); }
         base.OnPause();
@@ -231,6 +246,7 @@ public class MainActivity : Activity, IPhoneHost
             _app = null;
         }
         _audio?.Dispose();
+        _input?.Dispose();
         _midi?.Dispose();
         StopService(new Intent(this, typeof(PlaybackService)));
         if (Current == this) Current = null;

@@ -65,6 +65,7 @@ public class PlaybackService : Service, AudioManager.IOnAudioFocusChangeListener
         {
             if (!engine.Muted) _mutedByFocus = change == AudioFocus.LossTransient;
             engine.Muted = true;
+            MainActivity.Hush();
         }
         else if (change == AudioFocus.Gain && _mutedByFocus) { _mutedByFocus = false; engine.Muted = false; }
     }
@@ -72,6 +73,7 @@ public class PlaybackService : Service, AudioManager.IOnAudioFocusChangeListener
     private void Finish()
     {
         if (MainActivity.Engine is { } engine) engine.Muted = true;
+        MainActivity.Hush();
         StopForeground(StopForegroundFlags.Remove);
         StopSelf();
     }
@@ -95,6 +97,7 @@ public class PlaybackService : Service, AudioManager.IOnAudioFocusChangeListener
         public override void OnReceive(Context? context, Intent? intent)
         {
             if (MainActivity.Engine is { } engine) engine.Muted = true;
+            MainActivity.Hush();
         }
     }
 }

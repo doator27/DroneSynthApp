@@ -15,7 +15,7 @@ internal sealed unsafe class OpenAlAudio : IAuxInput, IDisposable
     private const int CaptureSamples = 0x312, Connected = 0x313;
 
     private readonly SynthEngine _engine;
-    private readonly Thread _thread;
+    private readonly Thread? _thread;
     private readonly float[] _mix = new float[Frames * 2], _aux = new float[Frames];
     private readonly object _captureLock = new();
     private nint _capture;
@@ -25,9 +25,11 @@ internal sealed unsafe class OpenAlAudio : IAuxInput, IDisposable
     public string Status { get; private set; } = "STARTING";
     public bool Enabled => _capture != 0;
 
-    public OpenAlAudio(SynthEngine engine)
+    /// <param name="play">False when something else plays the sound and only <see cref="Render"/> and the live input are wanted.</param>
+    public OpenAlAudio(SynthEngine engine, bool play = true)
     {
         _engine = engine;
+        if (!play) return;
         _thread = new Thread(Run) { IsBackground = true, Name = "Audio", Priority = ThreadPriority.Highest };
         _thread.Start();
     }
@@ -48,12 +50,13 @@ internal sealed unsafe class OpenAlAudio : IAuxInput, IDisposable
         var clock = System.Diagnostics.Stopwatch.StartNew();
         for (long done = 0; !_stop && clock.ElapsedMilliseconds < milliseconds;)
         {
-            if (done < clock.Elapsed.TotalSeconds * SynthEngine.SampleRate) { Render(); done += Frames; }
+            if (done < clock.Elapsed.TotalSeconds * SynthEngine.SampleRate) { Render(_mix); done += Frames; }
             else Thread.Sleep(2);
         }
     }
 
-    private void Render()
+    /// <summary>Makes the next <see cref="Frames"/> frames, with live input if it is on.</summary>
+    public void Render(float[] mix)
     {
         bool aux = false;
         lock (_captureLock)
@@ -70,7 +73,7 @@ internal sealed unsafe class OpenAlAudio : IAuxInput, IDisposable
                 }
             }
         }
-        _engine.Process(_mix, aux ? _aux : default);
+        _engine.Process(mix, aux ? _aux : default);
     }
 
     private void Play()
@@ -125,7 +128,7 @@ internal sealed unsafe class OpenAlAudio : IAuxInput, IDisposable
 
     private void Queue(uint source, uint buffer)
     {
-        Render();
+        Render(_mix);
         fixed (float* p = _mix) Al.alBufferData(buffer, StereoFloat, p, _mix.Length * sizeof(float), SynthEngine.SampleRate);
         Al.alSourceQueueBuffers(source, 1, &buffer);
     }
@@ -152,7 +155,7 @@ internal sealed unsafe class OpenAlAudio : IAuxInput, IDisposable
     public void Dispose()
     {
         _stop = true;
-        _thread.Join(2000);
+        _thread?.Join(2000);
         SetEnabled(false);
     }
 

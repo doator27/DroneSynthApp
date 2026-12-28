@@ -9,6 +9,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- To ask, when you choose it, that the battery saver leaves the music alone -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <!-- To find and connect Bluetooth MIDI keyboards. Before Android 12 that needs the location permission. -->
   <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
