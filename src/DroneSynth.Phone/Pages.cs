@@ -335,7 +335,7 @@ public sealed partial class PhoneApp
 
     // ---- Beat -----------------------------------------------------------------------------------------------
 
-    private int _drum, _sample, _drumBar;
+    private int _drum, _sample, _drumBar, _beatAt; // the last is where in the bar a finer grid starts, in 64ths
     private (int Step, Hit Hit) _paint;
 
     /// <summary>Choosing, filling and copying patterns.</summary>
@@ -405,7 +405,10 @@ public sealed partial class PhoneApp
             }
         }
         if (_wide) { list = r.CutLeft(r.Width * 0.44f); r.Left += 8; Head(ref r); edit = r; }
-        else { Head(ref r); var s = r.Share(false, 8, samples ? 0.7f : 1, 1); (list, edit) = (s[0], s[1]); }
+        else { Head(ref r); var s = r.Share(false, 8, samples ? r.Height < 420 ? 0.45f : 0.6f : r.Height < 420 ? 0.72f : 0.95f, 1); (list, edit) = (s[0], s[1]); }
+
+        var tools = samples && _wide ? list.CutBottom(40) : default; // beside the squares, which need the height
+        if (samples && _wide) list.Bottom -= 6;
 
         // Every row at a glance: tap one to edit it below.
         var a = _kit.Card(list);
@@ -443,39 +446,61 @@ public sealed partial class PhoneApp
         TitleButton(edit, "meter", MeterName(row), () => OpenMeter(row), samples ? 1 : 2, p.IsOwn(row) ? c : null);
         if (samples)
         {
-            var tools = b.CutTop(40);
-            b.Top += 6;
+            if (!_wide) { tools = b.CutTop(34); b.Top += 6; }
             _kit.Button(tools.Cell(0, 4), "grab", "Grab", () => _app.Grab(_sample), c);
             _kit.Button(tools.Cell(1, 4), "load", "Load", OpenSamples);
             _kit.Button(tools.Cell(2, 4), "try", "Try it", () => _app.Engine.Groove.Audition(Groove.DrumCount + _sample));
             _kit.Button(tools.Cell(3, 4), "empty", "Empty", () => _app.SetSample(_sample, null));
         }
+        // On a finer grid there are as many squares, each a 32nd or 64th, and the bar is shown a half or a quarter at a time.
+        int grid = Grid, views = Groove.TicksPerStep / grid, wide = steps * grid, start = from * Groove.TicksPerStep;
+        int view = Math.Min(_beatAt / wide, views - 1), shown = start + view * wide, tickNow = showing ? _app.Engine.Groove.TickOf(row) : -1;
+        var choose = b.CutTop(30);
+        b.Top += 6;
+        if (views > 1)
+        {
+            var halves = choose.CutRight(choose.Width * 0.52f);
+            choose.Right -= 5;
+            for (int i = 0; i < views; i++)
+            {
+                int at = i * wide;
+                var cell = halves.Cell(i, views, gap: 3);
+                _kit.Button(cell, $"beat-part:{i}", cell.Width < 40 ? $"{at / Groove.TicksPerStep + 1}" : $"{at / Groove.TicksPerStep + 1}–{(at + wide - 1) / Groove.TicksPerStep + 1}", () => _beatAt = at, i == view ? c : null, 12);
+                if (tickNow >= start + at && tickNow < start + at + wide) _kit.Outline(cell, Theme.Text, 9);
+            }
+        }
+        GridChoice(choose, c);
         var knobs = b.CutBottom(Math.Clamp(b.Height * 0.46f, 70, 120));
         b.Bottom -= 6;
+        int TickAt(int s) => shown + s * grid;
+        int Many(int s) => _app.HitsIn(row, TickAt(s), grid);
         for (int s = 0; s < steps; s++)
         {
             var cell = StepCell(b, s, steps);
-            var hit = At(row, s);
-            int rolls = Rolls(row, s);
-            if (hit == Hit.Off && rolls > 0) hit = Hit.On;
-            _kit.Box(cell, hit switch { Hit.On => c.WithAlpha(150), Hit.Accent => c, _ => s / beat % 2 == 0 ? Theme.Raised : Theme.Mix(Theme.Raised, Theme.Card, 0.45f) }, 9);
-            _kit.Text(hit switch { Hit.Accent => "Loud", Hit.Maybe => "Maybe", Hit.On => rolls > 1 ? $"×{rolls}" : "", _ => $"{s + 1}" }, cell, 12, hit == Hit.Accent ? Theme.Ink : hit == Hit.Maybe ? c : s < length ? Theme.Muted : Theme.Line, hit != Hit.Off);
-            if (rolls > 1) for (int q = 0; q < rolls; q++) _kit.Box(new SKRect(cell.Left + 5, cell.Bottom - 8, cell.Right - 5, cell.Bottom - 5).Cell(q, rolls, gap: 2), Theme.Text, 1);
-            if (s == now) _kit.Outline(cell, Theme.Text, 9);
+            int tick = TickAt(s), many = Many(s), number = (tick - start) / Groove.TicksPerStep;
+            var hit = p.HitAt(row, tick);
+            if (hit == Hit.Off && many > 0) hit = Hit.On;
+            bool light = (grid == Groove.TicksPerStep ? s / beat : s / 4) % 2 == 0;
+            _kit.Box(cell, hit switch { Hit.On => c.WithAlpha(150), Hit.Accent => c, _ => light ? Theme.Raised : Theme.Mix(Theme.Raised, Theme.Card, 0.45f) }, 9);
+            string empty = tick % Groove.TicksPerStep == 0 ? $"{number + 1}" : "·";
+            _kit.Text(hit switch { Hit.Accent => "Loud", Hit.Maybe => "Maybe", Hit.On => many > 1 ? $"×{many}" : "", _ => empty }, cell, 12, hit == Hit.Accent ? Theme.Ink : hit == Hit.Maybe ? c : number < length ? Theme.Muted : Theme.Line, hit != Hit.Off);
+            if (many > 1) for (int q = 0; q < many; q++) _kit.Box(new SKRect(cell.Left + 5, cell.Bottom - 8, cell.Right - 5, cell.Bottom - 5).Cell(q, many, gap: 2), Theme.Text, 1);
+            if (tickNow >= tick && tickNow < tick + grid) _kit.Outline(cell, Theme.Text, 9);
         }
+        void Put(int s, Hit hit, bool newUndo = true) => _app.SetDrumOn(row, TickAt(s), grid, hit, newUndo);
         _kit.Zone(new("steps", b)
         {
             Slop = 10,
-            Down = f => { int s = StepAt(b, f.At, steps); _paint = (s, Rolls(row, s) == 0 ? Hit.On : Hit.Off); f.Memory = f.At; },
-            Tap = f => { int s = StepAt(b, f.At, steps); _app.SetDrum(row, from + s, At(row, s) == Hit.Off && Rolls(row, s) > 0 ? Hit.Off : (Hit)(((int)At(row, s) + 1) % 4)); },
-            Long = () => _app.RollDrum(row, (from + _paint.Step) * Groove.TicksPerStep),
+            Down = f => { int s = StepAt(b, f.At, steps); _paint = (s, Many(s) == 0 ? Hit.On : Hit.Off); f.Memory = f.At; },
+            Tap = f => { int s = StepAt(b, f.At, steps); var hit = _app.EditPattern.HitAt(row, TickAt(s)); Put(s, hit == Hit.Off && Many(s) > 0 ? Hit.Off : (Hit)(((int)hit + 1) % 4)); },
+            Long = () => _app.RollDrum(row, TickAt(_paint.Step), grid),
             Move = f =>
             {
                 bool newUndo = _paint.Step >= 0;
-                if (newUndo) { _app.SetDrum(row, from + _paint.Step, _paint.Hit); _paint.Step = -1; }
+                if (newUndo) { Put(_paint.Step, _paint.Hit); _paint.Step = -1; }
                 var last = (SKPoint)f.Memory!;
                 int n = 1 + (int)(SKPoint.Distance(last, f.At) / 10); // a quick swipe must not skip steps
-                for (int i = 1; i <= n; i++) _app.SetDrum(row, from + StepAt(b, new(last.X + (f.At.X - last.X) * i / n, last.Y + (f.At.Y - last.Y) * i / n), steps), _paint.Hit, false);
+                for (int i = 1; i <= n; i++) Put(StepAt(b, new(last.X + (f.At.X - last.X) * i / n, last.Y + (f.At.Y - last.Y) * i / n), steps), _paint.Hit, false);
                 f.Memory = f.At;
             },
         });

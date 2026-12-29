@@ -124,7 +124,8 @@ clock), Lines, Roll, Song, Play and Mix.
   holds its level and then ends; **Fade** lets it die away by Decay as before. Drag up or down for the pitch.
 - **1/16, 1/32, 1/64** sets the grid of the note page and of recording. On the finer ones the numbers beside it choose which part of the bar you
   see. Recording keeps how long you held each key. The arpeggio goes to 1/64 too.
-- Drum steps: tap for hit, loud, maybe, off; swipe to paint; hold for a roll of two, then four 64ths. Notes: tap to add, drag up or down for pitch, hold to remove.
+- Drum steps: tap for hit, loud, maybe, off; swipe to paint; hold for a roll of two, then four 64ths.
+  **1/16, 1/32, 1/64** above the squares makes each one shorter; the buttons beside it choose which part of the bar you see. Notes: tap to add, drag up or down for pitch, hold to remove.
 - **Roll** is a piano roll for drums, bass, lead and chords, one part at a time with the others faint behind. Tap an empty place to add, tap a
   note to choose it and again to remove it, drag it to move, drag its end to stretch. Drag an empty place, or the strip on top, to look around.
   While playing it shows every part; tap one to change it. Up to four notes of a line can start together; they also end together.

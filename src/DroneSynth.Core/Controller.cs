@@ -571,12 +571,14 @@ public sealed class Controller : IDisposable
     }
 
     /// <summary>Sets a drum on a sixteenth. Switching it off also takes away a roll there.</summary>
-    public void SetDrum(int drum, int step, Hit hit, bool newUndo = true)
+    public void SetDrum(int drum, int step, Hit hit, bool newUndo = true) => SetDrumOn(drum, step * Groove.TicksPerStep, Groove.TicksPerStep, hit, newUndo);
+    /// <summary>Sets a drum on a place of a grid counted in 64ths. Switching it off takes away everything up to the next place.</summary>
+    public void SetDrumOn(int drum, int tick, int grid, Hit hit, bool newUndo = true)
     {
-        int tick = step * Groove.TicksPerStep;
-        if (hit == Hit.Off ? HitsIn(drum, tick) > 0 : EditPattern.Hits[drum, tick] != hit) Edit(p =>
+        if (tick + grid > EditPattern.Capacity) return;
+        if (hit == Hit.Off ? HitsIn(drum, tick, grid) > 0 : EditPattern.Hits[drum, tick] != hit) Edit(p =>
         {
-            for (int t = 1; t < Groove.TicksPerStep && hit == Hit.Off; t++) p.Hits[drum, tick + t] = Hit.Off;
+            for (int t = 1; t < grid && hit == Hit.Off; t++) p.Hits[drum, tick + t] = Hit.Off;
             p.Hits[drum, tick] = hit;
         }, newUndo);
     }
@@ -585,15 +587,16 @@ public sealed class Controller : IDisposable
     {
         if (tick < EditPattern.Capacity && EditPattern.Hits[drum, tick] != hit) Edit(p => p.Hits[drum, tick] = hit, newUndo);
     }
-    /// <summary>How many times a drum plays in a sixteenth.</summary>
-    public int HitsIn(int drum, int tick) => Enumerable.Range(tick - tick % Groove.TicksPerStep, Groove.TicksPerStep).Count(t => EditPattern.HitAt(drum, t) != Hit.Off);
-    /// <summary>Splits a sixteenth into two hits, then four, then back to one.</summary>
-    public void RollDrum(int drum, int tick)
+    /// <summary>How many times a drum plays in a sixteenth, or in a place of a finer grid.</summary>
+    public int HitsIn(int drum, int tick, int grid = Groove.TicksPerStep) => Enumerable.Range(tick - tick % grid, grid).Count(t => EditPattern.HitAt(drum, t) != Hit.Off);
+    /// <summary>Splits a sixteenth into two hits, then four, then back to one. A 32nd goes to two and back; a 64th can't be split.</summary>
+    public void RollDrum(int drum, int tick, int grid = Groove.TicksPerStep)
     {
-        tick -= tick % Groove.TicksPerStep;
-        int now = HitsIn(drum, tick), next = now switch { 0 or 1 => 2, 2 or 3 => 4, _ => 1 };
+        if (grid == 1) { Say("A 64th is the shortest there is"); return; }
+        tick -= tick % grid;
+        int now = HitsIn(drum, tick, grid), next = now >= grid ? 1 : now < 2 ? 2 : 4;
         var first = EditPattern.Hits[drum, tick] is Hit.Off ? Hit.On : EditPattern.Hits[drum, tick];
-        Edit(p => { for (int t = 0; t < Groove.TicksPerStep; t++) p.Hits[drum, tick + t] = t % (Groove.TicksPerStep / next) > 0 ? Hit.Off : t == 0 ? first : first == Hit.Maybe ? Hit.Maybe : Hit.On; });
+        Edit(p => { for (int t = 0; t < grid; t++) p.Hits[drum, tick + t] = t % (grid / next) > 0 ? Hit.Off : t == 0 ? first : first == Hit.Maybe ? Hit.Maybe : Hit.On; });
     }
 
     /// <summary>Changes the shown pattern in any way. Pass false to join it to the previous undo step.</summary>
