@@ -18,6 +18,15 @@ public sealed partial class Display(SynthEngine engine)
 
     public void Draw(Kit kit, SKRect r, DisplayMode mode, SKColor c)
     {
+        // The pictures are made of light, so on a light theme they get a dark screen.
+        var look = Theme.Now;
+        if (!look.Light) { DrawOn(kit, r, mode, c); return; }
+        try { Theme.Now = Phone.Look.Screen with { Round = look.Round }; DrawOn(kit, r, mode, Theme.Mix(c, SKColors.White, 0.5f)); }
+        finally { Theme.Now = look; }
+    }
+
+    private void DrawOn(Kit kit, SKRect r, DisplayMode mode, SKColor c)
+    {
         kit.Box(r, Theme.Card, 14);
         var inside = r.Inset(8);
         kit.Canvas.Save();

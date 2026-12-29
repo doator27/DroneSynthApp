@@ -39,23 +39,23 @@ public sealed partial class PhoneApp
     private readonly Display _display;
     public TouchInput Touch { get; } = new();
 
-    private sealed record Section(string Name, Icon Icon, SKColor Color, string[] Tabs);
+    private sealed record Section(string Name, Icon Icon, Func<SKColor> Colour, string[] Tabs) { public SKColor Color => Colour(); }
     private static readonly Section[] Sections =
     [
-        new("Drones", Icon.Drones, Theme.Drone1, ["Drone I", "Drone II", "Main", "Space"]),
-        new("Motion", Icon.Motion, Theme.Motion, ["LFO", "Steps", "Cables", "Evolve"]),
-        new("Beat", Icon.Beat, Theme.Beat, ["Drums", "Samples", "Clock"]),
-        new("Lines", Icon.Lines, Theme.Lines[0], ["Bass", "Lead", "Chords"]),
-        new("Roll", Icon.Roll, Theme.Drone2, ["Drums", "Bass", "Lead", "Chords"]),
-        new("Song", Icon.Song, Theme.Song, ["Song", "Endless"]),
-        new("Play", Icon.Keys, Theme.Play, ["Keys", "Arp"]),
-        new("Mix", Icon.Mix, Theme.Lines[2], ["Faders", "Effects", "Groups"]),
+        new("Drones", Icon.Drones, () => Theme.Drone1, ["Drone I", "Drone II", "Main", "Space"]),
+        new("Motion", Icon.Motion, () => Theme.Motion, ["LFO", "Steps", "Cables", "Evolve"]),
+        new("Beat", Icon.Beat, () => Theme.Beat, ["Drums", "Samples", "Clock"]),
+        new("Lines", Icon.Lines, () => Theme.Lines[0], ["Bass", "Lead", "Chords"]),
+        new("Roll", Icon.Roll, () => Theme.Drone2, ["Drums", "Bass", "Lead", "Chords"]),
+        new("Song", Icon.Song, () => Theme.Song, ["Song", "Endless"]),
+        new("Play", Icon.Keys, () => Theme.Play, ["Keys", "Arp"]),
+        new("Mix", Icon.Mix, () => Theme.Lines[2], ["Faders", "Effects", "Groups"]),
     ];
     private int _section;
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;
@@ -63,6 +63,7 @@ public sealed partial class PhoneApp
     public PhoneApp(Controller app, IPhoneHost host, Updates? updates = null)
     {
         (_app, _host, _updates) = (app, host, updates);
+        Theme.Use(app.Settings.Theme);
         _display = new(app.Engine) { Mode = Enum.TryParse<DisplayMode>(app.Settings.Visualizer, out var shown) && Enum.IsDefined(shown) ? shown : DisplayMode.Wave };
         _kit = new(app, Touch) { Details = (id, label) => { (_detail, _detailLabel) = (id, label); Open(Sheet.Control); }, Typing = AskValue };
         if (updates is not null && app.Settings.CheckForUpdates && DateTime.UtcNow - app.Settings.LastUpdateCheck > TimeSpan.FromDays(1)) CheckForUpdate();
@@ -97,6 +98,12 @@ public sealed partial class PhoneApp
         _kit.Canvas = canvas;
         _kit.Overlay = null;
         canvas.Clear(Theme.Back);
+        if (Theme.Now.Floor != Theme.Back)
+        {
+            using var shader = SKShader.CreateLinearGradient(new(0, 0), new(0, height), [Theme.Back, Theme.Now.Floor], SKShaderTileMode.Clamp);
+            using var paint = new SKPaint { Shader = shader };
+            canvas.DrawRect(0, 0, width, height, paint);
+        }
         var r = new SKRect(safe.Left, safe.Top, width - safe.Right, height - safe.Bottom);
         _wide = width > height;
         _kit.Largest = _wide && Roomy(height) ? 64 : 44;

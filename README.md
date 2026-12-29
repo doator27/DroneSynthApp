@@ -65,6 +65,9 @@ The app can only see releases while the repository is public.
 
 ## Controls
 
+**Themes** (three dots > Themes) changes the colours of the whole app: Midnight, Black, Synthwave, Terminal, Ember, Ocean, Forest, Arctic, Contrast,
+Daylight, Paper and Candy. The choice is remembered. The classic panel keeps its own look.
+
 ### On a computer
 
 The same pages as on the phone, down the left side; everything under [On a phone](#on-a-phone) works here with the mouse. F1 lists all keys.

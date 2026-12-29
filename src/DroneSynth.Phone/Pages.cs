@@ -213,7 +213,7 @@ public sealed partial class PhoneApp
         _kit.Stepper(new(b.Left, b.MidY - 30, b.Right, b.MidY + 30), ParamId.SeqSteps, "How many", c);
     }
 
-    private static readonly (Jack Jack, string Name, SKColor Color)[] Sources =
+    private static (Jack Jack, string Name, SKColor Color)[] Sources =>
     [
         (Jack.Wave1Out, "LFO I", Theme.Motion), (Jack.Wave2Out, "LFO II", Theme.Motion), (Jack.RandomOut, "Random", Theme.Motion), (Jack.DriftOut, "Slow drift", Theme.Motion),
         (Jack.Drone1Out, "Drone I", Theme.Drone1), (Jack.Drone2Out, "Drone II", Theme.Drone2), (Jack.ClockOut, "Clock", Theme.Beat), (Jack.KickOut, "Kick", Theme.Beat),
@@ -872,11 +872,11 @@ public sealed partial class PhoneApp
         {
             int n = first + i / 7 * 12 + white[i % 7];
             var key = new SKRect(r.Left + i * w + 1.5f, r.Top, r.Left + (i + 1) * w - 1.5f, r.Bottom);
-            _kit.Box(key, n == lit ? c : new(0xE6, 0xE9, 0xEF), 8);
-            if (i % 7 == 0) _kit.Text(NoteNames.Of(n), new(key.Left, key.Bottom - 26, key.Right, key.Bottom - 6), 13, Theme.Ink, true);
+            _kit.Box(key, n == lit ? c : Theme.WhiteKey, 8);
+            if (i % 7 == 0) _kit.Text(NoteNames.Of(n), new(key.Left, key.Bottom - 26, key.Right, key.Bottom - 6), 13, n == lit ? Theme.Ink : Theme.OnWhiteKey, true);
         }
         for (int i = 0; i < whites - 1; i++)
-            if (HasBlack(i)) _kit.Box(Black(i), first + i / 7 * 12 + white[i % 7] + 1 == lit ? c : new(0x1B, 0x20, 0x2A), 6);
+            if (HasBlack(i)) _kit.Box(Black(i), first + i / 7 * 12 + white[i % 7] + 1 == lit ? c : Theme.BlackKey, 6);
         PlayZone(r, At);
     }
 

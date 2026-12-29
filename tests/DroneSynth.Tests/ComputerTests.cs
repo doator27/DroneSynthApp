@@ -5,6 +5,8 @@ using SkiaSharp;
 namespace DroneSynth.Tests;
 
 /// <summary>The modern interface with a mouse and keyboard, as the desktop app has it.</summary>
+// The current theme is shared, so classes that open the interface take turns.
+[Collection("Interface")]
 public sealed class ComputerTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "dronesynth-desk-" + Guid.NewGuid().ToString("N"));

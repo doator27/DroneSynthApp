@@ -20,7 +20,8 @@ public sealed partial class PhoneApp
         float width = Math.Min(screen.Width - safe.Left - safe.Right, _sheet == Sheet.Wave && _wide ? 860 : 520), top = safe.Top + 12, room = screen.Height - top - safe.Bottom;
         float height = Math.Min(room, _sheet switch
         {
-            Sheet.More => Computer ? 460 : _updates is null ? 380 : 540,
+            Sheet.More => Computer ? 460 : _updates is null ? 440 : 600,
+            Sheet.Themes => 620,
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
@@ -49,6 +50,7 @@ public sealed partial class PhoneApp
             case Sheet.Mood: Title(head, "Mood"); MoodSheet(r); break;
             case Sheet.Genre: Title(head, "Genre"); GenreSheet(r); break;
             case Sheet.Wave: Title(head, $"{Waves.Parts[_wavePart]} wave"); WaveSheet(r); break;
+            case Sheet.Themes: Title(head, "Themes"); ThemesSheet(r); break;
             case Sheet.Blank: Title(head, "Blank slate"); BlankSheet(r); break;
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
@@ -56,14 +58,44 @@ public sealed partial class PhoneApp
         }
     }
 
+    /// <summary>Every theme as a small picture of itself. Tapping one changes the app at once.</summary>
+    private void ThemesSheet(SKRect r)
+    {
+        int columns = r.Height < 300 ? 6 : r.Width > 400 ? 3 : 2, rows = (Look.All.Length + columns - 1) / columns;
+        for (int i = 0; i < Look.All.Length; i++)
+        {
+            var look = Look.All[i];
+            var cell = r.Cell(i % columns, columns, i / columns, rows, 8);
+            bool here = look == Theme.Now;
+            float round = 12 * look.Round;
+            void Piece(SKRect at, SKColor c, float corner) => _kit.Canvas.DrawRoundRect(at, corner, corner, _kit.Fill(c));
+            Piece(cell, look.Floor, round);
+            var card = cell.Inset(5);
+            Piece(card, look.Card, round * 0.7f);
+            card = card.Inset(8, 5);
+            var colours = card.CutBottom(Math.Min(14, card.Height * 0.3f));
+            SKColor[] some = [look.Drone1, look.Drone2, look.Motion, look.Beat, look.Blue, look.Pink];
+            for (int k = 0; k < some.Length; k++) Piece(colours.Cell(k, some.Length, gap: 3), some[k], 4 * look.Round);
+            if (card.Height > 42 && card.Width > 90) _kit.Text(look.About, card.CutBottom(card.Height * 0.44f), 12, look.Muted, align: -1);
+            _kit.Text(look.Name, card, 15, look.Text, true, -1);
+            _kit.Canvas.DrawRoundRect(cell.Inset(1), round, round, _kit.Stroke(here ? Theme.Drone1 : Theme.Line, here ? 3 : 1));
+            _kit.Zone(new($"theme:{look.Name}", cell) { Tap = _ =>
+            {
+                Theme.Use(look.Name);
+                _app.Settings.Theme = look.Name;
+                _app.Try("save settings", () => _app.Store.SaveSettings(_app.Settings));
+            } });
+        }
+    }
+
     private void Title(SKRect r, string s) => _kit.Text(s, r, 20, Theme.Text, true, -1);
 
     private void More(SKRect r)
     {
-        var parts = _updates is null ? [r] : r.Share(false, 10, 1.55f, 1);
+        var parts = _updates is null ? [r] : r.Share(false, 10, 1.95f, 1);
         bool recording = _app.Engine.Recorder is not null, live = _app.Aux?.Enabled == true;
         void Item(int i, string id, string text, Action tap, SKColor? on = null, bool close = true) =>
-            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, Computer ? 6 : 4, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
+            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, Computer ? 6 : 5, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
         Item(0, "random", "Random sound", _app.Randomize);
         Item(1, "record", recording ? "Stop recording" : "Record", _app.ToggleRecording, recording ? Theme.Danger : null);
         Item(2, "save", "Save preset", AskSave);
@@ -71,15 +103,16 @@ public sealed partial class PhoneApp
         Item(4, "full", "Visualizer", OpenDisplay);
         Item(5, "blank", "Blank slate", () => Open(Sheet.Blank));
         Item(6, "midi", "MIDI keyboards", OpenMidi, _app.Midi?.Devices.Count > 0 ? Theme.Go : null);
+        Item(7, "themes", "Themes", () => Open(Sheet.Themes));
         if (_host.RunsFreely is { } free)
-            Item(7, "battery", free ? "Battery: unrestricted" : "Play with screen off", () =>
+            Item(8, "battery", free ? "Battery: unrestricted" : "Play with screen off", () =>
             {
                 if (free) _app.Say("The battery saver leaves this app alone, so it can go on playing with the screen off");
                 else _host.AskToRunFreely();
             }, free ? null : Theme.Motion);
         if (Computer)
         {
-            Item(7, "keyboard", "Keys and mouse", () => Open(Sheet.Keys));
+            Item(11, "keyboard", "Keys and mouse", () => Open(Sheet.Keys));
             Item(8, "fullscreen", "Full screen", _host.ToggleFullScreen);
             Item(9, "folder", "Open files folder", _host.OpenFolder);
             Item(10, "classic", "Classic panel", _host.ShowClassicPanel);

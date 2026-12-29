@@ -19,8 +19,8 @@ public sealed class Kit(Controller app, TouchInput touch)
 
     public SKPaint Fill(SKColor c) { _fill.Color = c; return _fill; }
     public SKPaint Stroke(SKColor c, float width) { _stroke.Color = c; _stroke.StrokeWidth = width; return _stroke; }
-    public void Box(SKRect r, SKColor c, float corner = 10) => Canvas.DrawRoundRect(r, corner, corner, Fill(c));
-    public void Outline(SKRect r, SKColor c, float corner = 10, float width = 2) => Canvas.DrawRoundRect(r.Inset(width / 2), corner, corner, Stroke(c, width));
+    public void Box(SKRect r, SKColor c, float corner = 10) => Canvas.DrawRoundRect(r, corner * Theme.Now.Round, corner * Theme.Now.Round, Fill(c));
+    public void Outline(SKRect r, SKColor c, float corner = 10, float width = 2) => Canvas.DrawRoundRect(r.Inset(width / 2), corner * Theme.Now.Round, corner * Theme.Now.Round, Stroke(c, width));
 
     /// <summary>One line of text, shrunk and then cut to fit. Align: -1 left, 0 centre, 1 right.</summary>
     public void Text(string s, SKRect r, float size, SKColor c, bool bold = false, int align = 0)

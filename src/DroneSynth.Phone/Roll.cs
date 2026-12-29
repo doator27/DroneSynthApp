@@ -11,7 +11,7 @@ public sealed partial class PhoneApp
 {
     private const int BeatSection = 2, LinesSection = 3, RollSection = 4, SongSection = 5;
     private const int WideView = Groove.Ticks * 16; // the most the roll shows at once
-    private static readonly SKColor[] PartColors = [Theme.Beat, .. Theme.Lines];
+    private static SKColor[] PartColors => [Theme.Beat, .. Theme.Lines];
     private int _rollSpan;                    // how many 64ths are on screen, 0 until the page is first shown
     private float _rollLeft;                  // the first of them
     private readonly float[] _rollTop = [float.NaN, float.NaN, float.NaN, float.NaN];
@@ -288,9 +288,9 @@ public sealed partial class PhoneApp
             string name = line >= 0 ? NoteNames.Of(n) : n >= Groove.DrumCount ? _app.Patch.Samples[n - Groove.DrumCount] ?? RowNames[n] : RowNames[n];
             bool off = line < 0 && _app.Get(Params.RowOn(n)) > 0;
             var key = new SKRect(keys.Left, row.Top, keys.Right, row.Bottom);
-            _kit.Box(key, line >= 0 && !BlackKeys[n % 12] ? new(0xD8, 0xDC, 0xE4) : new(0x1B, 0x20, 0x2A), 3);
+            _kit.Box(key, line >= 0 && !BlackKeys[n % 12] ? Theme.WhiteKey : line >= 0 ? Theme.BlackKey : Theme.Raised, 3);
             if (line < 0 && p.IsOwn(n)) _kit.Text(MeterName(n), key.CutRight(20).Inset(1, 0), 9, c, true);
-            _kit.Text(name, key.Inset(4, 0), 11, off ? Theme.Danger : line >= 0 && !BlackKeys[n % 12] ? Theme.Ink : Theme.Text, home, -1);
+            _kit.Text(name, key.Inset(4, 0), 11, off ? Theme.Danger : line >= 0 && !BlackKeys[n % 12] ? Theme.OnWhiteKey : line >= 0 ? Theme.OnBlackKey : Theme.Text, home, -1);
         }
         _kit.Canvas.Restore();
 

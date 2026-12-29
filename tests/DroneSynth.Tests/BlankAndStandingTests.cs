@@ -5,6 +5,8 @@ using SkiaSharp;
 namespace DroneSynth.Tests;
 
 /// <summary>Any number of drones, and the standing wave they may share.</summary>
+// The current theme is shared, so classes that open the interface take turns.
+[Collection("Interface")]
 public sealed class BlankAndStandingTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "dronesynth-more-" + Guid.NewGuid().ToString("N"));

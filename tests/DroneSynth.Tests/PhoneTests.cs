@@ -7,6 +7,8 @@ using Xunit;
 
 namespace DroneSynth.Tests;
 
+// The current theme is shared, so classes that open the interface take turns.
+[Collection("Interface")]
 public sealed class PhoneTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "dronesynth-phone-" + Guid.NewGuid().ToString("N"));
@@ -620,6 +622,63 @@ public sealed class PhoneTests : IDisposable
         Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id.StartsWith("beat-part"));
         Tap(Square(3 * grid / 4)); // on sixteenths a square takes away all that is in it
         Assert.DoesNotContain(3 * grid, Hits());
+    }
+
+    public static TheoryData<string> Looks => [.. Look.All.Select(l => l.Name)];
+
+    [Theory]
+    [MemberData(nameof(Looks))]
+    public void EveryThemeCanBeRead(string name)
+    {
+        var l = Look.All.Single(l => l.Name == name);
+        static double Light(SKColor c)
+        {
+            static double Of(byte v) { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+            return 0.2126 * Of(c.Red) + 0.7152 * Of(c.Green) + 0.0722 * Of(c.Blue);
+        }
+        void Reads(string what, SKColor a, SKColor b, double least)
+        {
+            double x = Light(a), y = Light(b), contrast = (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+            Assert.True(contrast >= least, $"{name}: {what} has a contrast of {contrast:0.0}, not {least}");
+        }
+        foreach (var (where, on) in new[] { ("card", l.Card), ("raised", l.Raised), ("back", l.Back), ("floor", l.Floor) })
+        {
+            Reads($"text on {where}", l.Text, on, 7);
+            Reads($"muted on {where}", l.Muted, on, 4.5);
+        }
+        SKColor[] accents = [l.Drone1, l.Drone2, l.Motion, l.Beat, l.Blue, l.Pink, l.Lime, l.Danger, l.Go];
+        for (int i = 0; i < accents.Length; i++)
+        {
+            Reads($"accent {i} on card", accents[i], l.Card, 4.5);
+            Reads($"accent {i} on raised", accents[i], l.Raised, 3.5);
+            Reads($"ink on accent {i}", l.Ink, accents[i], 4.5);
+        }
+    }
+
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)] [InlineData(1088, 680)]
+    public void ThemesChangeTheAppAndAreRemembered(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        Frame(); Tap("more"); Tap("themes");
+        foreach (var look in Look.All)
+        {
+            var area = Area($"theme:{look.Name}");
+            Assert.True(area.Width >= 60 && area.Height >= 34 && area.Bottom <= h, $"{look.Name}: {area}");
+            Tap($"theme:{look.Name}");
+            Assert.Same(look, Theme.Now);
+        }
+        Assert.Equal(Look.All[^1].Name, _app.Store.LoadSettings().Theme);
+        Assert.True(Look.All.Length >= 10);
+        Theme.Use("Nothing like it");
+        Assert.Same(Look.All[0], Theme.Now);
+        foreach (var look in Look.All.Where(l => l.Light))
+        {
+            Theme.Use(look.Name);
+            foreach (var (s, t) in Pages) Go(s, t);
+            Assert.Same(look, Theme.Now); // drawing the visualizer puts it back
+        }
+        Theme.Use(null);
     }
 
     [Fact]
