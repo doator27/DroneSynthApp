@@ -15,13 +15,32 @@ trap report EXIT
 adb install DroneSynth-android.apk
 adb logcat -c
 adb shell settings put secure immersive_mode_confirmations confirmed # hide Android's one-time full-screen tip
-adb shell settings put global hide_error_dialogs 1 # the emulator's home screen sometimes hangs, and its warning would take our taps
+sleep 25 # a phone that has just started is busy with itself
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1
 sleep 25
 # Read to the end first: grep -q stops early, which counts as a failure of the whole line here
-infront() { focus=$(adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true); [[ $focus == *$app* ]]; }
-for _ in 1 2 3; do infront && break; adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 8; done
-infront || { echo "The app isn't in front: $focus"; adb exec-out screencap -p > check/0-front.png; exit 1; }
+focus() { adb shell dumpsys window | grep 'mCurrentFocus' | tail -1 || true; }
+# The emulator's own home screen sometimes hangs, and Android's warning about it takes every tap. One about this app is a failure.
+calm() {
+  local f x y
+  for _ in 1 2 3; do
+    f=$(focus)
+    [[ $f == *"Not Responding"* ]] || return 0
+    if [[ $f == *$app* ]]; then echo "The app isn't responding"; exit 1; fi
+    echo "Closing a warning: $f"
+    adb shell uiautomator dump /sdcard/warning.xml >/dev/null || true
+    adb shell cat /sdcard/warning.xml > check/warning.xml || true
+    read -r x y < <(python3 -c "
+import re
+m = re.search(r'text=\"Close app\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', open('check/warning.xml').read())
+a = [int(n) for n in m.groups()] if m else [0, 0, 540, 2438]
+print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)") || true
+    adb shell input tap $x $y; sleep 3
+  done
+}
+infront() { calm; where=$(focus); [[ $where == *$app* ]]; }
+for _ in 1 2 3 4; do infront && break; adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 8; done
+infront || { echo "The app isn't in front: $where"; adb exec-out screencap -p > check/0-front.png; exit 1; }
 first=$(adb shell pidof $app)
 shot() { adb exec-out screencap -p > check/$1.png; }
 shot 1-drones
@@ -29,7 +48,7 @@ read -r w h < <(python3 -c "import struct;d=open('check/1-drones.png','rb').read
 dp=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
 echo "Screen $w x $h at $dp dpi"
 tap() { adb shell input tap $1 $2; sleep 2; }
-section() { tap $((w * (2 * $1 + 1) / 16)) $((h - 31 * dp / 160)); } # the eight buttons along the bottom
+section() { calm; tap $((w * (2 * $1 + 1) / 16)) $((h - 31 * dp / 160)); } # the eight buttons along the bottom
 section 1; shot 2-motion
 section 2; tap $((w * 53 / 100)) $((h * 295 / 1000)); shot 3-beat      # RANDOM makes a beat and starts it
 section 3; shot 4-lines
@@ -52,8 +71,9 @@ PY
   read -r x y < check/set.txt
   tap $x $y; shot $1-done
 }
-adb shell input tap $((w / 8)) $((h * 40 / 100)); answer 6b-type 440
+calm; adb shell input tap $((w / 8)) $((h * 40 / 100)); answer 6b-type 440
 # Holding one opens fine control, where tapping the number asks too
+calm
 adb shell input swipe $((w / 8)) $((h * 40 / 100)) $((w / 8)) $((h * 40 / 100)) 1200; sleep 3; shot 6c-fine
 adb shell input keyevent BACK; sleep 2
 adb shell input tap $((w * 3 / 8)) $((h * 74 / 100)); answer 6d-resonance 25
