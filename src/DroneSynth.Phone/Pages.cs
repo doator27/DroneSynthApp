@@ -390,6 +390,12 @@ public sealed partial class PhoneApp
             BarsChoice(row.CutLeft(bars > 1 ? row.Width * 0.45f : row.Width), c);
             if (bars == 1) return;
             row.Left += 5;
+            if (bars > 4)
+            {
+                int playing = showing ? (now + from) / steps : -1;
+                Places(row, "bar", $"{_drumBar + 1}/{bars}", _drumBar, bars, playing == _drumBar ? c : null, to => _drumBar = to);
+                return;
+            }
             for (int i = 0; i < bars; i++)
             {
                 int bar = i;
@@ -585,7 +591,7 @@ public sealed partial class PhoneApp
         _note = Math.Min(_note, whole - 1);
         if (views > 1)
         {
-            var parts = r.CutRight(r.Width * 0.44f);
+            var parts = r.CutRight(r.Width * (views > 4 ? 0.5f : 0.44f));
             r.Right -= 5;
             int at = _app.Engine.Groove.PlayingPattern == (int)_app.Get(ParamId.Pattern) && _app.Engine.Groove.TickOf(track) is >= 0 and var t ? t / (Groove.Steps * Grid) : -1;
             void Go(int part) { _part = Math.Clamp(part, 0, views - 1); _note = _part * Groove.Steps * Grid; }
@@ -597,13 +603,7 @@ public sealed partial class PhoneApp
                     _kit.Button(cell, $"part:{i}", $"{i + 1}", () => Go(part), i == _part ? c : null);
                     if (i == at) _kit.Outline(cell, Theme.Text, 9);
                 }
-            else // too many for a button each
-            {
-                _kit.Box(parts, Theme.Raised);
-                _kit.Text($"{_part + 1}/{views}", parts, 12, _part == at ? c : Theme.Text, true);
-                _kit.Button(parts.CutLeft(parts.Width * 0.33f), "part-", "‹", () => Go(_part - 1), size: 18);
-                _kit.Button(parts.CutRight(parts.Width * 0.5f), "part+", "›", () => Go(_part + 1), size: 18);
-            }
+            else Places(parts, "part", $"{_part + 1}/{views}", _part, views, _part == at ? c : null, Go); // too many for a button each
         }
         GridChoice(r, c);
 
@@ -632,10 +632,14 @@ public sealed partial class PhoneApp
         // The tick of the first note that starts in a cell, or -1.
         int Starts(int tick) { for (int t = tick; t < tick + grid; t++) if (!ticks[l, t].IsRest) return t; return -1; }
         // The held note still sounding on a tick, or -1.
+        int held = Math.Min(first, whole) - 1; // the last note before what is on screen
+        while (held >= 0 && ticks[l, held].IsRest) held--;
         int Sounding(int tick)
         {
-            for (int t = tick - 1; t >= 0; t--) if (ticks[l, t] is { IsRest: false } n) return t + n.Length > tick ? t : -1;
-            return -1;
+            int t = tick - 1;
+            while (t >= first && ticks[l, t].IsRest) t--;
+            if (t < first) t = held;
+            return t >= 0 && t + ticks[l, t].Length > tick ? t : -1;
         }
         for (int i = 0; i < Groove.Steps; i++)
         {
@@ -646,7 +650,7 @@ public sealed partial class PhoneApp
             if (Starts(tick) < 0 && Sounding(tick) < 0)
                 _kit.Text(tick % Groove.TicksPerStep == 0 ? $"{tick % bar / Groove.TicksPerStep + 1}" : "·", cell, 12, tick % bar < used ? Theme.Muted : Theme.Line);
         }
-        for (int t = 0; t < Math.Min(first + Groove.Steps * grid, whole); t++)
+        for (int t = Math.Max(0, held); t < Math.Min(first + Groove.Steps * grid, whole); t++)
         {
             if (ticks[l, t] is not { IsRest: false } note) continue;
             // A fading note has no set end: it fills the rest of its cell. Any note stops where the next one starts.
@@ -720,14 +724,23 @@ public sealed partial class PhoneApp
     {
         var c = Theme.Song;
         var parts = r.Share(_wide, 8, 1.3f, 1);
-        var a = _kit.Card(parts[0], _app.Get(ParamId.Chain) == 4 ? "Song" : "Song (choose Song below to hear it)", c);
-        var song = _app.Patch.Groove.Song;
-        for (int i = 0; i < Groove.SongLength; i++)
+        var groove = _app.Patch.Groove;
+        int used = groove.SongUsed, pages = Math.Min(used, Groove.MaxSlots - 1) / Groove.SongLength + 1, bars = groove.Song.Sum(s => s.Pattern > 0 ? s.Bars : 0);
+        if (_slot >= Groove.SongLength * pages) _slot = Groove.SongLength * pages - 1; // slots were taken out
+        int page = _slot / Groove.SongLength, first = page * Groove.SongLength, heard = _app.Engine.Groove.SongPosition;
+        int seconds = (int)(bars * (_app.Get(ParamId.GrooveLength) + 1) * 15 / Params.Bpm(_app.Get(ParamId.Tempo)));
+        var a = _kit.Card(parts[0], _app.Get(ParamId.Chain) != 4 ? "Song (choose Song below to hear it)" : bars == 0 ? "Song" : $"Song: {BarsName(bars)}, {seconds / 60}:{seconds % 60:00}", c);
+        if (pages > 1)
+        {
+            var turn = new SKRect(parts[0].Right - 118, parts[0].Top + 4, parts[0].Right - 8, parts[0].Top + 28);
+            Places(turn, "page", $"{page + 1}/{pages}", page, pages, heard >= 0 && heard / Groove.SongLength == page ? c : null, to => _slot = to * Groove.SongLength);
+        }
+        for (int i = first; i < first + Groove.SongLength; i++)
         {
             int slot = i;
-            var cell = a.Cell(i % 4, 4, i / 4, 4);
-            var s = song[i];
-            bool playing = _app.Engine.Groove.SongPosition == i;
+            var cell = a.Cell(i % 4, 4, (i - first) / 4, 4);
+            var s = groove.SlotAt(i);
+            bool playing = heard == i;
             _kit.Box(cell, playing ? c : Theme.Raised);
             if (i == _slot) _kit.Outline(cell, playing ? Theme.Text : c);
             _kit.Zone(new($"slot:{i}", cell) { Tap = _ => _slot = slot });
@@ -738,7 +751,13 @@ public sealed partial class PhoneApp
             _kit.Text($"{(char)('A' + s.Pattern - 1)} ×{s.Bars}", words, 17, ink, true);
         }
         var b = _kit.Card(parts[1], $"Slot {_slot + 1}", c);
-        var at = song[_slot];
+        var at = groove.SlotAt(_slot);
+        if (at.Pattern > 0)
+        {
+            TitleButton(parts[1], "slot-remove", "Delete", () => _app.RemoveSlot(_slot));
+            TitleButton(parts[1], "slot-double", "Double", () => { _app.DoubleSlot(_slot); if (_slot < Groove.MaxSlots - 1) _slot++; }, 1);
+            TitleButton(parts[1], "slot-play", "Play here", () => { _app.Set(ParamId.Chain, 4); _app.PlayFrom(0, _slot); }, 2, c);
+        }
         var rows = b.Share(false, 6, 1, 1, 1, 1.25f);
         void Options(SKRect row, string id, string[] names, int chosen, Action<int> pick)
         {
@@ -752,11 +771,17 @@ public sealed partial class PhoneApp
                 _kit.Zone(new($"{id}:{i}", cell) { Tap = _ => pick(n) });
             }
         }
-        Options(rows[0], "slot-pattern", ["Empty", "A", "B", "C", "D"], at.Pattern, n => _app.SetSong(_slot, n == 0 ? default : at.Pattern == 0 ? new((byte)n, (byte)Math.Max(2, _app.Patch.Groove[n - 1].Bars)) : at with { Pattern = (byte)n }));
-        int[] bars = [1, 2, 4, 8, 16];
-        Options(rows[1], "slot-bars", [.. bars.Select(n => n == 1 ? "1 bar" : n.ToString())], at.Pattern == 0 ? -1 : Array.IndexOf(bars, at.Bars), n => { if (at.Pattern > 0) _app.SetSong(_slot, at with { Bars = (byte)bars[n] }); });
+        Options(rows[0], "slot-pattern", ["Empty", "A", "B", "C", "D"], at.Pattern, n => _app.SetSong(_slot, n == 0 ? default : at.Pattern == 0 ? new((byte)n, (short)Math.Max(2, _app.Patch.Groove[n - 1].Bars)) : at with { Pattern = (byte)n }));
+        int[] lengths = [1, 2, 4, 8, 16];
+        int known = Array.IndexOf(lengths, at.Bars);
+        Options(rows[1], "slot-bars", [.. lengths.Select(n => n == 1 ? "1 bar" : n.ToString()), known < 0 && at.Pattern > 0 ? $"{at.Bars}" : "Other"], at.Pattern == 0 ? -1 : known < 0 ? lengths.Length : known, n =>
+        {
+            if (at.Pattern == 0) return;
+            if (n < lengths.Length) _app.SetSong(_slot, at with { Bars = (short)lengths[n] });
+            else AskBars("Slot length", at.Bars, to => _app.SetSong(_slot, at with { Bars = (short)to }));
+        });
         Options(rows[2], "slot-parts", ["All", "Drums", "Lines", "Drones"], at.Pattern == 0 ? -1 : (int)at.Parts, n => { if (at.Pattern > 0) _app.SetSong(_slot, at with { Parts = (Parts)n }); });
-        _kit.Choice(rows[3].Cell(0, 3) is var first ? new(first.Left, first.Top, rows[3].Cell(1, 3).Right, first.Bottom) : default, ParamId.Chain, "What plays", c, ["Single", "A–B", "A–C", "A–D", "Song"]);
+        _kit.Choice(rows[3].Cell(0, 3) is var wide ? new(wide.Left, wide.Top, rows[3].Cell(1, 3).Right, wide.Bottom) : default, ParamId.Chain, "What plays", c, ["Single", "A–B", "A–C", "A–D", "Song"]);
         _kit.Choice(rows[3].Cell(2, 3), ParamId.SongEnd, "At the end", c);
     }
 

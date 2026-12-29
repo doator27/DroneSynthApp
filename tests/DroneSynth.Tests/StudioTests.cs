@@ -206,6 +206,62 @@ public sealed class StudioTests : IDisposable
     }
 
     [Fact]
+    public void PlayCanStartAtAnyBarOrSlot()
+    {
+        var p = Quiet(200, true); // a bar is 1.2 s
+        p.Groove[0].SetBars(40);
+        p.Groove.SetMeter(Groove.Ride, Array.FindIndex(Meter.All, m => m.Name == "3/4"));
+        var e = Warm(p);
+        e.Groove.StartFrom(33); // while it plays
+        Run(e, 0.6f);
+        Assert.Equal(33, e.Groove.Tick / Groove.Ticks);
+        Assert.InRange(e.Groove.TickOf(Groove.Ride) - 33 * 64 % p.Groove[0].EndOf(Groove.Ride), 20, 44);
+        Run(e, 1.2f);
+        Assert.Equal(34, e.Groove.Tick / Groove.Ticks);
+        Run(e, 1.2f * 6);
+        Assert.Equal(0, e.Groove.Tick / Groove.Ticks);
+
+        p[ParamId.Chain] = 4;
+        p.Groove.SongText = string.Join(' ', Enumerable.Repeat("B1", 30)) + " A40 C1";
+        for (int i = 1; i < 4; i++) p.Groove[i].Drum(0, "X...");
+        e = Warm(p);
+        e.Groove.StartFrom(38, 30);
+        Run(e, 0.6f);
+        Assert.Equal((30, 0, 38), (e.Groove.SongPosition, e.Groove.PlayingPattern, e.Groove.Tick / Groove.Ticks));
+        Run(e, 1.2f);
+        Assert.Equal((30, 39), (e.Groove.SongPosition, e.Groove.Tick / Groove.Ticks));
+        Run(e, 1.2f);
+        Assert.Equal((31, 2), (e.Groove.SongPosition, e.Groove.PlayingPattern));
+        Run(e, 1.2f);
+        Assert.Equal(0, e.Groove.SongPosition);
+    }
+
+    [Fact]
+    public void PlayingGoesOnWhenTheMusicGetsShorter()
+    {
+        var p = Quiet(200, true);
+        p.Groove[0].SetBars(60);
+        var e = Warm(p);
+        e.Groove.StartFrom(55);
+        Run(e, 0.6f);
+        var brief = p.Clone();
+        brief.Groove[0].CopyFrom(new Pattern().Drum(0, "X..."));
+        e.Load(brief);
+        Run(e, 3f);
+        Assert.InRange(e.Groove.Tick, 0, 63);
+        p[ParamId.Chain] = 4;
+        p.Groove.SongText = string.Join(' ', Enumerable.Repeat("A1", 40));
+        e = Warm(p);
+        e.Groove.StartFrom(0, 38);
+        Run(e, 0.6f);
+        brief[ParamId.Chain] = 4;
+        brief.Groove.SongText = "A1 A1";
+        e.Load(brief);
+        Run(e, 3f);
+        Assert.InRange(e.Groove.SongPosition, 0, 1);
+    }
+
+    [Fact]
     public void AnEmptySongPlaysTheShownPattern()
     {
         var p = Quiet(200, true);

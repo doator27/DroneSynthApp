@@ -73,8 +73,9 @@ public sealed class PhoneTests : IDisposable
             Go(s, t);
             Look();
             if (s == 1 && t == 0) { Tap("LfoSync:1"); Look(); Tap("LfoSync:2"); Look(); }
+            if (s == 5 && t == 0) { _app.SetSong(20, new(1, 200)); Frame(); Tap("page+"); Tap("slot:20"); Look(); _app.SetSong(20, default); Frame(); }
             if (s == 5 && t == 1) { Tap("endless"); Look(); Tap("endless"); Tap("mood"); Look(); Tap("close"); }
-            if (s is 2 or 3 or 4 && !(s == 2 && t == 2)) { _app.SetBars(4); _app.Set(ParamId.NoteGrid, 2); Frame(); Look(); _app.SetBars(1); _app.Set(ParamId.NoteGrid, 0); Frame(); }
+            if (s is 2 or 3 or 4 && !(s == 2 && t == 2)) { _app.SetBars(4); _app.Set(ParamId.NoteGrid, 2); Frame(); Look(); _app.SetBars(120); Frame(); Look(); _app.SetBars(1); _app.Set(ParamId.NoteGrid, 0); Frame(); }
             if (s == 2 && t < 2)
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
@@ -363,7 +364,7 @@ public sealed class PhoneTests : IDisposable
         Tap("range-delete");
         Assert.True(_app.EditPattern.Ticks[0, 16].IsRest);
         Tap("done");
-        Tap("bars:2");
+        Tap("bars+");
         Tap("drop"); Tap("kind:Mine"); Tap("place:1"); Tap("clip:0");
         Assert.Equal(33, _app.EditPattern.Ticks[0, 64].Note);
         Tap("kind:Chords"); Tap("place:0"); Tap("clip:3");
@@ -556,6 +557,83 @@ public sealed class PhoneTests : IDisposable
         Assert.Equal(PresetStore.Factory[1].Name, _app.Patch.Name);
         _ui.Touch.CancelAll();
         Assert.True(_ui.Back());
+    }
+
+    [Fact]
+    public void ALongPieceIsBuiltBarByBar()
+    {
+        Go(4, 1);
+        _typed = "30";
+        Tap("bars");
+        Assert.Equal(30, _app.EditPattern.Bars);
+        Tap("bars+");
+        Assert.Equal(31, _app.EditPattern.Bars);
+        Tap(Mid(Area("roll"))); // the new bar is on screen
+        Assert.Contains(Enumerable.Range(30 * 64, 64), t => !_app.EditPattern.Ticks[0, t].IsRest);
+        Tap("drop"); Tap("place-end"); Tap("clip:0"); Tap("close");
+        Assert.InRange(_app.EditPattern.Bars, 32, 35);
+        Assert.Contains(Enumerable.Range(31 * 64, 64), t => !_app.EditPattern.Ticks[0, t].IsRest);
+        _app.Set(ParamId.Play, 0);
+        _typed = "nonsense"; Tap("bars");
+        _typed = "300"; Tap("bars");
+        Assert.InRange(_app.EditPattern.Bars, 32, 35);
+
+        Go(2, 0);
+        _typed = "20"; Tap("bar-type"); Tap("bar+"); Tap("row:0"); Tap(Mid(Area("steps")));
+        Assert.Contains(Enumerable.Range(20 * 16, 16), i => _app.EditPattern.Drums[0, i] != Hit.Off);
+        Go(3, 1);
+        _typed = "12"; Tap("part-type"); Tap("note:3");
+        Assert.False(_app.EditPattern.Ticks[1, 11 * 64 + 12].IsRest);
+
+        Go(2, 0); // holding play starts from here
+        _now += 1000;
+        _ui.Touch.Down(0, Mid(Area("play"))); _now += 900; Frame(); _ui.Touch.Up(0, Mid(Area("play"))); Frame();
+        _app.Engine.Process(new float[9600]);
+        Assert.Equal(20, _app.Engine.Groove.Tick / 64);
+    }
+
+    [Fact]
+    public void SongsHavePagesOfSlots()
+    {
+        Go(5, 0);
+        for (int i = 0; i < 16; i++) { Tap($"slot:{i}"); Tap("slot-pattern:1"); }
+        Tap("page+");
+        Tap("slot:16"); Tap("slot-pattern:3");
+        _typed = "100"; Tap("slot-bars:5");
+        Assert.Equal(new SongSlot(3, 100), _app.Patch.Groove.Song[16]);
+        Tap("slot-double");
+        Assert.Equal(new SongSlot(3, 100), _app.Patch.Groove.Song[17]);
+        Tap("page-"); Tap("slot:0"); Tap("slot-remove");
+        Assert.Equal((17, new SongSlot(3, 100)), (_app.Patch.Groove.SongUsed, _app.Patch.Groove.Song[15]));
+        Tap("page+"); Tap("slot:16"); Tap("slot-play");
+        _app.Engine.Process(new float[9600]);
+        Assert.Equal((16, 2), (_app.Engine.Groove.SongPosition, _app.Engine.Groove.PlayingPattern));
+        for (int i = 0; i < 10; i++) _app.Undo();
+        Frame();
+    }
+
+    [Theory]
+    [InlineData(411, 914)] [InlineData(914, 411)]
+    public void ALongPatternIsQuickToDraw(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        _app.NewBeat(); _app.NewLines();
+        _app.SetBars(Groove.MaxBars);
+        _app.Set(ParamId.Play, 0);
+        for (int playing = 0; playing < 2; playing++)
+        {
+            _app.PlayFrom(200);
+            if (playing == 0) _app.Set(ParamId.Play, 0);
+            _app.Engine.Process(new float[9600]);
+            foreach (var (s, t) in Pages)
+            {
+                Go(s, t);
+                for (int i = 0; i < 5; i++) Frame();
+                var best = Enumerable.Range(0, 8).Min(_ => { var c = System.Diagnostics.Stopwatch.StartNew(); Frame(); return c.Elapsed.TotalMilliseconds; });
+                Assert.True(best < 12, $"Page {s}/{t} takes {best:0.0} ms");
+                if (Environment.GetEnvironmentVariable("TIMES") is { } file) File.AppendAllText(file, $"{w} {playing} {s}/{t} {best:0.00}\n");
+            }
+        }
     }
 
     [Fact]

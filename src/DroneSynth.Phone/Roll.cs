@@ -9,7 +9,8 @@ namespace DroneSynth.Phone;
 /// </summary>
 public sealed partial class PhoneApp
 {
-    private const int RollSection = 4;
+    private const int BeatSection = 2, LinesSection = 3, RollSection = 4, SongSection = 5;
+    private const int WideView = Groove.Ticks * 16; // the most the roll shows at once
     private static readonly SKColor[] PartColors = [Theme.Beat, .. Theme.Lines];
     private int _rollSpan;                    // how many 64ths are on screen, 0 until the page is first shown
     private float _rollLeft;                  // the first of them
@@ -68,24 +69,65 @@ public sealed partial class PhoneApp
     private void Zoom(float by)
     {
         float middle = _rollLeft + _rollSpan / 2f;
-        _rollSpan = Math.Clamp((int)(_rollSpan * by), 8, Groove.MaxTicks);
+        _rollSpan = Math.Clamp((int)(_rollSpan * by), 8, WideView);
         _rollLeft = middle - _rollSpan / 2f;
     }
 
-    /// <summary>How long the pattern is.</summary>
+    /// <summary>How long the pattern is: a bar less or more, or tap the number to type it.</summary>
     private void BarsChoice(SKRect r, SKColor c)
     {
         _kit.Box(r, Theme.Raised);
-        int[] bars = [1, 2, 4];
-        for (int i = 0; i < 3; i++)
+        int bars = _app.EditPattern.Bars;
+        float side = Math.Clamp(r.Width * 0.3f, 24.5f, 36);
+        var (less, more) = (r.CutLeft(side), r.CutRight(side));
+        _kit.Text("−", less, 20, bars > 1 ? c : Theme.Muted, true);
+        _kit.Text("+", more, 20, bars < Groove.MaxBars ? c : Theme.Muted, true);
+        _kit.Text(BarsName(bars), r, 13, Theme.Text, true);
+        _kit.Zone(new("bars-", less) { Tap = _ => _app.SetBars(bars - 1) });
+        _kit.Zone(new("bars+", more) { Tap = _ =>
         {
-            var cell = r.Cell(i, 3, gap: 0);
-            int n = bars[i];
-            bool on = _app.EditPattern.Bars == n;
-            if (on) _kit.Box(cell.Inset(2), c, 8);
-            _kit.Text(n == 1 ? "1 bar" : $"{n}", cell.Inset(2, 0), 12, on ? Theme.Ink : Theme.Text, on);
-            _kit.Zone(new($"bars:{n}", cell) { Tap = _ => { _app.SetBars(n); _part = _drumBar = _note = 0; } });
-        }
+            _app.SetBars(bars + 1);
+            if (_app.EditPattern.Bars > bars) ShowBar(bars);
+        } });
+        _kit.Zone(new("bars", r) { Tap = _ => AskBars("Pattern length", bars, _app.SetBars) });
+    }
+
+    private static string BarsName(int bars) => bars == 1 ? "1 bar" : $"{bars} bars";
+
+    private void AskBars(string title, int now, Action<int> done) => _host.AskText($"{title}, 1 to {Groove.MaxBars} bars", $"{now}", text =>
+    {
+        if (int.TryParse(text.Trim(), out int n) && n is >= 1 and <= Groove.MaxBars) done(n);
+        else _app.Say($"Type a whole number from 1 to {Groove.MaxBars}");
+    }, TypedText.Number);
+
+    /// <summary>Brings a bar of the pattern into view on the Beat, Lines and Roll pages.</summary>
+    private void ShowBar(int bar)
+    {
+        _drumBar = bar;
+        _rollLeft = bar * Groove.Ticks;
+        if (_section == LinesSection) (_part, _note) = (bar * Groove.Ticks / (Groove.Steps * Grid), bar * Groove.Ticks);
+    }
+
+    /// <summary>Holding play starts from the bar, or the slot of the song, that is on screen.</summary>
+    private void PlayHere()
+    {
+        if (_section == SongSection && _tab[SongSection] == 0) { _app.PlayFrom(0, _slot); return; }
+        int bar = _section switch { BeatSection => _drumBar, LinesSection => _note / Groove.Ticks, RollSection => (int)(_rollLeft + 8) / Groove.Ticks, _ => 0 };
+        _app.PlayFrom(Math.Clamp(bar, 0, _app.EditPattern.Bars - 1));
+    }
+
+    /// <summary>Steps through many places: back, where you are (tap to type it), on.</summary>
+    private void Places(SKRect r, string id, string text, int at, int count, SKColor? on, Action<int> go)
+    {
+        _kit.Box(r, Theme.Raised);
+        float side = Math.Max(24.5f, r.Width * 0.3f);
+        _kit.Button(r.CutLeft(side), $"{id}-", "‹", () => go(Math.Max(0, at - 1)), size: 18);
+        _kit.Button(r.CutRight(side), $"{id}+", "›", () => go(Math.Min(count - 1, at + 1)), size: 18);
+        _kit.Text(text, r, 12, on ?? Theme.Text, true);
+        _kit.Zone(new($"{id}-type", r) { Tap = _ => _host.AskText($"Go to, 1 to {count}", $"{at + 1}", s =>
+        {
+            if (int.TryParse(s.Trim(), out int n) && n >= 1 && n <= count) go(n - 1); else _app.Say($"Type a whole number from 1 to {count}");
+        }, TypedText.Number) });
     }
 
     private void GridChoice(SKRect r, SKColor c)
@@ -161,7 +203,7 @@ public sealed partial class PhoneApp
         {
             if (some) _app.Change(p =>
             {
-                for (int t = from; t < to; t++)
+                for (int t = from; t < Math.Min(to, p.Capacity); t++)
                     if (line >= 0) p.Ticks[line, t] = default;
                     else for (int d = 0; d < Groove.RowCount; d++) p.Hits[d, t] = Hit.Off;
             });
@@ -210,13 +252,21 @@ public sealed partial class PhoneApp
         // The whole pattern, small. Drag it to move along.
         _kit.Box(map, Theme.Raised, 6);
         float Small(float t) => map.Left + map.Width * t / whole;
+        // Of a long pattern only as much is drawn as there are points across, or it would take too long.
+        int skip = Math.Max(1, (int)(whole / (map.Width * 1.5f)));
+        float drawn = -1;
         for (int t = 0; t < whole; t++)
         {
+            if (skip > 1 && Small(t) < drawn) continue;
             int many = 0;
-            if (line >= 0) many = p.Ticks[line, t].IsRest ? 0 : 2; else for (int d = 0; d < Groove.RowCount; d++) many += t < p.EndOf(d) && p.Hits[d, t] != Hit.Off ? 1 : 0;
-            if (many > 0) _kit.Box(new(Small(t), map.MidY - Math.Min(9, 2 + many * 1.6f), Small(line < 0 ? t + 1.6f : NoteEnd(p, line, t, 4)) - 0.5f, map.MidY + Math.Min(9, 2 + many * 1.6f)), c.WithAlpha(170), 1);
+            if (line >= 0) many = p.Ticks[line, t].IsRest ? 0 : 2;
+            else if (skip == 1 || t % Groove.TicksPerStep == 0) for (int d = 0; d < Groove.RowCount; d++) many += p.HitAt(d, t) != Hit.Off && t < p.EndOf(d) ? 1 : 0;
+            if (many > 0) drawn = Small(t) + 1;
+            if (many > 0) _kit.Box(new(Small(t), map.MidY - Math.Min(9, 2 + many * 1.6f), Small(line < 0 ? t + Math.Max(1.6f, skip) : NoteEnd(p, line, t, 4)) - 0.5f, map.MidY + Math.Min(9, 2 + many * 1.6f)), c.WithAlpha(170), 1);
         }
-        for (int b = bar; b < whole; b += bar) _kit.Box(new(Small(b) - 0.5f, map.Top, Small(b) + 0.5f, map.Bottom), Theme.Muted, 0);
+        int apart = bar; // lines between the bars, as many as can be told apart
+        while (Small(apart) - map.Left < 16) apart *= 2;
+        for (int b = apart; b < whole; b += apart) _kit.Box(new(Small(b) - 0.5f, map.Top, Small(b) + 0.5f, map.Bottom), Theme.Muted, 0);
         _kit.Outline(new(Small(_rollLeft), map.Top, Small(_rollLeft + span), map.Bottom), Theme.Text, 6, 1.5f);
         if (now >= 0) _kit.Box(new(Small(now) - 1, map.Top, Small(now) + 1, map.Bottom), Theme.Go, 0);
         void Look(Finger f) => _rollLeft = (f.At.X - map.Left) / map.Width * whole - span / 2;
@@ -244,6 +294,9 @@ public sealed partial class PhoneApp
         }
         _kit.Canvas.Restore();
 
+        int seenFrom = (int)_rollLeft, seenTo = Math.Min(whole, (int)(_rollLeft + span) + 1);
+        // The first 64th to look at: a long note may have started before what is on screen.
+        int First(int l) { int t = Math.Min(seenFrom, p.Span(l) - 1); while (t > 0 && p.Ticks[l, t].IsRest) t--; return t; }
         _kit.Canvas.Save();
         _kit.Canvas.ClipRect(a);
         int each = a.Width / span * grid >= 7 ? grid : Groove.TicksPerStep;
@@ -259,8 +312,8 @@ public sealed partial class PhoneApp
             int d = rows[i], end = p.EndOf(d), drumBar = p.MeterOf(d).Bar;
             void Shade(int from, int to) => _kit.Box(new(X(from), Y(i), X(to), Y(i) + rowH - 1), Theme.Card.WithAlpha(200), 0);
             if (end < whole) Shade(end, whole);
-            if (p.IsOwn(d)) for (int t = drumBar; t <= end; t += drumBar) _kit.Box(new(X(t) - 1, Y(i), X(t) + 1, Y(i) + rowH - 1), c, 0);
-            else if (used < Groove.Ticks) for (int t = 0; t < end; t += Groove.Ticks) Shade(t + used, t + Groove.Ticks);
+            if (p.IsOwn(d)) for (int t = Math.Max(1, seenFrom / drumBar) * drumBar; t <= Math.Min(end, seenTo); t += drumBar) _kit.Box(new(X(t) - 1, Y(i), X(t) + 1, Y(i) + rowH - 1), c, 0);
+            else if (used < Groove.Ticks) for (int t = seenFrom / Groove.Ticks * Groove.Ticks; t < Math.Min(end, seenTo); t += Groove.Ticks) Shade(t + used, t + Groove.Ticks);
         }
 
         // The other parts, faint
@@ -269,7 +322,7 @@ public sealed partial class PhoneApp
         for (int l = 0; l < Groove.LineCount; l++)
         {
             if (l == line) continue;
-            for (int t = 0, end = p.Span(l); t < whole; t++) // shorter parts come round again
+            for (int end = p.Span(l), t = end < whole ? Math.Max(0, seenFrom - end) : First(l); t < seenTo; t++) // shorter parts come round again
                 foreach (int n in _app.Sounding(l, p.Ticks[l, t % end]))
                 {
                     float y = line >= 0 ? where.TryGetValue(n, out int at) ? Y(at) + rowH * 0.25f : -99 : a.Bottom - (n - NoteStep.Lowest) / 80f * a.Height;
@@ -278,12 +331,12 @@ public sealed partial class PhoneApp
         }
         if (line >= 0)
             for (int i = 0; i < Groove.RowCount; i++)
-                for (int t = 0, end = p.EndOf(Groove.RowOrder[i]); t < whole; t++)
+                for (int t = Math.Max(0, seenFrom - 2), end = p.EndOf(Groove.RowOrder[i]); t < seenTo; t++)
                     if (p.Hits[Groove.RowOrder[i], t % end] != Hit.Off) _kit.Box(new(X(t) + 1, a.Bottom - 5 - i * 4, X(t + 2), a.Bottom - 2 - i * 4), Theme.Beat.WithAlpha(75), 1);
 
         // This part
         var blocks = new List<(int Tick, int Row, SKRect Area)>();
-        for (int t = 0; t < whole; t++)
+        for (int t = line < 0 ? Math.Max(0, seenFrom - grid) : First(line); t < seenTo; t++)
         {
             if (line < 0)
             {
@@ -436,8 +489,8 @@ public sealed partial class PhoneApp
         bool endless = _app.Engine.Groove.PlayingPattern < 0;
         var p = endless ? _app.Engine.Groove.Current : _app.Patch.Groove[_app.Engine.Groove.PlayingPattern];
         IEnumerable<int> Heard(int line, NoteStep n) => endless ? n.All().Select(b => (int)b) : _app.Sounding(line, n); // endless music has a key of its own
-        _kit.Text(Word(endless ? $"Endless music in {_app.Engine.Endless.KeyName}" : $"Pattern {(char)('A' + _app.Engine.Groove.PlayingPattern)}, everything. Tap a part to change it"), head.Inset(4, 0), 13, Theme.Muted, align: -1);
-        var drums = Groove.RowOrder.Reverse().Where(d => Enumerable.Range(0, p.EndOf(d)).Any(t => p.Hits[d, t] != Hit.Off)).ToArray();
+        _kit.Text(Word(endless ? $"Endless music in {_app.Engine.Endless.KeyName}" : $"Pattern {(char)('A' + _app.Engine.Groove.PlayingPattern)}{(p.Bars > 4 ? $", bar {_app.Engine.Groove.PatternBar + 1} of {p.Bars}" : ", everything")}. Tap a part to change it"), head.Inset(4, 0), 13, Theme.Muted, align: -1);
+        var drums = Groove.RowOrder.Reverse().Where(d => { for (int t = 0, end = p.EndOf(d); t < end; t++) if (p.HitAt(d, t) != Hit.Off) return true; return false; }).ToArray();
         var areas = r.Share(false, 5, 0.7f, 0.8f, 0.6f, Math.Clamp(drums.Length / 8f, 0.5f, 1.4f));
         for (int i = 0; i < 4; i++)
         {
@@ -448,21 +501,26 @@ public sealed partial class PhoneApp
             _kit.Zone(new($"part-view:{part}", a) { Tap = _ => (_tab[RollSection], _rollEditing) = (part, true) });
             var name = a.CutLeft(58).Inset(8, 2);
             int whole = p.Span(line), bar = line < 0 ? Groove.Ticks : p.MeterOf(Groove.LineTrack(line)).Bar, beat = line < 0 ? 16 : p.MeterOf(Groove.LineTrack(line)).Beat;
-            int now = line < 0 ? -1 : _app.Engine.Groove.TickOf(Groove.LineTrack(line));
+            // Four bars at a time, turning the page when the music gets there.
+            int page = Math.Min(whole, bar * 4), shared = _app.Engine.Groove.Tick;
+            int PageOf(int tick) => whole > page ? Math.Max(0, tick) / page * page : 0;
+            int now = line < 0 ? -1 : _app.Engine.Groove.TickOf(Groove.LineTrack(line)), first = PageOf(line < 0 ? shared : now);
             if (line >= 0 && p.IsOwn(Groove.LineTrack(line))) _kit.Text(p.MeterOf(Groove.LineTrack(line)).Name, new(name.Left, name.MidY + 8, name.Right, name.MidY + 22), 11, Theme.Muted, true, -1);
             _kit.Text(Sections[RollSection].Tabs[part], name, 12, c, true, -1);
             a = a.Inset(2, 5);
-            float X(float t) => a.Left + a.Width * t / whole;
-            for (int t = 0; t < whole; t += t % bar + beat > bar ? bar - t % bar : beat) _kit.Box(new(X(t) - 0.5f, a.Top, X(t) + 0.5f, a.Bottom), t % bar == 0 ? Theme.Muted : Theme.Raised, 0);
+            float X(float t) => a.Left + a.Width * (t - first) / page;
+            for (int t = first; t < Math.Min(whole, first + page); t += t % bar + beat > bar ? bar - t % bar : beat) _kit.Box(new(X(t) - 0.5f, a.Top, X(t) + 0.5f, a.Bottom), t % bar == 0 ? Theme.Muted : Theme.Raised, 0);
             if (line < 0)
             {
                 float h = a.Height / Math.Max(1, drums.Length);
                 for (int d = 0; d < drums.Length; d++)
                 {
                     now = _app.Engine.Groove.TickOf(drums[d]);
+                    int end = p.EndOf(drums[d]);
+                    first = PageOf(now);
                     if (now >= 0) _kit.Box(new(X(now) - 1, a.Top + d * h, X(now) + 1, a.Top + (d + 1) * h), Theme.Go, 0);
-                    if (p.EndOf(drums[d]) < whole) _kit.Box(new(X(p.EndOf(drums[d])), a.Top + d * h + 1, a.Right, a.Top + (d + 1) * h - 1), Theme.Raised.WithAlpha(120), 2); // it starts over here
-                    for (int t = 0; t < p.EndOf(drums[d]); t++)
+                    if (end < Math.Min(whole, first + page)) _kit.Box(new(X(end), a.Top + d * h + 1, a.Right, a.Top + (d + 1) * h - 1), Theme.Raised.WithAlpha(120), 2); // it starts over here
+                    for (int t = first; t < Math.Min(end, first + page); t++)
                         if (p.Hits[drums[d], t] is not Hit.Off and var hit)
                         {
                             bool lit = now >= t && now < t + 4;
@@ -474,15 +532,18 @@ public sealed partial class PhoneApp
             else
             {
                 int low = 127, high = 0;
-                for (int t = 0; t < whole; t++) foreach (int n in Heard(line, p.Ticks[line, t])) (low, high) = (Math.Min(low, n), Math.Max(high, n));
+                for (int t = 0; t < whole; t++) if (!p.Ticks[line, t].IsRest) foreach (int n in Heard(line, p.Ticks[line, t])) (low, high) = (Math.Min(low, n), Math.Max(high, n));
                 (low, high) = (low - 1, Math.Max(high + 1, low + 9));
                 float h = a.Height / (high - low + 1);
-                for (int t = 0; t < whole; t++)
+                int begin = first;
+                while (begin > 0 && p.Ticks[line, begin].IsRest) begin--; // held over from the page before
+                for (int t = begin; t < Math.Min(whole, first + page); t++)
                 {
                     if (p.Ticks[line, t].IsRest) continue;
-                    int end = NoteEnd(p, line, t, 4);
+                    int end = Math.Min(NoteEnd(p, line, t, 4), first + page);
+                    if (end <= first) continue;
                     foreach (int n in Heard(line, p.Ticks[line, t]))
-                        _kit.Box(new(X(t) + 0.5f, a.Top + (high - n) * h - 1, Math.Max(X(t) + 3, X(end) - 1), a.Top + (high - n + 1) * h + 1), now >= t && now < end ? Theme.Text : c, 2.5f);
+                        _kit.Box(new(X(Math.Max(t, first)) + 0.5f, a.Top + (high - n) * h - 1, Math.Max(X(t) + 3, X(end) - 1), a.Top + (high - n + 1) * h + 1), now >= t && now < end ? Theme.Text : c, 2.5f);
                 }
             }
             if (now >= 0) _kit.Box(new(X(now) - 1, a.Top - 3, X(now) + 1, a.Bottom + 3), Theme.Go, 0);
@@ -540,7 +601,15 @@ public sealed partial class PhoneApp
         r.Top += 8;
         _kit.Text("Put it at", place.CutLeft(62), 13, Theme.Muted, align: -1);
         int bars = DropBars, chosen = _chosen.Tick >= 0 && _chosen.Tick < _app.EditPattern.Span(_dropLine) && _chosen.Tick % DropBar > 0 ? _chosen.Tick : -1, n = bars + (chosen > 0 ? 1 : 0);
-        for (int i = 0; i < n; i++)
+        void AtEnd(SKRect cell) => _kit.Button(cell, "place-end", "New bar", () => _dropAt = bars * DropBar, _dropAt == bars * DropBar ? c : null);
+        if (DropBar * bars < Groove.MaxTicks && bars < Groove.MaxBars) { AtEnd(place.CutRight(70)); place.Right -= 4; }
+        if (bars > 4)
+        {
+            if (chosen > 0) { _kit.Button(place.CutRight(70), "place-note", "My note", () => _dropAt = chosen, _dropAt == chosen ? c : null); place.Right -= 4; }
+            int bar = Math.Min(_dropAt / DropBar, bars - 1);
+            Places(place, "place", $"Bar {bar + 1}", bar, bars, _dropAt == bar * DropBar ? c : null, to => _dropAt = to * DropBar);
+        }
+        else for (int i = 0; i < n; i++)
         {
             int at = i < bars ? i * DropBar : chosen;
             _kit.Button(place.Cell(i, n, gap: 4), $"place:{i}", i < bars ? $"Bar {i + 1}" : "My note", () => _dropAt = at, _dropAt == at ? c : null);

@@ -191,6 +191,47 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void PatternsAndSongsCanBeAsLongAsYouLike()
+    {
+        var p = new Patch();
+        var g = p.Groove[1];
+        g.SetBars(2);
+        g.Drums[0, 0] = g.Drums[1, 16] = Core.Hit.On;
+        for (int bars = 3; bars <= 7; bars++) g.SetBars(bars); // a bar at a time goes on with both bars in turn
+        for (int bar = 0; bar < 7; bar++) Assert.Equal((bar % 2 == 0, bar % 2 == 1), (g.Drums[0, bar * 16] == Core.Hit.On, g.Drums[1, bar * 16] == Core.Hit.On));
+        g.SetBars(9999);
+        Assert.Equal(Groove.MaxBars, g.Bars);
+        g.Ticks[1, 200 * 64 + 5] = new(60, Length: 64 * 30);
+        p.Groove.SongText = string.Join(' ', Enumerable.Range(0, 500).Select(i => $"{"ABCD"[i % 4]}{i % 256 + 1}"));
+        var q = Patch.FromJson(p.ToJson());
+        Assert.Equal(g.Bars, q.Groove[1].Bars);
+        Assert.Equal(g.Ticks[1, 200 * 64 + 5], q.Groove[1].Ticks[1, 200 * 64 + 5]);
+        Assert.Equal(g.DrumText(0), q.Groove[1].DrumText(0));
+        Assert.Equal(500, q.Groove.SongUsed);
+        Assert.Equal(p.Groove.SongText, q.Groove.SongText);
+        Assert.Equal(p.Groove.SongText, p.Clone().Groove.SongText);
+
+        g.SetBars(3);
+        Assert.Equal(new Pattern().Capacity, new Patch().Groove[0].Capacity);
+        g.SetBars(256);
+        Assert.Equal(60, g.Ticks[1, 200 * 64 + 5].Note); // what was cut off comes back
+        g.CopyFrom(new Pattern());
+        g.SetBars(256);
+        Assert.True(g.Ticks[1, 200 * 64 + 5].IsRest);
+    }
+
+    [Fact]
+    public void ManyStepsBackInALongPatternDoNotFillTheMemory()
+    {
+        using var app = new Controller(new SynthEngine(), new PresetStore(_dir));
+        app.SetBars(256);
+        for (int i = 0; i < 150; i++) app.SetHit(0, i * 7, Core.Hit.Maybe);
+        long used = GC.GetTotalMemory(true);
+        Assert.True(used < 400_000_000, $"{used / 1e6:0} MB");
+        for (int i = 149; i >= 140; i--) { Assert.Equal(Core.Hit.Maybe, app.EditPattern.Hits[0, i * 7]); app.Undo(); Assert.Equal(Core.Hit.Off, app.EditPattern.Hits[0, i * 7]); }
+    }
+
+    [Fact]
     public void ReadyMadeClipsFitEveryKey()
     {
         for (int i = 0; i < ClipLibrary.All.Length; i++)
@@ -446,7 +487,7 @@ public sealed class KitTests : IDisposable
                     GrooveMaker.Lines(r, g[0], 3, 9);
                 }
                 for (int l = 0; l < 3; l++) Assert.Contains(Enumerable.Range(0, g[0].Span(l)), t => !g[0].Ticks[l, t].IsRest);
-                for (int d = 0; d < Groove.RowCount; d++) for (int t = g[0].EndOf(d); t < Groove.MaxTicks; t++) Assert.Equal(Core.Hit.Off, g[0].Hits[d, t]);
+                for (int d = 0; d < Groove.RowCount; d++) for (int t = g[0].EndOf(d); t < g[0].Capacity; t++) Assert.Equal(Core.Hit.Off, g[0].Hits[d, t]);
             }
     }
 

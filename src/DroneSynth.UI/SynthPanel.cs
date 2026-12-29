@@ -237,7 +237,7 @@ public sealed class SynthPanel : ScreenSurface
     private SongSlot SlotAt(SongCell s) => _app.Patch.Groove.Song[s.Step];
     private void NextPattern(SongCell s) => _app.SetSong(s.Step, SlotAt(s) is { Pattern: 0 } ? new(1, 2) : SlotAt(s) with { Pattern = (byte)((SlotAt(s).Pattern + 1) % 5) });
     private void NextParts(SongCell s) { if (SlotAt(s).Pattern > 0) _app.SetSong(s.Step, SlotAt(s) with { Parts = (Parts)(((int)SlotAt(s).Parts + 1) % 4) }); }
-    private void SetBars(SongCell s, int bars) { if (SlotAt(s).Pattern > 0) _app.SetSong(s.Step, SlotAt(s) with { Bars = (byte)Math.Clamp(bars, 1, SongSlot.Longest) }); }
+    private void SetBars(SongCell s, int bars) { if (SlotAt(s).Pattern > 0) _app.SetSong(s.Step, SlotAt(s) with { Bars = (short)Math.Clamp(bars, 1, SongSlot.Longest) }); }
 
     private Hit HitAt(DrumCell d) => _app.EditPattern.Drums[d.Drum, d.Step];
     private Hit NextHit(DrumCell d) => (Hit)(((int)HitAt(d) + 1) % 4);

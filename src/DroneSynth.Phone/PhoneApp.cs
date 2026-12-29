@@ -162,7 +162,7 @@ public sealed partial class PhoneApp
         _kit.IconButton(r.CutRight(44), "more", Icon.More, () => Open(Sheet.More));
         r.Right -= 6;
         bool playing = _app.Get(ParamId.Play) > 0;
-        _kit.IconButton(r.CutRight(52), "play", playing ? Icon.Stop : Icon.Play, () => _app.Cycle(ParamId.Play), playing ? Theme.Go : null);
+        _kit.IconButton(r.CutRight(52), "play", playing ? Icon.Stop : Icon.Play, () => _app.Cycle(ParamId.Play), playing ? Theme.Go : null, PlayHere);
         r.Right -= 6;
         bool muted = _app.Engine.Muted;
         _kit.IconButton(r.CutRight(44), "mute", muted ? Icon.Mute : Icon.Sound, _app.ToggleMute, muted ? Theme.Danger : null);

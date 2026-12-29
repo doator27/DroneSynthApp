@@ -237,12 +237,12 @@ public sealed class Kit(Controller app, TouchInput touch)
     }
 
     /// <summary>A button with a drawn sign instead of a word.</summary>
-    public void IconButton(SKRect r, string id, Icon icon, Action tap, SKColor? on = null)
+    public void IconButton(SKRect r, string id, Icon icon, Action tap, SKColor? on = null, Action? hold = null)
     {
         bool held = touch.IsHeld(id);
         Box(r, held ? Theme.Line : on ?? Theme.Raised, 12);
         Draw(icon, new(r.MidX, r.MidY), 9, on is null || held ? Theme.Text : Theme.Ink);
-        touch.Add(new(id, r) { Tap = _ => tap() });
+        touch.Add(new(id, r) { Tap = _ => tap(), Long = hold });
     }
 
     /// <summary>Tabs across the top of a page.</summary>

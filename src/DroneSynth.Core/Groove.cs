@@ -11,8 +11,8 @@ public enum Hit : byte { Off, On, Accent, Maybe }
 /// </summary>
 public readonly record struct NoteStep(byte Note, bool Accent = false, bool Slide = false, short Length = 0, byte Second = 0, byte Third = 0, byte Fourth = 0)
 {
-    /// <summary>Four bars of 4/4.</summary>
-    public const int Longest = 256;
+    /// <summary>As long as the longest pattern.</summary>
+    public const int Longest = Groove.MaxTicks;
     public const int Lowest = 24, Highest = 96, Most = 4;
     public bool IsRest => Note == 0;
     /// <summary>True when the notes were written out one by one, so the line's CHORD setting is left out.</summary>
@@ -46,21 +46,23 @@ public readonly record struct NoteStep(byte Note, bool Accent = false, bool Slid
 public enum Parts : byte { All, Drums, Lines, Drones }
 
 /// <summary>One place in a song: a pattern (1..4, 0 = empty), how many bars, and what is heard.</summary>
-public readonly record struct SongSlot(byte Pattern, byte Bars = 1, Parts Parts = Parts.All)
+public readonly record struct SongSlot(byte Pattern, short Bars = 1, Parts Parts = Parts.All)
 {
-    public const int Longest = 16;
+    public const int Longest = Groove.MaxBars;
     public override string ToString() => Pattern == 0 ? "-" : $"{(char)('A' + Pattern - 1)}{Bars}{(Parts == Parts.All ? "" : ":" + Parts)}";
 }
 
 /// <summary>
-/// One, two or four bars: twelve drums, four samples and three synth lines, all placed on 64ths. Samples are the last drum rows.
+/// Any number of bars up to <see cref="Groove.MaxBars"/>: twelve drums, four samples and three synth lines, all placed on 64ths. Samples are the last drum rows.
 /// </summary>
 public sealed class Pattern
 {
     /// <summary>What the drums do on every 64th.</summary>
-    public Hit[,] Hits { get; } = new Hit[Groove.RowCount, Groove.MaxTicks];
+    public Hit[,] Hits { get; private set; } = new Hit[Groove.RowCount, Groove.HomeTicks];
     /// <summary>The lines' notes on every 64th.</summary>
-    public NoteStep[,] Ticks { get; } = new NoteStep[Groove.LineCount, Groove.MaxTicks];
+    public NoteStep[,] Ticks { get; private set; } = new NoteStep[Groove.LineCount, Groove.HomeTicks];
+    /// <summary>How many 64ths there is room for now. It grows with the pattern and never shrinks.</summary>
+    public int Capacity => Math.Min(Hits.GetLength(1), Ticks.GetLength(1));
     /// <summary>The drums counted in sixteenths.</summary>
     public Sixteenths<Hit> Drums { get; }
     /// <summary>The lines' notes that start on a sixteenth.</summary>
@@ -68,7 +70,7 @@ public sealed class Pattern
     /// <summary>Each instrument's time signature, shared by all the patterns of a groove.</summary>
     private readonly byte[] _meters;
     public Pattern() : this(new byte[Groove.TrackCount]) { }
-    internal Pattern(byte[] meters) => (_meters, Drums, Notes) = (meters, new(Hits), new(Ticks));
+    internal Pattern(byte[] meters) => (_meters, Drums, Notes) = (meters, new(() => Hits), new(() => Ticks));
     public int Bars { get; private set; } = 1;
     /// <summary>Length in 64ths.</summary>
     public int End => Bars * Groove.Ticks;
@@ -78,7 +80,7 @@ public sealed class Pattern
     public bool IsOwn(int track) => _meters[track] > 0;
     /// <summary>How long an instrument plays before it starts over, in 64ths: as many of its own bars as the pattern has, if they fit.</summary>
     public int EndOf(int track) => LengthIn(MeterOf(track).Bar, Bars);
-    private static int LengthIn(int bar, int bars) => bar * Math.Min(bars, Groove.MaxTicks / bar);
+    private static int LengthIn(int bar, int bars) => bar * Math.Min(bars, (bars <= Groove.HomeBars ? Groove.HomeTicks : Groove.MaxTicks) / bar);
     /// <summary>The length of a synth line, or with -1 of the longest drum row.</summary>
     public int Span(int line)
     {
@@ -101,7 +103,7 @@ public sealed class Pattern
         int before = LengthIn(from.Bar, Bars), after = LengthIn(to.Bar, Bars);
         var old = new Pattern();
         old.CopyFrom(this);
-        for (int t = 0; t < Groove.MaxTicks; t++)
+        for (int t = 0; t < Capacity; t++)
         {
             int within = t % to.Bar, source = t / to.Bar * from.Bar % before + within;
             bool keep = t < after && within < from.Bar;
@@ -110,39 +112,90 @@ public sealed class Pattern
         }
     }
 
-    /// <summary>Makes the pattern longer or shorter. New bars repeat the music, unless something is there from before.</summary>
+    /// <summary>Makes the pattern longer or shorter. New bars carry the music on, unless something is there from before.</summary>
     public void SetBars(int bars)
     {
-        bars = bars >= 3 ? 4 : Math.Clamp(bars, 1, 2);
+        bars = Math.Clamp(bars, 1, Groove.MaxBars);
+        int[] shared = [.. Enumerable.Range(0, Groove.TrackCount).Where(t => !IsOwn(t))];
+        Fit(bars);
+        Extend(shared, Groove.Ticks, Bars, bars);
         for (int track = 0; track < Groove.TrackCount; track++)
+            if (IsOwn(track) && MeterOf(track).Bar is var bar) Extend([track], bar, EndOf(track) / bar, LengthIn(bar, bars) / bar);
+        Bars = bars; // last: the audio thread may be reading
+    }
+
+    /// <summary>Fills new bars by going on with the shortest run of bars that repeats all through the music so far.</summary>
+    private void Extend(int[] tracks, int bar, int from, int to)
+    {
+        bool Empty(int t) { foreach (int track in tracks) if (!IsEmptyAt(track, t)) return false; return true; }
+        bool Same(int a, int b)
         {
-            if (!IsOwn(track)) continue;
-            int from = EndOf(track), to = LengthIn(MeterOf(track).Bar, bars);
-            bool empty = true;
-            for (int t = from; t < to; t++) empty &= IsEmptyAt(track, t);
-            for (int t = from; t < to && empty; t++) CopyTick(track, t - from, t);
+            foreach (int track in tracks)
+                if (track < Groove.RowCount ? Hits[track, a] != Hits[track, b] : Ticks[track - Groove.RowCount, a] != Ticks[track - Groove.RowCount, b]) return false;
+            return true;
         }
-        for (int from = End; from < bars * Groove.Ticks; from *= 2)
+        int kept = to * bar;
+        while (kept > from * bar && Empty(kept - 1)) kept--;
+        kept = (kept + bar - 1) / bar;
+        if (kept >= to) return;
+        int each = 1;
+        for (int t = bar; t < kept * bar; t++) if (!Same(t, t - each * bar)) { each++; t = each * bar - 1; }
+        for (int t = kept * bar; t < to * bar; t++) foreach (int track in tracks) CopyTick(track, t - each * bar, t);
+    }
+
+    /// <summary>Makes room for a number of bars of every instrument.</summary>
+    internal void Fit(int bars)
+    {
+        int most = bars * Groove.Ticks;
+        for (int track = 0; track < Groove.TrackCount; track++) most = Math.Max(most, LengthIn(MeterOf(track).Bar, bars));
+        Reserve(most);
+    }
+
+    private void Reserve(int ticks)
+    {
+        if (ticks <= Capacity) return;
+        ticks = (ticks + Groove.HomeTicks - 1) / Groove.HomeTicks * Groove.HomeTicks;
+        var (hits, notes) = (new Hit[Groove.RowCount, ticks], new NoteStep[Groove.LineCount, ticks]);
+        CopyRows(Hits, hits, Capacity);
+        CopyRows(Ticks, notes, Capacity);
+        (Ticks, Hits) = (notes, hits);
+    }
+
+    private static void CopyRows<T>(T[,] from, T[,] to, int ticks)
+    {
+        for (int r = 0; r < from.GetLength(0); r++) Array.Copy(from, r * from.GetLength(1), to, r * to.GetLength(1), ticks);
+    }
+
+    /// <summary>How far there is anything, also past the end, where bars that were cut off wait.</summary>
+    private int Reach()
+    {
+        int t = Capacity;
+        while (t > Math.Max(End, Groove.HomeTicks))
         {
-            bool empty = true;
-            for (int t = from; t < from * 2 && empty; t++)
-            {
-                for (int track = 0; track < Groove.TrackCount; track++) empty &= IsOwn(track) || IsEmptyAt(track, t);
-            }
-            for (int t = 0; t < from && empty; t++)
-            {
-                for (int track = 0; track < Groove.TrackCount; track++) if (!IsOwn(track)) CopyTick(track, t, from + t);
-            }
+            for (int track = 0; track < Groove.TrackCount; track++) if (!IsEmptyAt(track, t - 1)) return t;
+            t--;
         }
-        Bars = bars;
+        return t;
     }
 
     public void CopyFrom(Pattern other)
     {
-        Array.Copy(other.Hits, Hits, Hits.Length);
-        Array.Copy(other.Ticks, Ticks, Ticks.Length);
+        int there = other.Reach();
+        Reserve(there);
+        Fit(other.Bars);
+        CopyRows(other.Hits, Hits, there);
+        CopyRows(other.Ticks, Ticks, there);
+        for (int t = there; t < Capacity; t++)
+        {
+            for (int d = 0; d < Groove.RowCount; d++) Hits[d, t] = Hit.Off;
+            for (int l = 0; l < Groove.LineCount; l++) Ticks[l, t] = default;
+        }
         Bars = other.Bars;
     }
+
+    /// <summary>What a drum does on a 64th. Safe from the audio thread while the pattern is being changed.</summary>
+    public Hit HitAt(int row, int tick) => Hits is var h && tick < h.GetLength(1) ? h[row, tick] : Hit.Off;
+    public NoteStep NoteAt(int line, int tick) => Ticks is var n && tick < n.GetLength(1) ? n[line, tick] : default;
 
     /// <summary>Sets a drum from text: x hit, X accent, ? maybe, anything else off. Each letter is a sixteenth, or a 64th after a slash. Short text repeats.</summary>
     public Pattern Drum(int drum, string steps)
@@ -180,8 +233,8 @@ public sealed class Pattern
         return note with { Accent = bits[0].Contains('!'), Slide = bits[0].Contains('~'), Length = (short)length };
     }
 
-    public void ClearLine(int line) { for (int t = 0; t < Groove.MaxTicks; t++) Ticks[line, t] = default; }
-    public void ClearDrum(int drum) { for (int t = 0; t < Groove.MaxTicks; t++) Hits[drum, t] = Hit.Off; }
+    public void ClearLine(int line) { for (int t = 0; t < Capacity; t++) Ticks[line, t] = default; }
+    public void ClearDrum(int drum) { for (int t = 0; t < Capacity; t++) Hits[drum, t] = Hit.Off; }
 
     public string DrumText(int drum)
     {
@@ -200,16 +253,16 @@ public sealed class Pattern
 }
 
 /// <summary>A pattern's drums or notes counted in sixteenths.</summary>
-public sealed class Sixteenths<T>(T[,] ticks) : IEnumerable<T>
+public sealed class Sixteenths<T>(Func<T[,]> ticks) : IEnumerable<T>
 {
     public T this[int row, int step]
     {
-        get => ticks[row, step * Groove.TicksPerStep];
-        set => ticks[row, step * Groove.TicksPerStep] = value;
+        get => ticks()[row, step * Groove.TicksPerStep];
+        set => ticks()[row, step * Groove.TicksPerStep] = value;
     }
     public IEnumerator<T> GetEnumerator()
     {
-        for (int r = 0; r < ticks.GetLength(0); r++) for (int s = 0; s < Groove.Steps * Groove.MaxBars; s++) yield return this[r, s];
+        for (int r = 0; r < ticks().GetLength(0); r++) for (int s = 0; s < ticks().GetLength(1) / Groove.TicksPerStep; s++) yield return this[r, s];
     }
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
@@ -217,7 +270,7 @@ public sealed class Sixteenths<T>(T[,] ticks) : IEnumerable<T>
 /// <summary>The four patterns and the song that belong to a sound.</summary>
 public sealed class Groove
 {
-    public const int DrumCount = 12, LineCount = 3, Steps = 16, TicksPerStep = 4, Ticks = Steps * TicksPerStep, MaxBars = 4, MaxTicks = Ticks * MaxBars, PatternCount = 4, SampleCount = 4, RowCount = DrumCount + SampleCount, TrackCount = RowCount + LineCount, SongLength = 16;
+    public const int DrumCount = 12, LineCount = 3, Steps = 16, TicksPerStep = 4, Ticks = Steps * TicksPerStep, HomeBars = 4, HomeTicks = Ticks * HomeBars, MaxBars = 256, MaxTicks = Ticks * MaxBars, PatternCount = 4, SampleCount = 4, RowCount = DrumCount + SampleCount, TrackCount = RowCount + LineCount, SongLength = 16, MaxSlots = 999;
     /// <summary>Instruments are counted with the drums and samples first, then the synth lines.</summary>
     public static int LineTrack(int line) => RowCount + line;
     public static readonly string[] DrumNames = ["KICK", "SNARE", "CLAP", "HAT", "OPENHAT", "TOM", "RIM", "BELL", "LO TOM", "HI TOM", "CRASH", "RIDE", "SMP 1", "SMP 2", "SMP 3", "SMP 4"];
@@ -238,25 +291,44 @@ public sealed class Groove
     {
         var (from, to) = (Meter.All[_meters[track]], Meter.All[meter]);
         _meters[track] = (byte)meter;
+        foreach (var p in _patterns) p.Fit(p.Bars);
         if (relay) foreach (var p in _patterns) p.Relay(track, from, to);
     }
     public Pattern this[int i] => _patterns[i];
-    public SongSlot[] Song { get; } = new SongSlot[SongLength];
+    /// <summary>The song's slots: at least sixteen, and as many more as it needs.</summary>
+    public SongSlot[] Song { get; private set; } = new SongSlot[SongLength];
+    /// <summary>How many slots there are up to the last one in use.</summary>
+    public int SongUsed => Array.FindLastIndex(Song, s => s.Pattern > 0) + 1;
+    /// <summary>Replaces the song's slots, leaving empty ones after them.</summary>
+    public void SetSong(IEnumerable<SongSlot> slots)
+    {
+        SongSlot[] all = [.. slots.Take(MaxSlots)];
+        int used = Array.FindLastIndex(all, s => s.Pattern > 0) + 1;
+        var song = new SongSlot[Math.Max(SongLength, (used + SongLength - 1) / SongLength * SongLength)];
+        Array.Copy(all, song, used);
+        Song = song;
+    }
+    /// <summary>A slot of the song; those past the end are empty.</summary>
+    public SongSlot SlotAt(int i) => i < Song.Length ? Song[i] : default;
+    /// <summary>How much room the patterns take, in 64ths.</summary>
+    public int Size => _patterns.Sum(p => p.Capacity);
 
     public string SongText
     {
         get => string.Join(' ', Song);
         set
         {
-            Array.Clear(Song);
+            var song = new List<SongSlot>();
             var parts = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < Math.Min(SongLength, parts.Length); i++)
+            for (int i = 0; i < Math.Min(MaxSlots, parts.Length); i++)
             {
+                song.Add(default);
                 var bits = parts[i].Split(':');
                 if (bits[0].Length < 2 || bits[0][0] is < 'A' or > 'D' || !int.TryParse(bits[0][1..], out int bars)) continue;
                 var heard = bits.Length > 1 && Enum.TryParse<Parts>(bits[1], out var p) && Enum.IsDefined(p) ? p : Parts.All;
-                Song[i] = new((byte)(bits[0][0] - 'A' + 1), (byte)Math.Clamp(bars, 1, SongSlot.Longest), heard);
+                song[i] = new((byte)(bits[0][0] - 'A' + 1), (short)Math.Clamp(bars, 1, SongSlot.Longest), heard);
             }
+            SetSong(song);
         }
     }
 
@@ -265,7 +337,7 @@ public sealed class Groove
         var g = new Groove();
         Array.Copy(_meters, g._meters, TrackCount);
         for (int i = 0; i < PatternCount; i++) g[i].CopyFrom(_patterns[i]);
-        Array.Copy(Song, g.Song, SongLength);
+        g.Song = [.. Song];
         return g;
     }
 }

@@ -81,7 +81,7 @@ public sealed class GrooveEngine(Endless endless)
     public int Step => _playing ? _step : -1;
     /// <summary>The 64th of the pattern playing now, or -1 when stopped.</summary>
     public int Tick => _playing && _step >= 0 ? At : -1;
-    private int At => (Math.Max(0, _barIn) * Groove.Steps + _step) * Groove.TicksPerStep + _sub;
+    private int At => (Math.Max(0, _barIn) % Current.Bars * Groove.Steps + _step) * Groove.TicksPerStep + _sub;
     /// <summary>The 64th an instrument is playing now, or -1 when stopped. Those with their own time signature go round at their own length.</summary>
     public int TickOf(int track) => _playing && _step >= 0 ? AtOf(track) : -1;
     private int AtOf(int track) => Current is var p && p.IsOwn(track) ? Math.Max(0, _run) % p.EndOf(track) : At;
@@ -109,9 +109,10 @@ public sealed class GrooveEngine(Endless endless)
     internal void Prepare(float[] p)
     {
         float V(ParamId id) => p[(int)id];
-        if (V(ParamId.Play) < 0.5f) _finished = false;
+        var from = V(ParamId.Play) >= 0.5f ? Interlocked.Exchange(ref _from, null) : null;
+        if (V(ParamId.Play) < 0.5f || from is not null) _finished = false;
         bool play = V(ParamId.Play) >= 0.5f && !_finished;
-        if (play != _playing)
+        if (play != _playing || from is not null)
         {
             (_position, _next, _bar, _step, _songAt, _songLeft, _arpTick, _arpCount, _parts) = (0, 0, -1, -1, -1, 0, -1, 0, Parts.All);
             Array.Fill(_skip, -1);
@@ -120,6 +121,7 @@ public sealed class GrooveEngine(Endless endless)
             _taking.Clear();
             for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0) { _ends[l] = 0; EndNote(l); }
             if (!play && _arpSounding) StopArp();
+            if (from is not null) Begin(from, p);
         }
         _playing = play;
         Mixer.Set(p);
@@ -160,6 +162,26 @@ public sealed class GrooveEngine(Endless endless)
         if (_hold && !hold && _down == 0 && _keys.Count > 0) { LiftAll(p); KeysChanged(p, false); }
         _hold = hold;
         while (_requests.TryDequeue(out var r)) Handle(r, p);
+    }
+
+    private sealed record Place(int Bar, int Slot);
+    private Place? _from;
+    /// <summary>The next time play is on, it starts at this bar of the chosen pattern, or of this slot of the song.</summary>
+    public void StartFrom(int bar, int slot = -1) => Volatile.Write(ref _from, new(bar, slot));
+
+    /// <summary>Goes to just before a bar, so that the next step to play is its first.</summary>
+    private void Begin(Place from, float[] p)
+    {
+        int chain = (int)p[(int)ParamId.Chain], pattern = (int)p[(int)ParamId.Pattern];
+        if (chain == 4)
+        {
+            if (_groove.SlotAt(Math.Max(0, from.Slot)) is not { Pattern: > 0 } slot || from.Slot < 0) return;
+            (pattern, _songAt, _songLeft) = (slot.Pattern - 1, from.Slot, slot.Bars - from.Bar + 1);
+        }
+        else if (chain > 0 && pattern > chain) return; // not in the loop
+        else _chainAt = pattern;
+        int bar = Math.Min(from.Bar, _groove[pattern].Bars - 1);
+        (_pattern, _barIn, _run) = (pattern, bar - 1, bar * ((int)p[(int)ParamId.GrooveLength] + 1) * Groove.TicksPerStep - 1);
     }
 
     /// <summary>One sample of the whole mix, given both drones after their own effects. A broken value comes back as is, for the engine to recover from.</summary>
@@ -269,7 +291,7 @@ public sealed class GrooveEngine(Endless endless)
             int tick = AtOf(d);
             bool heard = _skipHit[d] == tick;
             if (heard) _skipHit[d] = -1;
-            var hit = pattern.Hits[d, tick];
+            var hit = pattern.HitAt(d, tick);
             if (heard || hit == Core.Hit.Off || (hit == Core.Hit.Maybe && _chance.Next() < 0f)) continue;
             Hit(d, hit == Core.Hit.Accent ? 1f : SynthLine.Normal, p);
         }
@@ -281,7 +303,7 @@ public sealed class GrooveEngine(Endless endless)
             bool heard = _skip[l] == tick;
             if (heard) _skip[l] = -1;
             if (heard || (_keyLine == l && _keys.Count > 0)) continue; // your own playing comes first
-            var note = pattern.Ticks[l, tick];
+            var note = pattern.NoteAt(l, tick);
             if (note.IsRest) continue;
             _ends[l] = _held[l] = note.Length;
             int count = note.Count;
@@ -303,7 +325,7 @@ public sealed class GrooveEngine(Endless endless)
 
     private static bool IsEmpty(Pattern p, int line)
     {
-        for (int i = 0; i < p.Span(line); i++) if (!p.Ticks[line, i].IsRest) return false;
+        for (int i = 0; i < p.Span(line); i++) if (!p.NoteAt(line, i).IsRest) return false;
         return true;
     }
 
@@ -311,6 +333,7 @@ public sealed class GrooveEngine(Endless endless)
     private bool NextSongBar(float[] p)
     {
         var song = _groove.Song;
+        if (_songAt >= song.Length) (_songAt, _songLeft) = (song.Length - 1, 0); // it has just become shorter
         _barIn = (_barIn + 1) % _groove[_pattern].Bars;
         if (_songAt < 0 || --_songLeft <= 0)
         {

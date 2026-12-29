@@ -21,7 +21,7 @@ public sealed record Clip(string Name, string Note, int Length, IReadOnlyList<(i
     }
 
     /// <summary>
-    /// Replaces what is there with the clip. A clip that runs past the end makes the pattern longer, up to four bars. Drums go on the drum
+    /// Replaces what is there with the clip. A clip that runs past the end makes the pattern longer, one bar at a time. Drums go on the drum
     /// rows, notes on the line. With <paramref name="fill"/> it repeats until the end of the pattern. On an
     /// instrument with its own time signature each bar of the clip starts on a bar of the instrument.
     /// </summary>
@@ -31,7 +31,7 @@ public sealed record Clip(string Name, string Note, int Length, IReadOnlyList<(i
         bool Barwise(int track) => p.IsOwn(track) && Length % Groove.Ticks == 0;
         int LengthOn(int track) => Barwise(track) ? Length / Groove.Ticks * p.MeterOf(track).Bar : Length;
         int StartOn(int track) => IsDrums && p.IsOwn(track) && at % Groove.Ticks == 0 ? at / Groove.Ticks * p.MeterOf(track).Bar : at;
-        while (p.Bars < Groove.MaxBars && tracks.Any(track => StartOn(track) + LengthOn(track) > p.EndOf(track))) p.SetBars(p.Bars * 2);
+        while (p.Bars < Groove.MaxBars && tracks.Any(track => StartOn(track) + LengthOn(track) > p.EndOf(track))) p.SetBars(p.Bars + 1);
 
         foreach (int track in tracks)
         {

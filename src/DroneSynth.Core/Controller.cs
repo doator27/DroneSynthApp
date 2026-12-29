@@ -275,12 +275,15 @@ public sealed class Controller : IDisposable
     }
     private void SendDrawing(int slot) { Engine.SetWave(slot, Patch.Waves[slot]); _drewAt = Environment.TickCount64; }
 
+    private const int MostUndo = 1 << 20; // 64ths, about 50 MB
     private void PushUndo()
     {
         _undo.Push(Patch.Clone());
-        if (_undo.Count > 200)
+        // Long patterns take more room, so fewer steps back are kept.
+        if (_undo.Count > 200 || (_undo.Count > 10 && _undo.Sum(p => p.Groove.Size) > MostUndo))
         {
-            var keep = _undo.Take(100).Reverse().ToArray();
+            int size = 0;
+            var keep = _undo.Take(100).TakeWhile((p, i) => (size += p.Groove.Size) < MostUndo / 2 || i < 5).Reverse().ToArray();
             _undo.Clear();
             foreach (var p in keep) _undo.Push(p);
         }
@@ -438,9 +441,44 @@ public sealed class Controller : IDisposable
 
     public void SetSong(int slot, SongSlot value)
     {
-        if (Patch.Groove.Song[slot] == value) return;
-        Edit(_ => Patch.Groove.Song[slot] = value);
+        var groove = Patch.Groove;
+        if (slot >= Groove.MaxSlots || groove.SlotAt(slot) == value) return;
+        Edit(_ => groove.SetSong(Enumerable.Range(0, Math.Max(groove.Song.Length, slot + 1)).Select(i => i == slot ? value : groove.SlotAt(i))));
         if (Get(ParamId.Chain) != 4) Say("Set LOOP to SONG to hear the song");
+    }
+
+    /// <summary>Puts a copy of a slot after it and moves the rest of the song along.</summary>
+    public void DoubleSlot(int slot)
+    {
+        var song = Patch.Groove.Song;
+        if (Patch.Groove.SongUsed >= Groove.MaxSlots) { Say("The song is full"); return; }
+        if (slot >= song.Length) return;
+        Edit(_ => Patch.Groove.SetSong([.. song[..(slot + 1)], song[slot], .. song[(slot + 1)..]]));
+        Say($"Slot {slot + 2} is a copy. The rest moved along");
+    }
+
+    /// <summary>Takes a slot out and closes the gap.</summary>
+    public void RemoveSlot(int slot)
+    {
+        var song = Patch.Groove.Song;
+        if (slot >= Patch.Groove.SongUsed) return;
+        Edit(_ => Patch.Groove.SetSong([.. song[..slot], .. song[(slot + 1)..]]));
+        Say($"Took out slot {slot + 1}. Undo goes back");
+    }
+
+    /// <summary>Plays from a bar of the pattern on screen, or from a slot of the song. While the song is chosen, a bar is looked up in it.</summary>
+    public void PlayFrom(int bar, int slot = -1)
+    {
+        if (Get(ParamId.Endless) > 0) { Say("Stop endless music first"); return; }
+        var song = Patch.Groove.Song;
+        int pattern = (int)Get(ParamId.Pattern);
+        bool whole = Get(ParamId.Chain) == 4;
+        if (slot >= 0) slot = Array.FindIndex(song, Math.Min(slot, song.Length), s => s.Pattern > 0);
+        else if (whole) slot = Array.FindIndex(song, s => s.Pattern == pattern + 1 && s.Bars > bar);
+        if (whole && slot < 0 && Patch.Groove.SongUsed > 0) { Say("The song doesn't play that part"); return; }
+        Engine.Groove.StartFrom(bar, slot);
+        if (Get(ParamId.Play) < 0.5f) { Patch[ParamId.Play] = 1; Engine.SetParam(ParamId.Play, 1); }
+        Say(whole && slot >= 0 ? $"Playing from slot {slot + 1}{(bar > 0 ? $", bar {bar + 1}" : "")}" : $"Playing from bar {bar + 1}");
     }
 
     private long _lastRecorded;
@@ -450,6 +488,7 @@ public sealed class Controller : IDisposable
     {
         while (Engine.Groove.Recorded.TryDequeue(out var n))
         {
+            if (n.Tick >= Patch.Groove[n.Pattern].Capacity) continue; // the pattern has been exchanged for a shorter one
             long now = Environment.TickCount64;
             if (n.Row >= 0)
             {
@@ -544,10 +583,10 @@ public sealed class Controller : IDisposable
     /// <summary>Sets a drum on a 64th.</summary>
     public void SetHit(int drum, int tick, Hit hit, bool newUndo = true)
     {
-        if (EditPattern.Hits[drum, tick] != hit) Edit(p => p.Hits[drum, tick] = hit, newUndo);
+        if (tick < EditPattern.Capacity && EditPattern.Hits[drum, tick] != hit) Edit(p => p.Hits[drum, tick] = hit, newUndo);
     }
     /// <summary>How many times a drum plays in a sixteenth.</summary>
-    public int HitsIn(int drum, int tick) => Enumerable.Range(tick - tick % Groove.TicksPerStep, Groove.TicksPerStep).Count(t => EditPattern.Hits[drum, t] != Hit.Off);
+    public int HitsIn(int drum, int tick) => Enumerable.Range(tick - tick % Groove.TicksPerStep, Groove.TicksPerStep).Count(t => EditPattern.HitAt(drum, t) != Hit.Off);
     /// <summary>Splits a sixteenth into two hits, then four, then back to one.</summary>
     public void RollDrum(int drum, int tick)
     {
@@ -560,9 +599,10 @@ public sealed class Controller : IDisposable
     /// <summary>Changes the shown pattern in any way. Pass false to join it to the previous undo step.</summary>
     public void Change(Action<Pattern> edit, bool newUndo = true) => Edit(edit, newUndo);
 
-    /// <summary>Makes the shown pattern one, two or four bars long.</summary>
+    /// <summary>Makes the shown pattern longer or shorter.</summary>
     public void SetBars(int bars)
     {
+        bars = Math.Clamp(bars, 1, Groove.MaxBars);
         if (bars == EditPattern.Bars) return;
         Edit(p => p.SetBars(bars));
         Say($"Pattern {PatternName(Get(ParamId.Pattern))} is now {bars} bar{(bars > 1 ? "s" : "")} long");
@@ -583,9 +623,9 @@ public sealed class Controller : IDisposable
         {
             groove.SetMeter(track, from.Groove.MeterOf(track), false);
             for (int i = 0; i < Groove.PatternCount; i++)
-                for (int t = 0; t < Groove.MaxTicks; t++)
-                    if (track < Groove.RowCount) groove[i].Hits[track, t] = from.Groove[i].Hits[track, t];
-                    else groove[i].Ticks[track - Groove.RowCount, t] = from.Groove[i].Ticks[track - Groove.RowCount, t];
+                for (int t = 0; t < groove[i].Capacity; t++)
+                    if (track < Groove.RowCount) groove[i].Hits[track, t] = from.Groove[i].HitAt(track, t);
+                    else groove[i].Ticks[track - Groove.RowCount, t] = from.Groove[i].NoteAt(track - Groove.RowCount, t);
             groove.SetMeter(track, meter);
         });
         _meterFrom = (track, from, Music(groove));
@@ -627,7 +667,7 @@ public sealed class Controller : IDisposable
     public void SetTick(int line, int tick, NoteStep note, bool newUndo = true)
     {
         if (!note.IsRest) _lastNote[line] = note.Note;
-        if (EditPattern.Ticks[line, tick] != note) Edit(p => p.Ticks[line, tick] = note, newUndo);
+        if (tick < EditPattern.Capacity && EditPattern.Ticks[line, tick] != note) Edit(p => p.Ticks[line, tick] = note, newUndo);
     }
 
     /// <summary>Removes every note that starts in a sixteenth.</summary>

@@ -128,11 +128,15 @@ clock), Lines, Roll, Song, Play and Mix.
 - **Roll** is a piano roll for drums, bass, lead and chords, one part at a time with the others faint behind. Tap an empty place to add, tap a
   note to choose it and again to remove it, drag it to move, drag its end to stretch. Drag an empty place, or the strip on top, to look around.
   While playing it shows every part; tap one to change it. Up to four notes of a line can start together; they also end together.
-- **1, 2 or 4 bars** (Roll and Beat): how long the pattern is. Making it longer repeats what is there. In a song, give a slot as many bars as its pattern.
+- **Length** (Roll and Beat): a pattern can be 1 to 256 bars long. − and + change it by a bar; tap the number to type it. New bars carry on what is
+  there. **Drop in > New bar** adds a clip after the end. In a song, give a slot as many bars as its pattern.
+- **Songs of any length** (Song): fill the sixteen slots and another page of them appears, up to 999 slots. A slot lasts 1 to 256 bars (**Other** to
+  type it). **Double** puts a copy after a slot, **Delete** closes the gap, **Play here** starts from it.
+- **Hold play** on Beat, Lines, Roll or Song to start from the bar or slot on screen.
 - **Time signatures**: tap the 4/4 beside a drum's name (Beat), above the notes (Lines) or on the Roll, or see them all under Beat > Clock. Each drum,
   sample and line can have its own, from 2/4 to 15/16, and then goes round at its own length against the others at the same tempo. It is the same
-  in all four patterns, and every instrument starts from its first beat when another pattern comes on. A pattern holds at most three bars of 5/4,
-  two of 6/4, 7/4, 11/8 or 12/8. On Windows and Linux they play but can't be changed.
+  in all four patterns, and every instrument starts from its first beat when another pattern comes on. A pattern of up to four bars holds at most three bars of 5/4,
+  two of 6/4, 7/4, 11/8 or 12/8; a longer one holds as many as it has bars. On Windows and Linux they play but can't be changed.
 - **Endless** (Song > Endless) is ambient music that makes itself up in the key you choose, or one it picks. Phrases of different lengths go round
   against each other and change a note at a time, chords wander and come home, sounds melt into others, and instruments fade in and out. **Pace** is how soon it moves
   on, **Notes** how many it plays; **Wander** lets it visit other keys, **Keep** leaves your sounds alone, **Something new** changes it all at the next bar.
@@ -194,7 +198,7 @@ The **Mix** button on a phone has three pages. Each preset remembers its own gro
 - **Sampler:** four sample rows, stepped like the drums. GRAB samples the last bar you heard (the last four seconds when the
   groove is stopped) into the selected row. LOAD picks from the `samples` folder beside your presets, where you can put your own
   WAV files (first 30 seconds used). Presets remember samples by file name, so keep the files.
-- **Song:** 16 slots, each with a pattern, a number of bars and what is heard: everything, drums, lines, or only the drones.
+- **Song:** 16 slots (more in the modern look), each with a pattern, a number of bars and what is heard: everything, drums, lines, or only the drones.
   Set LOOP to SONG to play it; SONG END loops or stops.
 - **Playing live:** KEYS chooses what the keyboard, letter keys and MIDI control: the drones, or the bass, lead or chord line,
   or the drums.

@@ -185,7 +185,7 @@ public sealed class Endless
         (_bar, _chords, _degree, _sinceKey, _askedScale, _skip, _newBeat, _hurry) = (0, 0, 0, 0, -1, false, false, 0f);
         NewProgression();
         Pattern.CopyFrom(new Pattern());
-        Pattern.SetBars(Groove.MaxBars);
+        Pattern.SetBars(Groove.HomeBars);
         for (int i = 0; i < Parts; i++)
         {
             _from[i] = _to[i] = Any(Sounds[i]);
@@ -221,7 +221,7 @@ public sealed class Endless
         _newBeat = false;
         if (chord && !settled && (_chords++ > 0 || skipped)) NextChord(p[(int)ParamId.EndlessKey] >= 0.5f, skipped);
         else if (_bar > 0) Grow();
-        int at = _bar % Groove.MaxBars;
+        int at = _bar % Groove.HomeBars;
         Write(at, chord);
         _bar++;
         return at;
@@ -394,7 +394,7 @@ public sealed class Endless
 
         if (chord || _chordBars > 4 && at == 0)
         {
-            short length = (short)Math.Min(NoteStep.Longest, _chordBars * _steps * Groove.TicksPerStep);
+            short length = (short)Math.Min(Groove.HomeTicks, _chordBars * _steps * Groove.TicksPerStep);
             // The chord stays in one place on the keyboard, so its notes move as little as possible from one to the next.
             NoteStep notes = default;
             foreach (int step in M.Voicing is { Length: > 0 } voicing ? voicing : _busy > 0.5f || Chance(0.3) ? new[] { 0, 2, 4, 6 } : [0, 2, 4]) notes = notes.With((byte)Within(Note(48, _degree + step), 52 + M.Higher, 68 + M.Higher));
