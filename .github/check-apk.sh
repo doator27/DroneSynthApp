@@ -18,9 +18,10 @@ adb shell settings put secure immersive_mode_confirmations confirmed # hide Andr
 adb shell settings put global hide_error_dialogs 1 # the emulator's home screen sometimes hangs, and its warning would take our taps
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1
 sleep 25
-infront() { adb shell dumpsys window | grep -q "mCurrentFocus=.*$app"; }
+# Read to the end first: grep -q stops early, which counts as a failure of the whole line here
+infront() { focus=$(adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true); [[ $focus == *$app* ]]; }
 for _ in 1 2 3; do infront && break; adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 8; done
-infront || { echo "The app isn't in front"; exit 1; }
+infront || { echo "The app isn't in front: $focus"; adb exec-out screencap -p > check/0-front.png; exit 1; }
 first=$(adb shell pidof $app)
 shot() { adb exec-out screencap -p > check/$1.png; }
 shot 1-drones
