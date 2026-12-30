@@ -179,11 +179,14 @@ public sealed class EndlessTests : IDisposable
                         {
                             notes[l]++;
                             Assert.True(t < from + bar);
-                            Assert.Equal(n, Scales.SnapMidi(n, e.Endless.Scale, e.Endless.Root));
+                            if (!g.Blue || l != 1) Assert.Equal(n, Scales.SnapMidi(n, e.Endless.Scale, e.Endless.Root));
                         }
-                foreach (var (row, steps) in g.Beat.Where(b => b.Row != Groove.Crash))
+                string off = e.Endless.Off;
+                foreach (char part in "blc") if (off.Contains(part)) Assert.All(Enumerable.Range(from, Groove.Ticks), t => Assert.True(q.Ticks["blc".IndexOf(part), t].IsRest));
+                if (off.Contains('d')) { Assert.All(Enumerable.Range(from, Groove.Ticks), t => Assert.All(Enumerable.Range(0, Groove.DrumCount), d => Assert.Equal(Hit.Off, q.Hits[d, t]))); return; }
+                foreach (var (row, steps) in g.Beat.Where(b => b.Row != Groove.Crash && !(b.Row == Groove.Kick && off.Contains('k'))))
                     for (int s = 0; s < g.Steps - (g.Fills ? 4 : 0); s++)
-                        if (steps[s] == 'x') Assert.NotEqual(Hit.Off, q.Hits[row, from + s * Groove.TicksPerStep]);
+                        if (steps[(e.Endless.SectionBar * g.Steps + s) % steps.Length] == 'x') Assert.NotEqual(Hit.Off, q.Hits[row, from + s * Groove.TicksPerStep]);
             });
             Assert.Contains(e.Endless.Scale, g.Scales);
             for (int l = 0; l < Groove.LineCount; l++) Assert.Equal(g.Uses(l), notes[l] > 0);
@@ -196,13 +199,141 @@ public sealed class EndlessTests : IDisposable
         Assert.Equal(Genre.All.Length, Genre.All.Select(g => g.Name).Distinct().Count());
         foreach (var g in Genre.All.Skip(1))
         {
-            Assert.All(g.Beat, b => Assert.True(b.Steps.Length == g.Steps && b.Steps.All("x.o".Contains), $"{g.Name} {b.Row}"));
+            Assert.All(g.Beat, b => Assert.True(b.Steps.Length % g.Steps == 0 && b.Steps.Length <= 64 && b.Steps.All("x.o".Contains), $"{g.Name} {b.Row}"));
             Assert.Equal(g.Beat.Length, g.Beat.Select(b => b.Row).Distinct().Count());
             Assert.All(g.Strum.Concat(g.Pulse), s => Assert.InRange(s, 0, g.Steps - 1));
-            Assert.All(g.Phrases, n => Assert.True(n % g.Grid == 0));
+            Assert.NotEmpty(g.Form);
+            Assert.All(g.Form, f => Assert.True(f.Bars % 4 == 0 && f.Name.Length > 0 && f.Off.All("blcdk".Contains) && f.Rest.Contains('x') && (f.Chords ?? [0]).All(c => c is >= 0 and < 7), $"{g.Name} {f.Name}"));
             Assert.InRange(g.Bpm, 40, 200);
         }
     }
+
+    private sealed record Heard(string Section, int At, int Degree, int Scale, int Root, NoteStep[][] Lines, Hit[][] Drums)
+    {
+        /// <summary>The notes of a line with their places in sixteenths.</summary>
+        public (int Step, int Note)[] Notes(int line) => [.. Lines[line].Select((n, t) => (t / Groove.TicksPerStep, (int)n.Note)).Where(n => n.Item2 > 0)];
+        public int Hits(int drum) => Drums[drum].Count(h => h != Hit.Off);
+        /// <summary>How far a note is above the home note, within an octave.</summary>
+        public int Above(int note) => ((note - Root) % 12 + 12) % 12;
+    }
+
+    private static List<Heard> Listen(string genre, int bars, int seed = 1, int scale = 0, int root = 0)
+    {
+        var g = Genre.All.First(x => x.Name == genre);
+        var e = new Endless(seed); // on its own, without making the sound
+        var p = Quick(scale, root);
+        p[ParamId.EndlessGenre] = Array.IndexOf(Genre.All, g);
+        p[ParamId.EndlessPace] = g.Pace; p[ParamId.EndlessBusy] = g.Notes; p[ParamId.EndlessDrums] = 2;
+        var heard = new List<Heard>();
+        for (int bar = 0; bar < bars; bar++)
+        {
+            var values = p.Values.ToArray();
+            e.Apply(values, 1.2f);
+            int from = e.NextBar(values) * Groove.Ticks;
+            var q = e.Pattern;
+            heard.Add(new(e.SectionName, e.SectionBar, e.Degree, e.Scale, e.Root,
+            [.. Enumerable.Range(0, Groove.LineCount).Select(l => Enumerable.Range(from, Groove.Ticks).Select(t => q.Ticks[l, t]).ToArray())],
+            [.. Enumerable.Range(0, Groove.DrumCount).Select(d => Enumerable.Range(from, Groove.Ticks).Select(t => q.Hits[d, t]).ToArray())]));
+        }
+        return heard;
+    }
+
+    [Fact]
+    public void BluesHasTwelveBarsAndAnswersItself()
+    {
+        var bars = Listen("Blues", 25);
+        Assert.Equal([0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4, 0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4, 0], bars.Select(b => b.Degree));
+        foreach (int quiet in new[] { 2, 3, 6, 7, 11 }) Assert.Empty(bars[quiet].Notes(1));
+        Assert.All(new[] { 0, 4, 8 }, b => Assert.NotEmpty(bars[b].Notes(1)));
+        Assert.Contains(Enumerable.Range(1, 6).SelectMany(seed => Listen("Blues", 24, seed)), b => b.Notes(1).Any(n => b.Above(n.Note) == 3)); // blue notes
+        Assert.All(Listen("Blues", 36, 2, 12, 4), b => Assert.All(b.Notes(1), n => Assert.Equal(n.Note, Scales.SnapMidi(n.Note, 12, 4)))); // not in a key you chose
+    }
+
+    [Theory]
+    [InlineData("Irish jig")]
+    [InlineData("Irish reel")]
+    [InlineData("Klezmer")]
+    public void DanceTunesRepeatTheirPartsAndEndAtHome(string genre)
+    {
+        var bars = Listen(genre, 32);
+        Assert.Equal(["First part", "First part again", "Second part", "Second part again"], bars.Select(b => b.Section).Distinct());
+        double Alike(int a, int b) => Enumerable.Range(0, 8).Average(i => (double)bars[a + i].Notes(1).Intersect(bars[b + i].Notes(1)).Count() / Math.Max(1, bars[a + i].Notes(1).Length));
+        Assert.True(Alike(0, 8) > 0.6 && Alike(16, 24) > 0.6, $"{Alike(0, 8)} {Alike(16, 24)}");
+        Assert.True(Alike(0, 16) < 0.5);
+        Assert.True(bars.Skip(16).SelectMany(b => b.Notes(1)).Average(n => n.Note) > bars.Take(16).SelectMany(b => b.Notes(1)).Average(n => n.Note) + 2); // the second part is higher
+        foreach (int end in new[] { 7, 15, 23, 31 }) if (bars[end].Notes(1) is { Length: > 0 } last && last[^1].Step >= (genre == "Irish jig" ? 6 : 8)) Assert.Equal(0, bars[end].Above(last[^1].Note));
+    }
+
+    [Fact]
+    public void ARagaOpensSlowlyAndKeepsItsWayUp()
+    {
+        int alap = 0, gat = 0;
+        for (int seed = 0; seed < 8; seed++)
+        {
+            var bars = Listen("Hindustani", 34, seed);
+            Assert.All(bars.Take(16), b => Assert.All(b.Drums, d => Assert.All(d, h => Assert.Equal(Hit.Off, h))));
+            Assert.True(bars[16].Hits(Groove.LowTom) == 8 && bars[17].Hits(Groove.LowTom) == 4); // the second half of the cycle opens up
+            alap += bars.Take(8).Sum(b => b.Notes(1).Length);
+            gat += bars.Skip(16).Take(8).Sum(b => b.Notes(1).Length);
+            Assert.Equal([0, 2, 4, 6, 8, 10, 12, 14], bars[31].Notes(1).Select(n => n.Step)); // the tihai
+            Assert.Equal((0, 0), (bars[32].Notes(1)[0].Step, bars[32].Above(bars[32].Notes(1)[0].Note))); // and where it lands
+            if (Raga.Of[bars[0].Scale] is not { NotUp.Length: > 0 } raga) continue;
+            var notes = Scales.All[bars[0].Scale].Notes;
+            foreach (var b in bars.Skip(1).Take(29))
+                foreach (var (a, c) in b.Notes(1).Zip(b.Notes(1).Skip(1)))
+                    if (c.Note > a.Note && c.Note - a.Note < 5) Assert.DoesNotContain(Array.IndexOf(notes, b.Above(c.Note)), raga.NotUp);
+        }
+        Assert.True(alap * 1.5 < gat, $"{alap} {gat}");
+    }
+
+    [Fact]
+    public void GamelanWeavesAroundOneCoreMelody()
+    {
+        foreach (var b in Listen("Gamelan", 24))
+        {
+            var core = b.Notes(0);
+            Assert.Equal([0, 4, 8, 12], core.Select(n => n.Step));
+            foreach (var (step, note) in core)
+                for (int l = 1; l < 3; l++) Assert.Equal(note % 12, b.Notes(l).First(n => n.Step == step).Note % 12);
+            Assert.Equal(b.At % 4 == 0 ? 1 : 0, b.Hits(Groove.LowTom)); // the gong closes the cycle
+            if (b.At % 4 == 0) Assert.Equal(0, b.Above(core[0].Note));
+        }
+    }
+
+    [Fact]
+    public void SalsaBassGetsToTheNextChordEarly()
+    {
+        var bars = Listen("Salsa", 24);
+        foreach (var (now, next) in bars.Zip(bars.Skip(1)))
+            Assert.Equal((next.Root + Scales.All[next.Scale].Notes[next.Degree]) % 12, now.Notes(0).Single(n => n.Step == 12).Note % 12);
+    }
+
+    [Fact]
+    public void JazzBassWalksIntoEachChord()
+    {
+        foreach (var (now, next) in Listen("Jazz", 64) is var bars ? bars.Zip(bars.Skip(1)) : [])
+        {
+            Assert.Equal([0, 4, 8, 12], now.Notes(0).Select(n => n.Step));
+            int gap = Math.Abs(now.Notes(0)[^1].Note - next.Notes(0)[0].Note) % 12;
+            Assert.InRange(Math.Min(gap, 12 - gap), 1, 3);
+        }
+    }
+
+    [Fact]
+    public void DanceMusicBreaksDownBuildsAndDrops()
+    {
+        var bars = Listen("House", 32);
+        Assert.All(bars.Where(b => b.Section is "Breakdown" or "Build"), b => Assert.Equal(0, b.Hits(Groove.Kick)));
+        Assert.Equal([4, 4, 8, 16], bars.Where(b => b.Section == "Build").Select(b => b.Hits(Groove.Snare)));
+        Assert.True(bars.Last().Section == "Drop" && bars.Last().Hits(Groove.Kick) == 4);
+    }
+
+    [Fact]
+    public void EveryGenreKeepsToAnyKeyYouChoose() => Parallel.ForEach(Enumerable.Range(1, Genre.All.Length - 1), new ParallelOptions { MaxDegreeOfParallelism = 3 }, genre =>
+    {
+        foreach (int scale in new[] { 6, 7, 16, 28 }) // five, two, eight and six notes
+            Assert.All(Listen(Genre.All[genre].Name, 20, genre, scale, 5), b => Assert.All(b.Lines.SelectMany(l => l).SelectMany(n => n.All()), n => Assert.Equal(n, Scales.SnapMidi(n, scale, 5))));
+    });
 
     [Fact]
     public void AGenreCanBeSwappedWhilePlayingAndLeftAgain()

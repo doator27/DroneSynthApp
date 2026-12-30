@@ -13,7 +13,7 @@ public sealed partial class PhoneApp
         bool on = _app.Get(ParamId.Endless) > 0;
         var parts = r.Share(_wide, 8, 1, 1.25f);
 
-        var a = _kit.Card(parts[0], on ? $"Now in {music.KeyName}" : "Music that makes itself up", c);
+        var a = _kit.Card(parts[0], on ? music.SectionName is { Length: > 0 } part ? $"{part}, in {music.KeyName}" : $"Now in {music.KeyName}" : "Music that makes itself up", c);
         var tools = a.CutBottom(46);
         a.Bottom -= 6;
         if (on)
@@ -25,11 +25,12 @@ public sealed partial class PhoneApp
         for (int i = 0; i < Endless.PartNames.Length; i++)
         {
             var cell = a.Cell(i % 2, 2, i / 2, 3, 5);
-            float here = on ? music.Presence(i) : 0;
+            bool silent = on && music.SitsOut(i);
+            float here = on && !silent ? music.Presence(i) : 0;
             _kit.Box(cell, Theme.Raised);
             if (here > 0.01f) _kit.Box(new(cell.Left, cell.Top, cell.Left + cell.Width * here, cell.Bottom), Theme.Mix(Theme.Raised, c, 0.35f));
             var words = cell.Inset(10, 3);
-            if (on && cell.Height > 34) _kit.Text(here < 0.02f ? i > 3 ? "In the background" : "Resting" : music.SoundOf(i) ?? "Your sound", words.CutBottom(words.Height * 0.45f), 12, Theme.Muted, align: -1);
+            if (on && cell.Height > 34) _kit.Text(silent ? "Sitting out" : here < 0.02f ? i > 3 ? "In the background" : "Resting" : music.SoundOf(i) ?? "Your sound", words.CutBottom(words.Height * 0.45f), 12, Theme.Muted, align: -1);
             _kit.Text(Endless.PartNames[i], words, 14, here > 0.02f ? Theme.Text : Theme.Muted, true, -1);
         }
 

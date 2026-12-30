@@ -42,9 +42,56 @@ public sealed record Style(string Name, string About, int[] Scales, int[][] Prog
     internal int CrashEvery { get; init; } = 1; // bars from one crash to the next
     internal int[] Core { get; init; } = []; // instruments that never rest
     internal int[] Extra { get; init; } = [Groove.Rim, Groove.Bell, Groove.Ride, Groove.HighTom]; // drums that may join the beat
+    /// <summary>The sections a piece goes through, over and over. A genre always has some; ambient has none.</summary>
+    internal Section[] Form { get; init; } = [];
+    internal int Rounds { get; init; } // times through the form before a whole new tune; 0: a part at a time changes
+    internal string Repeats { get; init; } = "abac"; // which bars of every four are alike; the last differs from one four to the next
+    internal int ChordEvery { get; init; } // bars to a chord when the genre fixes that; 0: as the pace is
+    internal bool FlatSeven { get; init; } // the chord below home stands in for the fifth in scales with a low seventh
+    internal bool Cadence { get; init; } // tunes ask halfway and come home at the end
+    internal Walking Walking { get; init; }
+    internal int Ahead { get; init; } = 99; // the sixteenth from which bass and chords already play the next bar's chord
+    internal bool Blue { get; init; } // bends thirds and fifths down, unless you chose the key
+    internal bool Layered { get; init; } // everyone plays the same core melody at their own speed
     internal bool Struck => Strum.Length > 0;
     /// <summary>Whether it has any use for an instrument, in the order of <see cref="Endless.PartNames"/>.</summary>
     internal bool Uses(int part) => part switch { 0 => Pulse.Length > 0 || HeldBass, 2 => Struck || Voicing is not { Length: 0 }, > 3 => Drones > 0f, _ => true };
+}
+
+/// <summary>How a bass gets from one chord to the next.</summary>
+internal enum Walking { None, Always, UpToChange }
+
+/// <summary>
+/// A part of a piece. Sections with the same tune letter share a melody and chords. Off names what is silent: b(ass), l(ead), c(hords),
+/// d(rums), k(ick). Chords are one a bar; without them the genre's progressions are used.
+/// </summary>
+internal sealed record Section(string Name, int Bars, char Tune = 'A', string Off = "")
+{
+    internal int[]? Chords { get; init; }
+    internal string Rest { get; init; } = "x"; // bars the melody plays in (x), leaving the others for an answer
+    internal int? Centre { get; init; } // the scale step the melody stays around
+    internal float Full { get; init; } = 1f; // more or fewer melody notes
+    internal bool Fresh { get; init; } // made up anew each time, like a solo
+    internal bool Build { get; init; } // a snare roll that gets quicker
+    internal bool Falls { get; init; } // runs from high to low
+    internal bool Tihai { get; init; } // ends on a figure played three times, landing on the next first beat
+}
+
+/// <summary>What a raga or maqam asks of a melody: the notes to dwell on, and those left out on the way up, as scale steps.</summary>
+internal sealed record Raga(int King, int Queen, params int[] NotUp)
+{
+    /// <summary>By scale.</summary>
+    internal static readonly Dictionary<int, Raga> Of = new()
+    {
+        [4] = new(3, 0, 1, 5),  // Bhimpalasi
+        [10] = new(3, 0),       // Bhairavi
+        [11] = new(2, 6, 4),    // Yaman
+        [20] = new(5, 1),       // Bhairav
+        [26] = new(5, 2, 4),    // Todi
+        [27] = new(2, 6),       // Purvi
+        [29] = new(2, 0),       // Malkauns
+        [19] = new(3, 0), [21] = new(4, 0), [22] = new(4, 0), [23] = new(3, 0), // Hijaz, Nikriz, Rast and Bayati turn on their fourth or fifth
+    };
 }
 
 /// <summary>Directions for endless music to take.</summary>
