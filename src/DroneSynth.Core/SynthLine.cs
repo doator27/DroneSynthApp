@@ -29,6 +29,13 @@ internal sealed class SynthLine(float sampleRate)
     /// <summary>How far each of the twelve notes is moved, in octaves, for scales that need it.</summary>
     public float[] Tuning { private get; set; } = Scales.Tuning(0, 0);
 
+    /// <summary>A sample to play in place of the oscillators, from the next note on.</summary>
+    public Tuned? Source { private get => Volatile.Read(ref _source); set => Volatile.Write(ref _source, value); }
+    private Tuned? _source, _playing;
+    private readonly double[] _at = new double[4];
+    private float _last, _tail; // the end of the note before, fading, so cutting it off doesn't click
+    private readonly float _tailFall = MathF.Exp(-1f / (0.003f * sampleRate));
+
     /// <summary>Another wave than its own, or null. Called once per block of samples.</summary>
     public void SetShape(WaveTable? table)
     {
@@ -59,6 +66,13 @@ internal sealed class SynthLine(float sampleRate)
     public void Play(ReadOnlySpan<int> notes, float velocity, bool slide, bool held)
     {
         slide &= _voices > 0;
+        var source = Source;
+        if (!ReferenceEquals(source, _playing)) (_playing, slide) = (source, false);
+        if (!slide || notes.Length > _voices) // a sample starts from its beginning
+        {
+            if (_playing is not null && !slide) { _tail += _last; _amp = 0f; }
+            for (int i = slide ? _voices : 0; i < _at.Length; i++) _at[i] = 0;
+        }
         for (int i = 0; i < notes.Length; i++)
         {
             _goal[i] = MathF.Log2(Scales.MidiHz(notes[i])) + Tuning[((notes[i] % 12) + 12) % 12];
@@ -83,7 +97,8 @@ internal sealed class SynthLine(float sampleRate)
 
     public float Step()
     {
-        if (_voices == 0 || (!_attacking && _amp < 1e-4f)) return 0f;
+        _tail *= _tailFall;
+        if (_voices == 0 || (!_attacking && _amp < 1e-4f)) { _last = 0f; return _tail is > 1e-5f or < -1e-5f ? _tail : 0f; }
         if (_attacking) { _amp += (1.05f - _amp) * _attack; if (_amp >= 1f) { _amp = 1f; _attacking = false; } }
         else if (!_held || _amp > 0.55f) _amp *= Fast.Min(_fall, _release);
         _filterEnv *= _filterFall;
@@ -98,16 +113,18 @@ internal sealed class SynthLine(float sampleRate)
                 _pitch[i] = apart is < 1e-5f and > -1e-5f ? _goal[i] : _pitch[i] + apart * _glide;
                 _dt[i] = Tune(_pitch[i]);
             }
-            x += plain ? _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f) : _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f, _shape, _tableLevel[i]);
+            if (_playing is { } sample) x += sample.Read(ref _at[i], sample.Step(_dt[i] * sampleRate, sampleRate));
+            else x += plain ? _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f) : _osc[i].Step(_dt[i], _wave, 0.5f, 0f, 1, -1f, _shape, _tableLevel[i]);
         }
         x *= _share;
         if ((_count++ & 7) == 0)
             _g = Fast.Tan(MathF.PI * MathF.Min(_cutoff * MathF.Pow(2f, _env * _filterEnv), 15000f) / sampleRate);
-        x = Fast.Tanh(1.4f * _filter.Step(x, _g, _k, false, true));
+        x = _filter.Step(x, _g, _k, false, true);
+        x = _playing is null ? Fast.Tanh(1.4f * x) : 1.6f * x; // a sample keeps its own character
         _dc += (x - _dc) * 0.001f;
         _level += (_volume * _velocity - _level) * 0.01f;
-        return (x - _dc) * _amp * _level;
+        return (_last = (x - _dc) * _amp * _level) + _tail;
     }
 
-    public void Reset() { _filter.Reset(); _amp = 0f; _attacking = _held = false; _dc = 0f; }
+    public void Reset() { _filter.Reset(); _amp = 0f; _attacking = _held = false; _dc = _tail = _last = 0f; }
 }

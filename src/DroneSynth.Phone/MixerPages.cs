@@ -12,7 +12,7 @@ public sealed partial class PhoneApp
 
     private string GroupName(int g) => _app.Patch.GroupNames[g];
     private static string Instrument(int track) => track == Core.Mix.Drones ? "Drone I" : track == Core.Mix.Drones + 1 ? "Drone II" : Kit.Nice(Core.Mix.TrackName(track));
-    private string TrackLabel(int track) => track is >= Groove.DrumCount and < Core.Mix.Lines ? _app.Patch.Samples[track - Groove.DrumCount] ?? $"Sample {track - Groove.DrumCount + 1}" : Instrument(track);
+    private string TrackLabel(int track) => track is >= Groove.DrumCount and < Core.Mix.Lines ? Named(_app.Patch.Samples[track - Groove.DrumCount]) ?? $"Sample {track - Groove.DrumCount + 1}" : Instrument(track);
 
     private void FadersPage(SKRect r)
     {

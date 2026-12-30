@@ -290,7 +290,7 @@ public sealed partial class PhoneApp
             bool home = line >= 0 && (n - (_app.ActiveScale > 0 ? root : 0)) % 12 == 0, dark = line >= 0 && _app.ActiveScale == 0 ? BlackKeys[n % 12] : i % 2 == 0;
             var row = new SKRect(a.Left, Y(i), a.Right, Y(i) + rowH - 1);
             _kit.Box(row, home ? Theme.Mix(Theme.Raised, c, 0.18f) : dark ? Theme.Mix(Theme.Raised, Theme.Card, 0.55f) : Theme.Raised, 0);
-            string name = line >= 0 ? NoteNames.Of(n) : n >= Groove.DrumCount ? _app.Patch.Samples[n - Groove.DrumCount] ?? RowNames[n] : RowNames[n];
+            string name = line >= 0 ? NoteNames.Of(n) : n >= Groove.DrumCount ? Named(_app.Patch.Samples[n - Groove.DrumCount]) ?? RowNames[n] : RowNames[n];
             bool off = line < 0 && _app.Get(Params.RowOn(n)) > 0;
             var key = new SKRect(keys.Left, row.Top, keys.Right, row.Bottom);
             _kit.Box(key, line >= 0 && !BlackKeys[n % 12] ? Theme.WhiteKey : line >= 0 ? Theme.BlackKey : Theme.Raised, 3);
@@ -636,19 +636,38 @@ public sealed partial class PhoneApp
 
     private string _toneTitle = "";
     private Tone[] _tones = [];
-    private int _toneDrum = -1;
+    private const int AllDrums = -1;
+    private int _toneTrack = AllDrums; // counted like the mixer's tracks
 
-    private void OpenTones(string title, Tone[] tones, int drum = -1)
+    private void OpenTones(string title, Tone[] tones, int track)
     {
-        (_toneTitle, _tones, _toneDrum) = (title, tones, drum);
+        (_toneTitle, _tones, _toneTrack) = (title, tones, track);
         Open(Sheet.Tones);
     }
 
-    private void TonesSheet(SKRect r) => List(r, _tones.Length, (i, whole, seen) =>
+    private void TonesSheet(SKRect r)
     {
-        var t = _tones[i];
-        Row(whole, seen, $"tone:{i}", t.Name, t.Note, t.Matches(_app.Patch), () => { _app.Use(t); if (_toneDrum >= 0) _app.Strike(_toneDrum); });
-    });
+        bool kits = _toneTrack == AllDrums;
+        var tools = r.CutBottom(44);
+        r.Bottom -= 8;
+        int target = kits ? _drum : _toneTrack;
+        _kit.Button(kits ? tools.Cell(1, 2, gap: 8) : tools, "my-samples", "My samples", () => OpenSamples(target), kits || _app.Patch.SoundOf(target) is null ? null : TargetColour(target), 15);
+        if (kits) _kit.Button(tools.Cell(0, 2, gap: 8), "save-kit", "Save this kit", AskKitName, Theme.Beat, 15);
+        int own = kits ? _userKits.Count : 0;
+        bool sampled = kits ? Enumerable.Range(0, Groove.DrumCount).Any(d => _app.Patch.SoundOf(d) is not null) : _app.Patch.SoundOf(target) is not null;
+        List(r, own + _tones.Length, (i, whole, seen) =>
+        {
+            if (i < own)
+            {
+                var kit = _userKits[i];
+                Row(whole, seen, $"kit:{i}", kit.Name, "Yours", kit.Matches(_app.Patch), () => _app.LoadKit(kit.Name),
+                    (_confirmDelete == kit.Name ? "Sure?" : "Delete", Theme.Danger, () => Delete(kit.Name, () => _app.Store.DeleteKit(kit.Name), FillKits)));
+                return;
+            }
+            var t = _tones[i - own];
+            Row(whole, seen, $"tone:{i - own}", t.Name, t.Note, !sampled && t.Matches(_app.Patch), () => { _app.Use(t); if (_toneTrack is >= 0 and < Groove.RowCount) _app.Strike(_toneTrack); });
+        });
+    }
 
     // ---- MIDI keyboards -------------------------------------------------------------------------------------
 
@@ -687,7 +706,7 @@ public sealed partial class PhoneApp
             bool held = _kit.IsHeld($"pad:{row}"), sample = row >= Groove.DrumCount;
             var c = sample ? Theme.Lines[0] : Theme.Beat;
             _kit.Box(cell, held ? c : Theme.Mix(Theme.Raised, c, 0.22f), 12);
-            _kit.Text(sample ? _app.Patch.Samples[row - Groove.DrumCount] ?? RowNames[row] : RowNames[row], cell.Inset(4, 0), 14, held ? Theme.Ink : Theme.Text, true);
+            _kit.Text(sample ? Named(_app.Patch.Samples[row - Groove.DrumCount]) ?? RowNames[row] : RowNames[row], cell.Inset(4, 0), 14, held ? Theme.Ink : Theme.Text, true);
             _kit.Zone(new($"pad:{row}", cell) { Down = f => _app.Strike(row, 1f - 0.6f * Math.Clamp((f.At.Y - cell.Top) / cell.Height, 0, 1)) });
         }
     }

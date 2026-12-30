@@ -53,7 +53,7 @@ internal sealed class ModernWindow : Game, IPhoneHost
         Window.KeyDown += (_, e) => OnKey(e.Key);
         Window.KeyUp += (_, e) => { _down.Remove(e.Key); if (NoteKeys.Of(e.Key) is >= 0 and var n) _ui!.NoteKey(n, false); };
         Window.TextInput += (_, e) => _ui!.Type(e.Character);
-        Window.FileDrop += (_, e) => AddSamples(e.Files);
+        Window.FileDrop += (_, e) => _ui!.Import(e.Files);
         _ui = new PhoneApp(app, this);
     }
 
@@ -80,23 +80,7 @@ internal sealed class ModernWindow : Game, IPhoneHost
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or PlatformNotSupportedException) { _app.Say($"Your files are in {_app.Store.Root}", 15); }
     }
 
-    /// <summary>WAV files dropped on the window become samples.</summary>
-    private void AddSamples(string[] files)
-    {
-        int added = 0;
-        _app.Try("add the sample", () =>
-        {
-            Directory.CreateDirectory(_app.Store.SamplesFolder);
-            foreach (string f in files.Where(f => f.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)))
-            {
-                string to = Path.Combine(_app.Store.SamplesFolder, Path.GetFileName(f));
-                if (File.Exists(to)) continue;
-                File.Copy(f, to);
-                added++;
-            }
-            _app.Say(added > 0 ? $"Added {added} sample{(added > 1 ? "s" : "")}. Load them on the Samples page" : "Drop WAV files that aren't in your samples yet");
-        });
-    }
+    public void PickSounds() => _app.Say("Drag WAV or AIFF files, a folder or a ZIP pack onto this window", 8);
 
     // ---- Drawing --------------------------------------------------------------------------------------------
 

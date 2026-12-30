@@ -16,7 +16,7 @@ public sealed partial class PhoneApp
     private void DrawSheet(SKRect screen, SKRect safe)
     {
         _kit.Canvas.DrawRect(screen, _kit.Fill(new(0, 0, 0, 150)));
-        _kit.Zone(new("shade", screen) { Tap = _ => Close() });
+        _kit.Zone(new("shade", screen) { Tap = _ => CloseSheet() });
         float width = Math.Min(screen.Width - safe.Left - safe.Right, _sheet == Sheet.Wave && _wide ? 860 : 520), top = safe.Top + 12, room = screen.Height - top - safe.Bottom;
         float height = Math.Min(room, _sheet switch
         {
@@ -25,6 +25,7 @@ public sealed partial class PhoneApp
             Sheet.Sync => 430,
             Sheet.Style => 640,
             Sheet.Triplet => 520,
+            Sheet.Edit => 600,
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
@@ -38,13 +39,13 @@ public sealed partial class PhoneApp
         _kit.Zone(new("sheet", r)); // stops taps reaching the shade
         r = r.Inset(16, 12);
         var head = r.CutTop(44);
-        _kit.IconButton(head.CutRight(44), "close", Icon.Close, Close);
+        _kit.IconButton(head.CutRight(44), "close", Icon.Close, CloseSheet);
         r.Top += 8;
         switch (_sheet)
         {
             case Sheet.More: Title(head, "More"); More(r); break;
             case Sheet.Presets: Title(head, "Presets"); Presets(r); break;
-            case Sheet.Samples: Title(head, $"Load sample {_sample + 1}"); Samples(r); break;
+            case Sheet.Samples: Title(head, _app.Engine.Mic is null ? "Samples" : "Recording"); SamplesSheet(r); break;
             case Sheet.Control: Title(head, _detailLabel); Control(r); break;
             case Sheet.Key: Title(head, _app.ActiveScale > 0 || _app.Get(ParamId.Scale) > 0 ? _app.KeyName : "Key"); KeySheet(r); break;
             case Sheet.Library: Title(head, "Drop in"); LibrarySheet(r); break;
@@ -60,14 +61,27 @@ public sealed partial class PhoneApp
             case Sheet.Blank: Title(head, "Blank slate"); BlankSheet(r); break;
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
+            case Sheet.Edit: Title(head, SampleName.Short(_edited?.Name ?? "")); EditorSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }
     }
 
+    private void CloseSheet() { if (_sheet == Sheet.Edit) LeaveEditor(); else Close(); }
+
     /// <summary>Every theme as a small picture of itself. Tapping one changes the app at once.</summary>
     private void ThemesSheet(SKRect r)
     {
-        int columns = r.Height < 300 ? 6 : r.Width > 400 ? 3 : 2, rows = (Look.All.Length + columns - 1) / columns;
+        if (Theme.Now.Trip != Trip.None)
+        {
+            bool moves = _app.Settings.ThemeMoves;
+            _kit.Button(r.CutBottom(38), "theme-moves", moves ? "The background moves" : "The background stands still", () =>
+            {
+                _app.Settings.ThemeMoves = !moves;
+                _app.Try("save settings", () => _app.Store.SaveSettings(_app.Settings));
+            }, moves ? Theme.Drone1 : null, 14);
+            r.Bottom -= 8;
+        }
+        int columns = r.Height < 300 ? 6 : r.Width > 400 ? 4 : 3, rows = (Look.All.Length + columns - 1) / columns;
         for (int i = 0; i < Look.All.Length; i++)
         {
             var look = Look.All[i];
@@ -75,14 +89,16 @@ public sealed partial class PhoneApp
             bool here = look == Theme.Now;
             float round = 12 * look.Round;
             void Piece(SKRect at, SKColor c, float corner) => _kit.Canvas.DrawRoundRect(at, corner, corner, _kit.Fill(c));
-            Piece(cell, look.Floor, round);
+            Piece(cell, look.Trip == Trip.None ? look.Floor : look.Swirl[1], round);
+            if (look.Trip != Trip.None) // a few of its bands
+                for (int k = 0; k < look.Swirl.Length; k++) _kit.Canvas.DrawRoundRect(cell.Inset(0.8f + k * 1.2f), round, round, _kit.Stroke(look.Swirl[k], 1.3f));
             var card = cell.Inset(5);
             Piece(card, look.Card, round * 0.7f);
             card = card.Inset(8, 5);
             var colours = card.CutBottom(Math.Min(14, card.Height * 0.3f));
             SKColor[] some = [look.Drone1, look.Drone2, look.Motion, look.Beat, look.Blue, look.Pink];
             for (int k = 0; k < some.Length; k++) Piece(colours.Cell(k, some.Length, gap: 3), some[k], 4 * look.Round);
-            if (card.Height > 42 && card.Width > 90) _kit.Text(look.About, card.CutBottom(card.Height * 0.44f), 12, look.Muted, align: -1);
+            if (card.Height > 42 && card.Width > 84) _kit.Text(look.About, card.CutBottom(card.Height * 0.44f), 12, look.Muted, align: -1);
             _kit.Text(look.Name, card, 15, look.Text, true, -1);
             _kit.Canvas.DrawRoundRect(cell.Inset(1), round, round, _kit.Stroke(here ? Theme.Drone1 : Theme.Line, here ? 3 : 1));
             _kit.Zone(new($"theme:{look.Name}", cell) { Tap = _ =>
@@ -136,9 +152,9 @@ public sealed partial class PhoneApp
     private void More(SKRect r)
     {
         var parts = _updates is null ? [r] : r.Share(false, 10, 1.95f, 1);
-        bool recording = _app.Engine.Recorder is not null, live = _app.Aux?.Enabled == true;
+        bool recording = _app.Engine.Recorder is not null, live = _app.Aux?.Enabled == true, low = parts[0].Height < 260;
         void Item(int i, string id, string text, Action tap, SKColor? on = null, bool close = true) =>
-            _kit.Button(parts[0].Cell(i % 2, 2, i / 2, Computer ? 6 : 5, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
+            _kit.Button(parts[0].Cell(i % (low ? 3 : 2), low ? 3 : 2, i / (low ? 3 : 2), low ? Computer ? 5 : 4 : Computer ? 7 : 6, 8), id, text, () => { if (close) Close(); tap(); }, on, 15);
         Item(0, "random", "Random sound", _app.Randomize);
         Item(1, "record", recording ? "Stop recording" : "Record", _app.ToggleRecording, recording ? Theme.Danger : null);
         Item(2, "save", "Save preset", AskSave);
@@ -154,6 +170,7 @@ public sealed partial class PhoneApp
                 else _host.AskToRunFreely();
             }, free ? null : Theme.Motion);
         if (_host.Wireless is { } wireless) Item(9, "sync", "Headphone sync", () => Open(Sheet.Sync), wireless ? Theme.Go : null);
+        Item(Computer ? 12 : 10, "samples", "My samples", () => OpenSamples(_target));
         if (Computer)
         {
             Item(11, "keyboard", "Keys and mouse", () => Open(Sheet.Keys));
@@ -190,13 +207,6 @@ public sealed partial class PhoneApp
         Open(Sheet.Presets);
     }
 
-    private void OpenSamples()
-    {
-        _samples = [.. _app.Store.Samples()];
-        if (_samples.Count == 0) { _app.Say("No samples yet. Grab records the last bar you heard"); return; }
-        Open(Sheet.Samples);
-    }
-
     /// <summary>A list you can fling.</summary>
     private void List(SKRect r, int count, Action<int, SKRect, SKRect> row)
     {
@@ -227,7 +237,7 @@ public sealed partial class PhoneApp
         var words = whole.Inset(12, 4);
         for (int i = buttons.Length - 1; i >= 0; i--)
         {
-            var b = words.CutRight(76);
+            var b = words.CutRight(whole.Width < 400 && buttons.Length > 1 ? 60 : 76);
             words.Right -= 4;
             var (text, color, action) = buttons[i];
             _kit.Text(text, b, 13, color ?? Theme.Text, true);
@@ -256,13 +266,6 @@ public sealed partial class PhoneApp
             else Row(whole, seen, $"preset:{i}", TitleCase(name), "Built in", here, () => With(_app.Load), morph);
         });
     }
-
-    private void Samples(SKRect r) => List(r, _samples.Count, (i, whole, seen) =>
-    {
-        string name = _samples[i];
-        Row(whole, seen, $"sample:{i}", name, "", _app.Patch.Samples[_sample] == name, () => { _app.SetSample(_sample, name); _app.Engine.Groove.Audition(Groove.DrumCount + _sample); },
-            (_confirmDelete == name ? "Sure?" : "Delete", Theme.Danger, () => Delete(name, () => _app.Store.DeleteSample(name), () => { Close(); OpenSamples(); })));
-    });
 
     /// <summary>The first tap asks, the second deletes.</summary>
     private void Delete(string name, Action delete, Action refresh)

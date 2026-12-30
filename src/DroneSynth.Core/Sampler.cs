@@ -1,71 +1,193 @@
+using System.Buffers.Binary;
+
 namespace DroneSynth.Core;
 
-/// <summary>A recorded sound: interleaved stereo.</summary>
+/// <summary>A recorded sound: interleaved stereo. The name has its pack in front, as in "Dusty Drums/Kick 01".</summary>
 public sealed record Sample(string Name, float[] Data, int Rate)
 {
     public int Frames => Data.Length / 2;
+    public float Seconds => Frames / (float)Rate;
+    /// <summary>The MIDI note it was recorded at, if the file tells. Only sure when it was set in this app; many programs just write middle C.</summary>
+    public int? Root { get; init; }
+    public bool RootSure { get; init; }
+    /// <summary>The part, in frames, that goes round while a note is held.</summary>
+    public int LoopStart { get; init; }
+    public int LoopEnd { get; init; }
+    public bool Loops => LoopEnd > LoopStart;
+    /// <summary>The file goes on for longer than is used.</summary>
+    public bool Cut { get; init; }
+    public float Peak { get { float p = 0; foreach (float v in Data) p = MathF.Max(p, MathF.Abs(v)); return p; } }
 }
 
-/// <summary>Reads and writes WAV files.</summary>
+/// <summary>Reads WAV and AIFF files, and writes WAV.</summary>
 public static class WavFile
 {
     public const int LongestSeconds = 30;
+    private const uint Mine = 0x44526E53; // says that the note was set here
 
+    /// <summary>24 bits, with the note and the loop where other samplers look for them too.</summary>
     public static void Write(string path, Sample s)
     {
         using var w = new BinaryWriter(File.Create(path));
-        int bytes = s.Data.Length * 2;
-        w.Write("RIFF"u8); w.Write(36 + bytes); w.Write("WAVEfmt "u8); w.Write(16);
-        w.Write((short)1); w.Write((short)2); w.Write(s.Rate); w.Write(s.Rate * 4); w.Write((short)4); w.Write((short)16);
+        bool notes = s.Root is not null || s.Loops;
+        int bytes = s.Data.Length * 3, extra = notes ? 8 + 36 + (s.Loops ? 24 : 0) : 0;
+        w.Write("RIFF"u8); w.Write(36 + bytes + extra); w.Write("WAVEfmt "u8); w.Write(16);
+        w.Write((short)1); w.Write((short)2); w.Write(s.Rate); w.Write(s.Rate * 6); w.Write((short)6); w.Write((short)24);
         w.Write("data"u8); w.Write(bytes);
-        foreach (float v in s.Data) w.Write((short)MathF.Round(Math.Clamp(v, -1f, 1f) * 32767f));
+        foreach (float v in s.Data)
+        {
+            int n = (int)MathF.Round(Math.Clamp(v, -1f, 1f) * 8388607f);
+            w.Write((byte)n); w.Write((byte)(n >> 8)); w.Write((byte)(n >> 16));
+        }
+        if (!notes) return;
+        w.Write("smpl"u8); w.Write(extra - 8);
+        w.Write(s.RootSure ? Mine : 0); w.Write(0); w.Write((int)(1e9 / s.Rate)); w.Write(s.Root ?? 60); w.Write(0); w.Write(0); w.Write(0); w.Write(s.Loops ? 1 : 0); w.Write(0);
+        if (s.Loops) { w.Write(0); w.Write(0); w.Write(s.LoopStart); w.Write(s.LoopEnd - 1); w.Write(0); w.Write(0); }
     }
 
-    /// <summary>Reads 8, 16, 24 or 32 bit PCM or 32 bit float, keeping the first 30 seconds.</summary>
+    /// <summary>Reads 8 to 32 bit whole numbers or 32 and 64 bit float, keeping the first 30 seconds.</summary>
     public static Sample Read(string path, string name)
     {
-        using var r = new BinaryReader(File.OpenRead(path));
-        long length = r.BaseStream.Length;
-        if (length < 12 || !r.ReadBytes(4).AsSpan().SequenceEqual("RIFF"u8)) throw new InvalidDataException("not a WAV file");
-        r.ReadInt32();
-        if (!r.ReadBytes(4).AsSpan().SequenceEqual("WAVE"u8)) throw new InvalidDataException("not a WAV file");
-        int format = 0, channels = 0, rate = 0, bits = 0;
-        while (r.BaseStream.Position + 8 <= length)
+        using var file = File.OpenRead(path);
+        return Read(file, name);
+    }
+
+    public static Sample Read(Stream from, string name)
+    {
+        using var r = new BinaryReader(from);
+        long length = from.Length;
+        var kind = length < 12 ? [] : r.ReadBytes(12);
+        if (kind.AsSpan(0, Math.Min(4, kind.Length)).SequenceEqual("FORM"u8)) return ReadAiff(r, name, length, kind.AsSpan(8).SequenceEqual("AIFC"u8));
+        if (kind.Length < 12 || !kind.AsSpan(0, 4).SequenceEqual("RIFF"u8) || !kind.AsSpan(8).SequenceEqual("WAVE"u8)) throw new InvalidDataException("not a WAV file");
+        int format = 0, channels = 0, rate = 0, bits = 0, root = 0, loopFrom = 0, loopTo = 0;
+        long data = -1, bytes = 0;
+        bool mine = false;
+        while (from.Position + 8 <= length)
         {
             var id = r.ReadBytes(4);
-            long size = r.ReadUInt32(), next = r.BaseStream.Position + size + (size & 1);
-            if (id.AsSpan().SequenceEqual("fmt "u8) && size >= 16)
+            long size = r.ReadUInt32(), at = from.Position, next = at + size + (size & 1);
+            if (id.AsSpan().SequenceEqual("fmt "u8) && size >= 16 && at + 16 <= length)
             {
                 format = r.ReadUInt16(); channels = r.ReadUInt16(); rate = r.ReadInt32(); r.ReadInt32(); r.ReadUInt16(); bits = r.ReadUInt16();
-                if (format == 0xFFFE && size >= 26) { r.ReadBytes(8); format = r.ReadUInt16(); } // extensible: the real format follows
+                if (format == 0xFFFE && size >= 26 && at + 26 <= length) { r.ReadBytes(8); format = r.ReadUInt16(); } // extensible: the real format follows
             }
-            else if (id.AsSpan().SequenceEqual("data"u8))
+            else if (id.AsSpan().SequenceEqual("data"u8) && data < 0) (data, bytes) = (at, Math.Min(size, length - at));
+            else if (id.AsSpan().SequenceEqual("smpl"u8) && size >= 36 && at + 36 <= length)
             {
-                bool known = (format == 1 && bits is 8 or 16 or 24 or 32) || (format == 3 && bits == 32);
-                if (!known || channels is < 1 or > 32 || rate is < 1000 or > 400000) throw new InvalidDataException("this kind of WAV isn't supported");
-                int width = bits / 8;
-                long frames = Math.Min(Math.Min(size, length - r.BaseStream.Position) / (width * channels), (long)rate * LongestSeconds);
-                var raw = r.ReadBytes((int)(frames * width * channels));
-                var data = new float[frames * 2];
-                for (int i = 0; i < frames; i++)
-                    for (int c = 0; c < 2; c++)
-                    {
-                        int at = (i * channels + Math.Min(c, channels - 1)) * width;
-                        float v = (format, bits) switch
-                        {
-                            (3, _) => BitConverter.ToSingle(raw, at),
-                            (_, 8) => (raw[at] - 128) / 128f,
-                            (_, 16) => BitConverter.ToInt16(raw, at) / 32768f,
-                            (_, 24) => ((raw[at] << 8 | raw[at + 1] << 16 | raw[at + 2] << 24) >> 8) / 8388608f,
-                            _ => BitConverter.ToInt32(raw, at) / 2147483648f,
-                        };
-                        data[i * 2 + c] = float.IsFinite(v) ? Math.Clamp(v, -4f, 4f) : 0f;
-                    }
-                return new(name, data, rate);
+                mine = r.ReadUInt32() == Mine;
+                r.ReadBytes(8);
+                root = r.ReadInt32();
+                r.ReadBytes(12);
+                int loops = r.ReadInt32();
+                r.ReadInt32();
+                if (loops > 0 && size >= 60 && at + 60 <= length) { r.ReadBytes(8); (loopFrom, loopTo) = (r.ReadInt32(), r.ReadInt32()); }
             }
-            r.BaseStream.Position = Math.Min(next, length);
+            from.Position = Math.Min(next, length);
         }
-        throw new InvalidDataException("the file has no sound in it");
+        if (data < 0) throw new InvalidDataException("the file has no sound in it");
+        if (!((format == 1 && bits is 8 or 16 or 24 or 32) || (format == 3 && bits is 32 or 64))) throw new InvalidDataException("this kind of WAV isn't supported");
+        from.Position = data;
+        var s = Frames(r, name, bytes, channels, rate, bits, format == 3, false, bits == 8);
+        if (loopFrom >= 0 && loopTo > loopFrom && loopTo < s.Frames) s = s with { LoopStart = loopFrom, LoopEnd = loopTo + 1 };
+        return root is > 0 and < 128 ? s with { Root = root, RootSure = mine } : s;
+    }
+
+    private static Sample ReadAiff(BinaryReader r, string name, long length, bool packed)
+    {
+        uint Big() => BinaryPrimitives.ReadUInt32BigEndian(r.ReadBytes(4));
+        ushort Short() => BinaryPrimitives.ReadUInt16BigEndian(r.ReadBytes(2));
+        int channels = 0, rate = 0, bits = 0, root = 0;
+        long data = -1, bytes = 0;
+        bool real = false, small = false;
+        var from = r.BaseStream;
+        while (from.Position + 8 <= length)
+        {
+            var id = r.ReadBytes(4);
+            long size = Big(), at = from.Position, next = at + size + (size & 1);
+            if (id.AsSpan().SequenceEqual("COMM"u8) && size >= 18 && at + 18 <= length)
+            {
+                channels = Short(); Big(); bits = Short();
+                int power = Short() & 0x7FFF; // an 80 bit number
+                double hz = Big() * Math.Pow(2, power - 16383 - 31);
+                rate = hz is >= 1 and < 1e6 ? (int)Math.Round(hz) : 0;
+                Big();
+                if (packed && size >= 22 && at + 22 <= length)
+                {
+                    var how = r.ReadBytes(4);
+                    small = how.AsSpan().SequenceEqual("sowt"u8);
+                    real = how.AsSpan().SequenceEqual("fl32"u8) || how.AsSpan().SequenceEqual("FL32"u8);
+                    if (!small && !real && !how.AsSpan().SequenceEqual("NONE"u8)) throw new InvalidDataException("this kind of AIFF isn't supported");
+                }
+            }
+            else if (id.AsSpan().SequenceEqual("SSND"u8) && size >= 8 && at + 8 <= length) { long skip = Big(); Big(); (data, bytes) = (at + 8 + skip, Math.Min(size - 8 - skip, length - at - 8 - skip)); }
+            else if (id.AsSpan().SequenceEqual("INST"u8) && size >= 20 && at < length) root = r.ReadByte();
+            from.Position = Math.Min(next, length);
+        }
+        if (data < 0 || bytes < 0) throw new InvalidDataException("the file has no sound in it");
+        if (bits is not (8 or 16 or 24 or 32)) throw new InvalidDataException("this kind of AIFF isn't supported");
+        from.Position = data;
+        var s = Frames(r, name, bytes, channels, rate, bits, real, !small, false);
+        return root is > 0 and < 128 ? s with { Root = root } : s;
+    }
+
+    private static Sample Frames(BinaryReader r, string name, long bytes, int channels, int rate, int bits, bool real, bool big, bool shifted)
+    {
+        if (channels is < 1 or > 32 || rate is < 1000 or > 400000) throw new InvalidDataException("this kind of sound isn't supported");
+        int width = bits / 8;
+        long there = bytes / (width * channels), frames = Math.Min(there, (long)rate * LongestSeconds);
+        var raw = r.ReadBytes((int)(frames * width * channels));
+        frames = raw.Length / (width * channels);
+        if (frames == 0) throw new InvalidDataException("the file has no sound in it");
+        if (big) for (int i = 0; i + width <= raw.Length; i += width) raw.AsSpan(i, width).Reverse();
+        var data = new float[frames * 2];
+        for (int i = 0; i < frames; i++)
+            for (int c = 0; c < 2; c++)
+            {
+                int at = (i * channels + Math.Min(c, channels - 1)) * width;
+                float v = (real, bits) switch
+                {
+                    (true, 64) => (float)BitConverter.ToDouble(raw, at),
+                    (true, _) => BitConverter.ToSingle(raw, at),
+                    (_, 8) => shifted ? (raw[at] - 128) / 128f : (sbyte)raw[at] / 128f,
+                    (_, 16) => BitConverter.ToInt16(raw, at) / 32768f,
+                    (_, 24) => ((raw[at] << 8 | raw[at + 1] << 16 | raw[at + 2] << 24) >> 8) / 8388608f,
+                    _ => BitConverter.ToInt32(raw, at) / 2147483648f,
+                };
+                data[i * 2 + c] = float.IsFinite(v) ? Math.Clamp(v, -4f, 4f) : 0f;
+            }
+        return new(name, data, rate) { Cut = there > frames };
+    }
+}
+
+/// <summary>What the microphone hears, up to 30 seconds. It isn't played, so a phone's speaker can't start to howl.</summary>
+public sealed class MicTake
+{
+    private readonly float[] _data = new float[SynthEngine.SampleRate * WavFile.LongestSeconds];
+    private volatile int _count;
+    private float _level;
+    /// <summary>How loud it is just now.</summary>
+    public float Level => _level;
+    public float Seconds => _count / (float)SynthEngine.SampleRate;
+    public bool Full => _count == _data.Length;
+
+    internal void Write(ReadOnlySpan<float> mono)
+    {
+        int n = Math.Min(mono.Length, _data.Length - _count);
+        mono[..n].CopyTo(_data.AsSpan(_count));
+        float loud = _level * 0.9f;
+        foreach (float v in mono) loud = MathF.Max(loud, MathF.Abs(v));
+        _level = loud;
+        _count += n;
+    }
+
+    /// <summary>Null when nothing was heard.</summary>
+    public Sample? Finish(string name)
+    {
+        int n = _count;
+        if (n < SynthEngine.SampleRate / 20) return null;
+        var s = new Sample(name, new float[n * 2], SynthEngine.SampleRate);
+        for (int i = 0; i < n; i++) s.Data[i * 2] = s.Data[i * 2 + 1] = _data[i];
+        return s.Peak < 1e-4f ? null : s;
     }
 }
 
@@ -105,8 +227,8 @@ public sealed class LoopGrabber
     }
 }
 
-/// <summary>Four sample players.</summary>
-internal sealed class SamplePlayer(float sampleRate)
+/// <summary>Plays samples from beginning to end, one at a time in each slot.</summary>
+internal sealed class SamplePlayer(float sampleRate, int count)
 {
     private struct Voice
     {
@@ -116,11 +238,21 @@ internal sealed class SamplePlayer(float sampleRate)
         public int Age;
     }
 
-    private readonly Voice[] _v = new Voice[Groove.SampleCount];
-    private readonly Sample?[] _slots = new Sample?[Groove.SampleCount];
+    private readonly Voice[] _v = new Voice[count];
+    private readonly Sample?[] _slots = new Sample?[count];
     private readonly float _tailFall = MathF.Exp(-1f / (0.002f * sampleRate));
 
     public void Load(int slot, Sample? s) => Volatile.Write(ref _slots[slot], s);
+
+    public bool Has(int slot) => Volatile.Read(ref _slots[slot]) is not null;
+
+    /// <summary>Fades it away at once.</summary>
+    public void Stop(int slot)
+    {
+        ref var v = ref _v[slot];
+        if (v.Playing is null) return;
+        (v.TailL, v.TailR, v.Playing) = (v.LastL, v.LastR, null);
+    }
 
     public void Set(int slot, float level, float semitones, float decay)
     {

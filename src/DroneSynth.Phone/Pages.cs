@@ -38,6 +38,10 @@ public sealed partial class PhoneApp
         _kit.Button(new(right - 74, card.Top + 4, right, card.Top + 28), id, text, tap, on, 12);
     }
 
+    private static string? Named(string? sample) => sample is null ? null : SampleName.Short(sample);
+    /// <summary>Lights the Sounds button of an instrument that plays one of the user's samples.</summary>
+    private SKColor? Sampled(int track, SKColor c) => _app.Patch.SoundOf(track) is null ? null : c;
+
     // ---- Drones ---------------------------------------------------------------------------------------------
 
     private static readonly string[] LfoNames = ["LFO I", "LFO II"];
@@ -48,8 +52,10 @@ public sealed partial class PhoneApp
         ParamId P(ParamId first) => first + d * (ParamId.XWave2 - ParamId.XWave1);
         var cards = r.Share(_wide, 8, 1, d == 1 && !_wide ? 1.25f : 1);
 
-        var a = _kit.Card(cards[0], "Oscillator", c);
-        TitleButton(cards[0], "sounds", "Sounds", () => OpenTones(d == 0 ? "Drone I sounds" : "Drone II sounds", Tones.ForDrone(d)));
+        var a = _kit.Card(cards[0], cards[0].Width < 310 ? "" : "Oscillator", c);
+        bool on = _app.Get(ParamId.DroneOn1 + d) == 0;
+        TitleButton(cards[0], "drone-on", on ? "On" : "Off", () => _app.Cycle(ParamId.DroneOn1 + d), 2, on ? Theme.Go : Theme.Danger);
+        TitleButton(cards[0], "sounds", "Sounds", () => OpenTones(d == 0 ? "Drone I sounds" : "Drone II sounds", Tones.ForDrone(d), Core.Mix.Drones + d), on: Sampled(Core.Mix.Drones + d, c));
         TitleButton(cards[0], "wave", WaveLabel(d), () => OpenWave(d), 1, _app.WaveOf(d) > 0 ? c : null);
         var choices = a.CutBottom(54);
         a.Bottom -= 6;
@@ -85,7 +91,16 @@ public sealed partial class PhoneApp
     {
         var c = Theme.Drone1;
         var cards = r.Share(_wide, 8, 1, 1);
-        _kit.Knobs(_kit.Card(cards[0], "Levels", c), 3, c, (ParamId.PhonesVolume, "Volume"), (ParamId.MainOut, "Main level"), (ParamId.AuxLevel, "Live input"),
+        var levels = _kit.Card(cards[0], "Levels", c);
+        var switches = levels.CutBottom(36);
+        levels.Bottom -= 6;
+        for (int d = 0; d < 2; d++)
+        {
+            var id = ParamId.DroneOn1 + d;
+            bool on = _app.Get(id) == 0;
+            _kit.Button(switches.Cell(d, 2), id.ToString(), $"Drone {(d == 0 ? "I" : "II")} is {(on ? "on" : "off")}", () => _app.Cycle(id), on ? d == 0 ? Theme.Drone1 : Theme.Drone2 : null);
+        }
+        _kit.Knobs(levels, 3, c, (ParamId.PhonesVolume, "Volume"), (ParamId.MainOut, "Main level"), (ParamId.AuxLevel, "Live input"),
             (ParamId.Volume1, "Drone I"), (ParamId.Volume2, "Drone II"), (ParamId.DrumLevel, "Drums"));
         var b = _kit.Card(cards[1], "Effects and character", c);
         _kit.Choice(b.CutBottom(54), ParamId.Analog, "Sound", c);
@@ -388,7 +403,7 @@ public sealed partial class PhoneApp
             r.Top += 5;
             if (!samples)
             {
-                _kit.Button(row.CutRight(54), "kits", "Kits", () => OpenTones("Drum kits", Tones.Kits), c);
+                _kit.Button(row.CutRight(54), "kits", "Kits", () => OpenKits(), c);
                 row.Right -= 5;
                 _kit.Button(row.CutRight(row.Width > 300 ? 104 : 66), "style", _app.StyleOf(-1) == 0 ? "Style" : StyleName(-1), () => OpenStyles(-1), _app.StyleOf(-1) > 0 ? c : null, 12);
                 row.Right -= 5;
@@ -427,7 +442,7 @@ public sealed partial class PhoneApp
             bool here = d == row, off = _app.Get(Params.RowOn(d)) > 0;
             if (here) _kit.Box(cell, Theme.Raised, 8);
             var mute = cell.CutRight(columns > 1 ? 28 : 40);
-            string name = samples ? _app.Patch.Samples[i] ?? $"Sample {i + 1}" : Kit.Nice(Groove.DrumNames[d]);
+            string name = samples ? Named(_app.Patch.Samples[i]) ?? $"Sample {i + 1}" : Kit.Nice(Groove.DrumNames[d]);
             if (!samples) name = RowNames[d];
             var words = cell.CutLeft(columns > 1 ? 56 : 72).Inset(columns > 1 ? 5 : 8, 0);
             words.Right += 5;
@@ -447,15 +462,15 @@ public sealed partial class PhoneApp
             _kit.Zone(new($"mute:{d}", mute) { Tap = _ => _app.Cycle(Params.RowOn(d)) });
         }
 
-        var b = _kit.Card(edit, samples ? $"Sample {_sample + 1}: {_app.Patch.Samples[_sample] ?? "empty"}" : RowNames[row], c);
+        var b = _kit.Card(edit, samples ? $"Sample {_sample + 1}: {Named(_app.Patch.Samples[_sample]) ?? "empty"}" : RowNames[row], c);
         TitleButton(edit, "random-one", "Random", () => _app.NewDrum(row));
-        if (!samples) TitleButton(edit, "sounds", "Sounds", () => OpenTones($"{RowNames[row]} sounds", Tones.ForDrum(row), row), 1);
+        if (!samples) TitleButton(edit, "sounds", "Sounds", () => OpenTones($"{RowNames[row]} sounds", Tones.ForDrum(row), row), 1, Sampled(row, c));
         TitleButton(edit, "meter", MeterName(row), () => OpenMeter(row), samples ? 1 : 2, p.IsOwn(row) ? c : null);
         if (samples)
         {
             if (!_wide) { tools = b.CutTop(34); b.Top += 6; }
             _kit.Button(tools.Cell(0, 4), "grab", "Grab", () => _app.Grab(_sample), c);
-            _kit.Button(tools.Cell(1, 4), "load", "Load", OpenSamples);
+            _kit.Button(tools.Cell(1, 4), "load", "Load", () => OpenSamples(Groove.DrumCount + _sample));
             _kit.Button(tools.Cell(2, 4), "try", "Try it", () => _app.Engine.Groove.Audition(Groove.DrumCount + _sample));
             _kit.Button(tools.Cell(3, 4), "empty", "Empty", () => _app.SetSample(_sample, null));
         }
@@ -597,7 +612,7 @@ public sealed partial class PhoneApp
         bottom.Top += 17;
         bottom.Left += 6;
         _kit.Button(bottom.Cell(1, 3), "wave", WaveLabel(Waves.FirstLine + l), () => OpenWave(Waves.FirstLine + l), _app.WaveOf(Waves.FirstLine + l) > 0 ? c : null);
-        _kit.Button(bottom.Cell(0, 3), "sounds", "Sounds", () => OpenTones($"{Current.Tabs[l]} sounds", Tones.ForLine(l)));
+        _kit.Button(bottom.Cell(0, 3), "sounds", "Sounds", () => OpenTones($"{Current.Tabs[l]} sounds", Tones.ForLine(l), Core.Mix.Lines + l), Sampled(Core.Mix.Lines + l, c));
         _kit.Button(bottom.Cell(2, 3), "line-on", on ? "Line on" : "Line off", () => _app.Cycle(P(ParamId.LineOn1)), on ? c : null);
         _kit.Knobs(b, 5, c, (P(ParamId.LineWave1), "Shape"), (P(ParamId.LineCutoff1), "Cutoff"), (P(ParamId.LineReso1), "Resonance"), (P(ParamId.LineEnv1), "Envelope"), (P(ParamId.LineLevel1), "Level"),
             (P(ParamId.LineAttack1), "Attack"), (P(ParamId.LineDecay1), "Decay"), (P(ParamId.LineEcho1), "Echo"), (P(ParamId.LineReverb1), "Reverb"), (ParamId.EchoRepeats, "Repeats"));

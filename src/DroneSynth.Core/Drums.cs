@@ -63,6 +63,9 @@ internal sealed class DrumKit(float sampleRate)
         if (drum is Groove.Hat or Groove.Pedal) _d[Groove.OpenHat].Env = 0f; // closing the hat, by stick or foot, stops the open one
     }
 
+    /// <summary>Stops the open hat, for a closed one that is a sample.</summary>
+    public void Close() => _d[Groove.OpenHat].Env = 0f;
+
     /// <summary>Fills in this sample's output of every drum.</summary>
     public void Step(Span<float> left, Span<float> right)
     {

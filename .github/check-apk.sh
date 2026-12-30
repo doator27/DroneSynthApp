@@ -85,6 +85,48 @@ adb shell input keyevent BACK; sleep 8                               # keeps pla
 adb shell dumpsys activity services $app > check/service.txt
 adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 5
 shot 8-back
+# Samples: a pack through Android's file window, and an MP3 shared to the app
+python3 - <<'PY'
+import io, math, struct, wave, zipfile
+def tone(hz):
+    f = io.BytesIO()
+    with wave.open(f, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
+        w.writeframes(b''.join(struct.pack('<h', int(20000 * math.exp(-i / 4000) * math.sin(i * hz * 6.283 / 44100))) for i in range(22050)))
+    return f.getvalue()
+with zipfile.ZipFile('check/checkpack.zip', 'w') as z:
+    for name, hz in (('Kick 1', 60), ('Snare 1', 200), ('Closed Hat', 900)): z.writestr(f'Pack/{name}.wav', tone(hz))
+PY
+adb push check/checkpack.zip /sdcard/Download/checkpack.zip
+adb push .github/check-tone.mp3 /data/local/tmp/Shared.mp3; adb shell chmod 644 /data/local/tmp/Shared.mp3
+samples() { # what the log must say
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    adb logcat -d -s DroneSynth:I > check/samples.txt
+    grep -q "Samples: $1" check/samples.txt && return 0
+    sleep 2
+  done
+  echo "Samples weren't added, wanted $1:"; cat check/samples.txt; shot 8z-samples; exit 1
+}
+section 2; tap $((w / 2)) $((h * 252 / 1000)); shot 8b-samples            # the Samples tab, to be looked at
+tap $((w * 93 / 100)) $((h * 85 / 1000)); shot 8c-more
+tap $((w * 27 / 100)) $((h - 38 * dp / 160)); sleep 2; shot 8d-mysamples  # the last item, My samples
+tap $((w * 27 / 100)) $((h - 35 * dp / 160)); sleep 6; shot 8e-files       # Import
+found=
+for _ in 1 2 3 4; do
+  adb shell uiautomator dump /sdcard/files.xml >/dev/null || true; adb shell cat /sdcard/files.xml > check/files.xml || true
+  read -r x y found < <(python3 -c "
+import re
+m = re.search(r'text=\"checkpack[^\"]*\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', open('check/files.xml').read())
+a = [int(n) for n in m.groups()] if m else None
+print(*(((a[0] + a[2]) // 2, (a[1] + a[3]) // 2, 'yes') if a else (0, 0, '')))") || true
+  [ -n "$found" ] && break; sleep 3
+done
+[ -n "$found" ] || { echo "The pack isn't shown in the file window"; shot 8z-files; exit 1; }
+adb shell input tap $x $y; samples "0 loose, 3 in packs"; sleep 2; shot 8f-pack
+activity=$(adb shell cmd package resolve-activity --brief $app | tail -1 | tr -d '\r')
+adb shell am start -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM file:///data/local/tmp/Shared.mp3 -n $activity
+samples "1 loose, 3 in packs"; sleep 2; shot 8g-shared
+adb shell input keyevent BACK; sleep 2; infront || adb shell monkey -p $app -c android.intent.category.LAUNCHER 1; sleep 3; shot 8h-after
 # Endless music with the screen off: it must work ahead and never run dry
 section 5; tap $((w * 3 / 4)) $((h * 250 / 1000)); shot 9-endless
 tap $((w / 2)) $((h * 523 / 1000)); sleep 5; shot 9b-endless

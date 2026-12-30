@@ -375,6 +375,58 @@ public sealed class PhoneTests : IDisposable
     }
 
     [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)] [InlineData(1088, 680)]
+    public void SamplesAreImportedChosenEditedAndMadeIntoKits(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        var sheet = new[] { "sample:", "pack", "edit-", "root", "target", "import", "mic", "own-sound", "my-samples", "save-kit", "kit:" };
+        void AllThere() { foreach (var z in _ui.Touch.Zones.Where(z => sheet.Any(z.Id.StartsWith) && !z.Id.StartsWith("sample:") && !z.Id.StartsWith("pack:") && !z.Id.StartsWith("kit:"))) Assert.True(z.Area is { Width: >= 36, Height: >= 30 } && z.Area.Top >= 0 && z.Area.Bottom <= h, $"{z.Id}: {z.Area}"); }
+        var tone = new float[48000];
+        for (int i = 0; i < 24000; i++) tone[i * 2] = tone[i * 2 + 1] = 0.3f * MathF.Sin(i * 0.05f);
+        string folder = Path.Combine(_dir, "Dusty");
+        Directory.CreateDirectory(folder);
+        foreach (string n in new[] { "Kick 1", "Snare 1", "Pad C3" }) WavFile.Write(Path.Combine(folder, n + ".wav"), new(n, tone, 48000));
+
+        Go(2, 0); Tap("sounds"); AllThere(); Tap("my-samples"); AllThere(); Tap("import");
+        _ui.Import([folder]);
+        for (int i = 0; i < 200 && _ui.Touch.Zones.All(z => z.Id != "pack-kit"); i++) { Thread.Sleep(20); Frame(); }
+        AllThere();
+        Tap("sample:0"); // the one that suits the drum it was opened for comes first
+        Assert.Equal("Dusty/Kick 1", _app.Patch.SoundOf(Groove.Kick));
+        Tap("target+"); Tap("sample:0");
+        Assert.Equal("Dusty/Snare 1", _app.Patch.SoundOf(Groove.Snare));
+        Tap("own-sound");
+        Assert.Null(_app.Patch.SoundOf(Groove.Snare));
+        Tap("pack-kit");
+        Assert.NotNull(_app.Patch.SoundOf(Groove.Snare));
+
+        Tap("sample:0:0"); AllThere();
+        var wave = Area("wave-mark");
+        Assert.True(wave.Height > 40);
+        Drag(0, new(wave.Left + 14, wave.MidY), new(wave.Left + wave.Width / 4, wave.MidY));
+        Tap("edit-play"); Tap("edit-trim"); Tap("edit-loud"); Tap("root+"); Tap("edit-loop"); AllThere();
+        foreach (string id in new[] { "edit-in", "edit-out", "edit-reverse", "edit-silence", "edit-mark" }) Tap(id);
+        Tap("close");
+        Assert.Contains(_ui.Touch.Zones, z => z.Id == "edit-save"); // asks first
+        Tap("edit-save");
+        Assert.InRange(_app.Store.LoadSample("Dusty/Snare 1").Frames, 16000, 19500);
+        Assert.True(_app.Store.LoadSample("Dusty/Snare 1") is { RootSure: true, Loops: true });
+        _typed = "Mine/../x"; Tap("edit-new");
+        Assert.Contains("Dusty/Mine x", _app.Store.Samples("Dusty"));
+        Tap("close"); Tap("pack-back"); Tap("pack:0");
+        Assert.True(_ui.Back()); Frame();
+        Tap("pack:0:0"); Tap("pack:0:0");
+        Assert.Empty(_app.Store.Packs());
+        Tap("close");
+
+        Go(2, 0); Tap("kits"); AllThere(); _typed = "My kit"; Tap("save-kit"); Tap("tone:1"); Tap("kit:0");
+        Assert.Equal("Dusty/Kick 1", _app.Patch.SoundOf(Groove.Kick));
+        foreach (var (s, t) in new[] { (0, 0), (0, 1), (3, 0), (3, 2) }) { Go(s, t); Tap("sounds"); Tap("my-samples"); AllThere(); Tap("close"); }
+        Go(0, 1); Tap("drone-on"); Assert.Equal(1, _app.Get(ParamId.DroneOn2));
+        Go(0, 2); Tap("DroneOn2"); Assert.Equal(0, _app.Get(ParamId.DroneOn2));
+    }
+
+    [Theory]
     [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)]
     public void TripletsArePlacedByTapping(float w, float h)
     {
@@ -750,6 +802,14 @@ public sealed class PhoneTests : IDisposable
             Reads($"accent {i} on card", accents[i], l.Card, 4.5);
             Reads($"accent {i} on raised", accents[i], l.Raised, 3.5);
             Reads($"ink on accent {i}", l.Ink, accents[i], 4.5);
+        }
+        // A moving background, bare and through a card.
+        Assert.Equal(l.Trip != Trip.None, l.Swirl.Length >= 3);
+        foreach (var s in l.Swirl)
+        {
+            var through = Theme.Mix(s, l.Card, Look.PanelAlpha / 255f);
+            foreach (var on in new[] { s, through }) { Reads("text on the swirl", l.Text, on, 7); Reads("muted on the swirl", l.Muted, on, 4.5); }
+            foreach (var a in accents) { Reads("accent on the swirl", a, s, 3.5); Reads("accent through a card", a, through, 4.5); }
         }
     }
 

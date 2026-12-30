@@ -27,6 +27,12 @@ public sealed class SynthEngine
         public bool HighPass;
         public WaveFade Shape;
         public int Level;
+        /// <summary>A sample in place of the oscillator. The sub oscillator still goes along.</summary>
+        public Tuned? Source, Playing;
+        public double At, Move;
+        public float Now;
+        public float On = 1f;
+        public float Fade = 1f; // from one to the other
     }
 
     private readonly float[] _set = Params.Defaults(); // as the user has them
@@ -126,6 +132,32 @@ public sealed class SynthEngine
         Groove.SetGroove(p.Groove);
     }
 
+    // Controls of instruments that play samples, which endless music leaves as they are: its sounds are made for the oscillators.
+    private volatile int[] _kept = [];
+    private readonly bool[] _sampled = new bool[Core.Mix.Tracks];
+
+    /// <summary>A mixer track plays this sample, or with null its own sound.</summary>
+    /// <param name="root">The note it was recorded at.</param>
+    public void SetSound(int track, Sample? s, int root = 60)
+    {
+        if (track < Core.Groove.DrumCount) Groove.SetDrum(track, s);
+        else if (track < Core.Mix.Lines) Groove.SetSample(track - Core.Groove.DrumCount, s);
+        else if (track < Core.Mix.Drones) Groove.SetLine(track - Core.Mix.Lines, s is null ? null : new(s, root, false));
+        else Volatile.Write(ref _voices[track - Core.Mix.Drones].Source, s is null ? null : new(s, root, true));
+        _sampled[track] = s is not null;
+        var kept = new List<int>();
+        for (int d = 0; d < Core.Groove.DrumCount; d++) if (_sampled[d]) kept.AddRange([(int)ParamId.DrumTune1 + d, (int)ParamId.DrumDecay1 + d]);
+        for (int l = 0; l < Core.Groove.LineCount; l++)
+            if (_sampled[Core.Mix.Lines + l])
+                foreach (var id in new[] { ParamId.LineCutoff1, ParamId.LineReso1, ParamId.LineEnv1, ParamId.LineAttack1, ParamId.LineDecay1 }) kept.Add((int)id + l * Params.LineStride);
+        for (int d = 0; d < 2; d++) if (_sampled[Core.Mix.Drones + d]) kept.Add((int)ParamId.OscMix1 + d * (ParamId.XWave2 - ParamId.XWave1));
+        _kept = [.. kept];
+    }
+
+    /// <summary>What is being recorded from the microphone; meanwhile it isn't played.</summary>
+    public MicTake? Mic { get => _mic; set => _mic = value; }
+    private volatile MicTake? _mic;
+
     /// <summary>Note control in volts (1 V/oct). 0 V, middle C, leaves the PITCH knobs as set.</summary>
     public float KeyVolts { get => _keyVolts; set => _keyVolts = value; }
 
@@ -155,11 +187,13 @@ public sealed class SynthEngine
     public void Process(Span<float> output, ReadOnlySpan<float> aux = default)
     {
         int frames = output.Length / 2;
+        if (_mic is { } mic) { mic.Write(aux); aux = default; }
         for (int start = 0; start < frames; start += ControlBlock)
         {
             int n = Math.Min(ControlBlock, frames - start);
             Array.Copy(_set, _target, _set.Length);
             Endless.Apply(_target, (float)n / SampleRate);
+            foreach (int id in _kept) _target[id] = _set[id];
             _evolver.Apply(_target, Effective, (float)n / SampleRate);
             Groove.Prepare(_target);
             Block(output.Slice(start * 2, n * 2), aux.Length >= start + n ? aux.Slice(start, n) : default);
@@ -456,6 +490,15 @@ public sealed class SynthEngine
         v.Dt = hz / (SampleRate * Over);
         v.Shape.Update(Table((int)_target[(int)ParamId.WaveShape1 + i]), samples * (1f / (0.02f * SampleRate)));
         if (!v.Shape.Plain) v.Level = WaveTable.LevelFor(hz / SampleRate);
+        var source = Volatile.Read(ref v.Source);
+        if (!ReferenceEquals(source, v.Playing))
+        {
+            // Fades out what is there, changes over, and fades in again.
+            v.Fade -= samples / (0.02f * SampleRate);
+            if (v.Fade <= 0f) (v.Playing, v.At, v.Now, v.Fade) = (source, 0, 0f, 0f);
+        }
+        else v.Fade = MathF.Min(1f, v.Fade + samples / (0.02f * SampleRate));
+        if (v.Playing is not null) v.Move = v.Playing.Step(hz, SampleRate);
         v.X = Math.Clamp(Val(ParamId.XWave1) + (toWave ? oscLfo : 0f), 0f, 1f);
         v.Width = Math.Clamp(0.5f + cv[(int)Jack.Pwm1In + jack] * 0.125f, 0.05f, 0.95f);
         v.Mix = Val(ParamId.OscMix1);
@@ -472,7 +515,9 @@ public sealed class SynthEngine
 
         // Amplifier: clean to 3 o'clock (80% of travel), then up to 5x into saturation
         float vol = Val(ParamId.Volume1), clean = MathF.Min(vol / 0.8f, 1f);
-        v.Gain = clean * clean;
+        float on = On(ParamId.DroneOn1 + i) ? 0f : 1f, step = samples / (0.03f * SampleRate); // no click
+        v.On += Math.Clamp(on - v.On, -step, step);
+        v.Gain = clean * clean * v.Fade * v.On;
         v.Drive = vol > 0.8f ? 1f + (vol - 0.8f) * 20f : 1f;
     }
 
@@ -483,9 +528,14 @@ public sealed class SynthEngine
         float dt = v.Dt, wave = v.X, width = v.Width, mix = v.Mix, g = v.G, k = v.K, gain = v.Gain, drive = v.Drive, hiss = analog ? 0.0015f : 1e-6f;
         int sub = v.Sub;
         bool high = v.HighPass, plain = v.Shape.Plain;
+        float sound = v.Now;
+        var sample = v.Playing;
+        if (sample is not null) v.Now = sample.Read(ref v.At, v.Move * steps / Over);
+        float rise = (v.Now - sound) / steps; // straight between its points, as it has fewer than the oscillators
         for (int i = 0; i < steps; i++)
         {
-            float x = (plain ? osc.Step(dt, wave, width, mix, sub, sync) : osc.Step(dt, wave, width, mix, sub, sync, v.Shape, v.Level)) + noise.Next() * hiss;
+            float x = sample is not null ? (sound += rise) * (1f - mix) + (mix > 0f ? osc.Step(dt, wave, width, 1f, sub, sync) * mix : 0f) + noise.Next() * hiss
+                : (plain ? osc.Step(dt, wave, width, mix, sub, sync) : osc.Step(dt, wave, width, mix, sub, sync, v.Shape, v.Level)) + noise.Next() * hiss;
             if (analog) x = 1.3f * Fast.Tanh(x / 1.3f);
             x = filter.Step(x, g, k, high, analog);
             // Blends in the saturated path over the first part of the drive range.

@@ -7,15 +7,19 @@ namespace DroneSynth.Phone;
 /// bottom, and Round makes every corner sharper or softer.
 /// </summary>
 public sealed record Look(string Name, string About, SKColor Back, SKColor Floor, SKColor Card, SKColor Raised, SKColor Line, SKColor Text, SKColor Muted, SKColor Ink,
-    SKColor Drone1, SKColor Drone2, SKColor Motion, SKColor Beat, SKColor Blue, SKColor Pink, SKColor Lime, SKColor Danger, SKColor Go, float Round = 1, bool Light = false)
+    SKColor Drone1, SKColor Drone2, SKColor Motion, SKColor Beat, SKColor Blue, SKColor Pink, SKColor Lime, SKColor Danger, SKColor Go, float Round = 1, bool Light = false, Trip Trip = Trip.None)
 {
+    /// <summary>The colours of a moving background, which shows between the cards and a little through them.</summary>
+    public SKColor[] Swirl { get; private init; } = [];
+    public SKColor Panel { get; } = Trip == Trip.None ? Card : Card.WithAlpha(PanelAlpha);
+    public const byte PanelAlpha = 150;
     public SKColor[] Lines { get; } = [Blue, Pink, Lime];
     public SKColor[] Groups { get; } = [Drone1, Beat, Motion, Blue, Pink, Drone2];
 
-    private static Look Of(string name, string about, string colours, float round = 1, bool light = false)
+    private static Look Of(string name, string about, string colours, float round = 1, bool light = false, Trip trip = Trip.None, string swirl = "")
     {
         var c = colours.Split(' ').Select(SKColor.Parse).ToArray();
-        return new(name, about, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15], c[16], round, light);
+        return new(name, about, c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[14], c[15], c[16], round, light, trip) { Swirl = [.. swirl.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(SKColor.Parse)] };
     }
 
     /// <summary>The first is the one the app starts with.</summary>
@@ -34,6 +38,12 @@ public sealed record Look(string Name, string About, SKColor Back, SKColor Floor
         Of("Daylight", "For bright rooms", "E9EDF3 DDE4EE FFFFFF E4E9F1 BFC9D8 141922 525D70 FFFFFF 00706A 6440CC 7F5800 B53A0A 0F5BB0 B4145A 436800 BE2222 17733A", 1, true),
         Of("Paper", "Ink on cream",       "EADFC8 DFD0B2 FBF6EA EADFC8 C8B894 2A2012 64543A FFFCF4 1A685C 65449A 7E5200 9E3C14 24578F 9E2F58 4C5E12 A8211A 27652E", 0.4f, true),
         Of("Candy", "Soft and sweet",     "FFDCEC DCD8FF FFF8FC F9DFED E2B2CD 3A1230 784466 FFFFFF 006A72 7438C8 825000 B4380C 1B59BA BE1467 476600 B81F36 15703C", 1.6f, true),
+        Of("Liquid Light", "Oil on glass", "2A0A3C 0A2A48 170A26 2A1642 4B2C6C FFF2FF CDB4E4 12041E 2EF2D0 D09CFF FFE04A FF8E4E 66C4FF FF74CC B2F64E FF7088 54EE92", 1.5f, false, Trip.Oil, "5A0A62 14206E 004A52 6A1430"),
+        Of("Acid", "Loud and green",      "061A04 1C0628 0B120C 1A2820 32503C F6FFE8 A9CC9E 041004 B6FF2E FF8CF4 FFEC2E FF984C 5CD8FF FF7EC6 8EFF66 FF7474 3CFFA0", 0.8f, false, Trip.Waves, "0C4A0E 3E0A58 004848 4A3E00"),
+        Of("Mushroom", "Forest floor",    "2E0A08 0C2420 1E0F0C 35201A 5C3A30 FFF3E4 DAB89E 180804 FF9E66 E0A4FF FFD65C FF8468 7CD4E8 FF9CB4 BEE070 FF7C6C 80E49A", 1.6f, false, Trip.Rings, "6A1812 1C3A20 5A3408 0E3E46"),
+        Of("Kaleidoscope", "Cut jewels",  "0A1040 3A0830 0E1026 1E2244 383E70 F2F4FF B4BCE8 080A1C 4EE6F2 BCA0FF FFD84E FF8E5E 72BCFF FF80BA B4EC62 FF7480 56EAA0", 0.3f, false, Trip.Kaleidoscope, "0A2A78 5E0A50 005048 5E1E06"),
+        Of("Blacklight", "Glowing poster", "0C0028 1C0040 0A0616 1C1234 3A2866 F6F0FF B4A2E0 08020F 1CFFD2 C890FF F6FF3A FF9340 54C6FF FF66D8 9CFF3E FF6A86 3AFF92", 1f, false, Trip.Rings, "1A0466 5C0070 00305C 3C0090"),
+        Of("Tie-dye", "Summer of love",   "FFE0A8 BDF0EA FFFBF2 FBEBDC E2C8AC 33142C 6C405E FFFFFF 006C66 7636C4 7A5000 AC380E 1C5CB4 B4185E 436400 B41E34 146A3A", 1.4f, true, Trip.Spiral, "FFD98C FFC2D2 C6E4FF CDF2C0"),
     ];
     /// <summary>What the visualizer is drawn with on a light theme, where it is a dark screen.</summary>
     internal static readonly Look Screen = All[0];
@@ -48,6 +58,8 @@ public static class Theme
 
     public static SKColor Back => Now.Back;
     public static SKColor Card => Now.Card;
+    /// <summary>What cards and bars on the page are filled with: Card, slightly see-through where the background moves.</summary>
+    public static SKColor Panel => Now.Panel;
     public static SKColor Raised => Now.Raised;
     public static SKColor Line => Now.Line;
     public static SKColor Text => Now.Text;

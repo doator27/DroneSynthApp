@@ -7,7 +7,8 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
 {
     private const float Rate = SynthEngine.SampleRate;
     private readonly DrumKit _drums = new(Rate);
-    private readonly SamplePlayer _samples = new(Rate);
+    private readonly SamplePlayer _samples = new(Rate, Groove.SampleCount), _own = new(Rate, Groove.DrumCount), _preview = new(Rate, 1); // the sampler, drums that play samples, and trying one out
+    private readonly float[] _ownLeft = new float[Groove.DrumCount], _ownRight = new float[Groove.DrumCount], _tryLeft = new float[1], _tryRight = new float[1];
     private readonly SynthLine[] _lines = [new(Rate), new(Rate), new(Rate)];
     private readonly Delay _echo = new(Rate);
     private readonly Reverb _reverb = new(Rate);
@@ -62,6 +63,15 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
     internal void SetGroove(Groove g) => _groove = g;
     /// <summary>Puts a sound in a sampler slot, or empties it.</summary>
     public void SetSample(int slot, Sample? s) => _samples.Load(slot, s);
+    /// <summary>A drum plays this in place of its own sound; null gives that back.</summary>
+    internal void SetDrum(int drum, Sample? s) => _own.Load(drum, s);
+    internal void SetLine(int line, Tuned? s) => _lines[line].Source = s;
+
+    private Sample? _try;
+    private volatile bool _trying;
+    /// <summary>Plays a sample by itself, past the mixer, or with null stops it.</summary>
+    public void Try(Sample? s) { Volatile.Write(ref _try, s); _trying = true; }
+    private bool _tryOn;
 
     // ---- Played keys and arpeggiator: requests come from other threads through the queue ----
     private readonly record struct Request(int Line, int Note, bool On, float Velocity = SynthLine.Normal, int Row = -1, bool Live = false);
@@ -172,7 +182,10 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         (_scale, _root) = (Scales.Active(p), (int)V(ParamId.ScaleRoot));
         foreach (var synth in _lines) synth.Tuning = Scales.Tuning(_scale, _root);
         for (int d = 0; d < Groove.DrumCount; d++)
+        {
             _drums.Set(d, V(ParamId.DrumLevel1 + d), V(ParamId.DrumTune1 + d), V(ParamId.DrumDecay1 + d), (int)V(ParamId.DrumSound1 + d));
+            _own.Set(d, V(ParamId.DrumLevel1 + d), Params.SampleSemitones(V(ParamId.DrumTune1 + d)), V(ParamId.DrumDecay1 + d));
+        }
         for (int l = 0; l < Groove.LineCount; l++)
         {
             float L(ParamId first) => p[(int)first + l * Params.LineStride];
@@ -226,6 +239,19 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         Mixer.Add(Mix.Drones + 1, drone2.L * gain, drone2.R * gain);
 
         var (left, right, echo, room) = Mixer.Finish();
+        if (_trying)
+        {
+            _trying = false;
+            _preview.Set(0, 0.8f, 0f, 1f);
+            _preview.Load(0, Volatile.Read(ref _try));
+            if (_preview.Has(0)) _preview.Trigger(0, 1f); else _preview.Stop(0);
+            _tryOn = true;
+        }
+        if (_tryOn)
+        {
+            _preview.Step(_tryLeft, _tryRight);
+            (left, right) = (left + _tryLeft[0], right + _tryRight[0]);
+        }
         if (Fast.Abs(echo) + Fast.Abs(room) > 1e-6f) _dry = 0;
         if (_dry > Rate * 3) return (left, right); // nothing in the effects
         float wet = _echo.Step(echo, _echoSeconds, _repeats, false);
@@ -254,6 +280,8 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         Mixer.Begin(_duck);
         float loud = 0f;
         _drums.Step(_left, _right);
+        _own.Step(_ownLeft, _ownRight);
+        for (int d = 0; d < Groove.DrumCount; d++) { _left[d] += _ownLeft[d]; _right[d] += _ownRight[d]; }
         _samples.Step(_left.AsSpan(Groove.DrumCount), _right.AsSpan(Groove.DrumCount));
         for (int d = 0; d < Groove.RowCount; d++)
         {
@@ -312,7 +340,11 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         if (row == Groove.Kick) _duck = 1f; // a silenced kick still pumps the drones
         Mixer.Hit(row);
         if (row >= Groove.DrumCount) _samples.Trigger(row - Groove.DrumCount, velocity);
-        else if (p[(int)ParamId.DrumOn1 + row] < 0.5f) _drums.Trigger(row, velocity);
+        else if (p[(int)ParamId.DrumOn1 + row] < 0.5f)
+        {
+            if (row is Groove.Hat or Groove.Pedal) { _drums.Close(); _own.Stop(Groove.OpenHat); }
+            if (_own.Has(row)) _own.Trigger(row, velocity); else _drums.Trigger(row, velocity);
+        }
     }
 
     /// <summary>Plays the drums on this 64th, and ends and starts the lines' notes.</summary>
@@ -548,6 +580,8 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
     {
         _drums.Reset();
         _samples.Reset();
+        _own.Reset();
+        _preview.Reset();
         foreach (var l in _lines) l.Reset();
         _echo.Reset();
         _reverb.Clear();

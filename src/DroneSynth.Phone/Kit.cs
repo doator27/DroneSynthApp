@@ -62,7 +62,7 @@ public sealed class Kit(Controller app, TouchInput touch)
     /// <summary>A panel with an optional heading. Returns the space inside.</summary>
     public SKRect Card(SKRect r, string? title = null, SKColor? accent = null)
     {
-        Box(r, Theme.Card, 14);
+        Box(r, Theme.Panel, 14);
         var inside = r.Inset(10, 8);
         if (title is null) return inside;
         var head = inside.CutTop(18);

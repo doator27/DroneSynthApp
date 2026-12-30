@@ -17,6 +17,8 @@ public sealed class AppSettings
     public int HeadphoneDelay { get; set; }
     /// <summary>The colours of the modern interface, by name.</summary>
     public string Theme { get; set; } = "Midnight";
+    /// <summary>The background of the psychedelic themes moves.</summary>
+    public bool ThemeMoves { get; set; } = true;
     /// <summary>Phone: the chosen visualizer, and whether they take turns.</summary>
     public string Visualizer { get; set; } = "Wave";
     public bool VisualizerChanges { get; set; }
@@ -67,21 +69,70 @@ public sealed class PresetStore(string root)
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
-    public IReadOnlyList<string> Samples() => Directory.Exists(SamplesFolder)
-        ? Directory.GetFiles(SamplesFolder).Where(f => Path.GetExtension(f).Equals(".wav", StringComparison.OrdinalIgnoreCase))
-            .Select(f => Path.GetFileNameWithoutExtension(f)!).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
+    /// <summary>Single samples, or those of a pack, with the pack in front of each name.</summary>
+    public IReadOnlyList<string> Samples(string pack = "")
+    {
+        string folder = pack.Length == 0 ? SamplesFolder : PackFolder(pack);
+        return Directory.Exists(folder)
+            ? Directory.GetFiles(folder).Where(f => Path.GetExtension(f).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+                .Select(f => (pack.Length == 0 ? "" : pack + "/") + Path.GetFileNameWithoutExtension(f)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
+    }
+
+    /// <summary>The packs, and how many samples each has.</summary>
+    public IReadOnlyList<(string Name, int Count)> Packs() => Directory.Exists(SamplesFolder)
+        ? Directory.GetDirectories(SamplesFolder).Select(d => Path.GetFileName(d)!).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Select(n => (n, Samples(n).Count)).ToList()
         : [];
+
+    private string PackFolder(string pack) => pack is "." or ".." || pack.AsSpan().ContainsAny("/\\:") ? throw new ArgumentException("That isn't the name of a pack") : Path.Combine(SamplesFolder, pack);
+    public void DeletePack(string pack) => Directory.Delete(PackFolder(pack), true);
+
+    /// <summary>Where a new sample goes. Its name has to be clean, apart from the pack in front.</summary>
+    public string NewSampleFile(string name)
+    {
+        string own = SampleName.Short(name), pack = SampleName.PackOf(name);
+        if (own.Length == 0 || SampleName.Clean(own) != own || (pack.Length > 0 && !Directory.Exists(PackFolder(pack)) && SampleName.Clean(pack) != pack)) throw new ArgumentException("A sample needs a simple name");
+        return Path.Combine(pack.Length > 0 ? PackFolder(pack) : SamplesFolder, own + ".wav");
+    }
     /// <summary>Finds a sample by the name listed in the folder, so a preset can't point at files elsewhere.</summary>
-    private string SampleFile(string name) => Directory.Exists(SamplesFolder)
-        && Directory.GetFiles(SamplesFolder).FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == name
+    private string SampleFile(string name) => (SampleName.PackOf(name) is { Length: > 0 } pack ? PackFolder(pack) : SamplesFolder) is var folder && Directory.Exists(folder)
+        && Directory.GetFiles(folder).FirstOrDefault(f => Path.GetFileNameWithoutExtension(f) == SampleName.Short(name)
             && Path.GetExtension(f).Equals(".wav", StringComparison.OrdinalIgnoreCase)) is { } file ? file : throw new FileNotFoundException($"{name} isn't in the samples folder");
     public Sample LoadSample(string name) => WavFile.Read(SampleFile(name), name);
     public void DeleteSample(string name) => File.Delete(SampleFile(name));
     public void SaveSample(Sample s)
     {
-        if (CleanName(s.Name) != s.Name || s.Name.Length == 0) throw new ArgumentException("A sample needs a simple name");
-        Directory.CreateDirectory(SamplesFolder);
-        WavFile.Write(Path.Combine(SamplesFolder, s.Name + ".wav"), s);
+        string to = Has(s.Name) ? SampleFile(s.Name) : NewSampleFile(s.Name);
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        WavFile.Write(to + ".tmp", s);
+        File.Move(to + ".tmp", to, true);
+    }
+    public bool Has(string sample) => Samples(SampleName.PackOf(sample)).Contains(sample);
+    /// <summary>A name like this one that isn't taken.</summary>
+    public string FreeName(string name)
+    {
+        var taken = Samples(SampleName.PackOf(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string free = name;
+        for (int i = 2; taken.Contains(free); i++) free = $"{name} {i}";
+        return free;
+    }
+
+    private string KitFolder => Path.Combine(Root, "kits");
+    private string KitFile(string name) => Path.Combine(KitFolder, $"{CleanName(name)}.json");
+    public IReadOnlyList<string> Kits() => Directory.Exists(KitFolder)
+        ? Directory.GetFiles(KitFolder, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList()
+        : [];
+    public bool KitExists(string name) => File.Exists(KitFile(name));
+    public UserKit LoadKit(string name)
+    {
+        var kit = JsonSerializer.Deserialize<UserKit>(File.ReadAllText(KitFile(name))) ?? throw new JsonException("The kit is empty");
+        return new(name, kit.Values ?? [], kit.Sounds ?? []);
+    }
+    public void DeleteKit(string name) => File.Delete(KitFile(name));
+    public void SaveKit(UserKit kit)
+    {
+        if (CleanName(kit.Name).Length == 0) throw new ArgumentException("A kit needs a name");
+        WriteSafely(KitFile(kit.Name), JsonSerializer.Serialize(kit));
     }
 
     private string ClipFolder => Path.Combine(Root, "clips");

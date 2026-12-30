@@ -17,6 +17,7 @@ namespace DroneSynth.Android;
     Theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation
         | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.Density)]
+[IntentFilter([Intent.ActionSend, Intent.ActionSendMultiple], Categories = [Intent.CategoryDefault], DataMimeTypes = ["audio/*", "application/zip", "application/x-zip-compressed", "application/ogg"], Label = "Add to samples")]
 public class MainActivity : Activity, IPhoneHost
 {
     /// <summary>The running synth, for the playback service.</summary>
@@ -78,6 +79,76 @@ public class MainActivity : Activity, IPhoneHost
         _view.Touch += (_, e) => { if (e.Event is { } touch) OnTouch(touch); e.Handled = true; };
         SetContentView(_view);
         Tick();
+        if (state is null) TakeShared(Intent);
+    }
+
+    // ---- Samples --------------------------------------------------------------------------------------------
+
+    private const int PickRequest = 7;
+
+    /// <summary>Android's own file window. It shows everything, as packs and sounds are often not marked as what they are.</summary>
+    public void PickSounds() => RunOnUiThread(() =>
+    {
+        var ask = new Intent(Intent.ActionOpenDocument);
+        ask.AddCategory(Intent.CategoryOpenable);
+        ask.SetType("*/*");
+        ask.PutExtra(Intent.ExtraAllowMultiple, true);
+        if (_app?.Store.Packs().Any() != true) // the first time, where a bought pack will be
+            ask.PutExtra(DocumentsContract.ExtraInitialUri, DocumentsContract.BuildDocumentUri("com.android.externalstorage.documents", "primary:Download"));
+        try { StartActivityForResult(ask, PickRequest); }
+        catch (ActivityNotFoundException) { _app?.Say("This phone has no file window. Share the files to Drone Synth from another app instead", 10); }
+    });
+
+    public Sample? Decode(string path) => SoundFiles.Decode(path);
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode != PickRequest || resultCode != Result.Ok || data is null) return;
+        var picked = new List<global::Android.Net.Uri>();
+        if (data.ClipData is { } many) for (int i = 0; i < many.ItemCount; i++) { if (many.GetItemAt(i)?.Uri is { } uri) picked.Add(uri); }
+        else if (data.Data is { } one) picked.Add(one);
+        Take(picked);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        TakeShared(intent);
+    }
+
+    /// <summary>Sounds shared to the app from another one.</summary>
+    private void TakeShared(Intent? intent)
+    {
+        if (intent?.Action is not (Intent.ActionSend or Intent.ActionSendMultiple)) return;
+#pragma warning disable CA1422 // the typed versions need Android 13
+        List<global::Android.Net.Uri> given = intent.Action == Intent.ActionSend
+            ? intent.GetParcelableExtra(Intent.ExtraStream) is global::Android.Net.Uri one ? [one] : []
+            : [.. (intent.GetParcelableArrayListExtra(Intent.ExtraStream) ?? new List<object>()).OfType<global::Android.Net.Uri>()];
+#pragma warning restore CA1422
+        intent.SetAction(null); // once is enough, also when the window is made again
+        Take(given);
+    }
+
+    private void Take(List<global::Android.Net.Uri> uris)
+    {
+        if (uris.Count == 0 || _phone is not { } phone) return;
+        _app?.Say("Reading the files…", 30);
+        string folder = Path.Combine(CacheDir!.AbsolutePath, "picked", Guid.NewGuid().ToString("N"));
+        void Clean()
+        {
+            try { Directory.Delete(folder, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            global::Android.Util.Log.Info("DroneSynth", $"Samples: {_app?.Store.Samples().Count()} loose, {_app?.Store.Packs().Sum(p => p.Count)} in packs"); // for the automatic check
+        }
+        Task.Run(() =>
+        {
+            try { phone.Import([.. uris.Select(u => SoundFiles.Copy(ContentResolver!, u, folder))], Clean); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Java.Lang.Exception)
+            {
+                Clean();
+                _app?.Say($"Couldn't read the files: {e.Message}", 10);
+            }
+        });
     }
 
     private void Paint(SKCanvas canvas, int width, int height)
@@ -300,7 +371,7 @@ public class MainActivity : Activity, IPhoneHost
             if (on && activity.CheckSelfPermission(mic) != Permission.Granted)
             {
                 activity.RunOnUiThread(() => activity.RequestPermissions([mic], 1));
-                return "Allow the microphone, then tap Live input again";
+                return "Allow the microphone, then tap it again";
             }
             return inner.SetEnabled(on);
         }

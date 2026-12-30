@@ -66,14 +66,15 @@ The app can only see releases while the repository is public.
 ## Controls
 
 **Themes** (three dots > Themes) changes the colours of the whole app: Midnight, Black, Synthwave, Terminal, Ember, Ocean, Forest, Arctic, Contrast,
-Daylight, Paper and Candy. The choice is remembered. The classic panel keeps its own look.
+Daylight, Paper and Candy, and six psychedelic ones whose background moves slowly: Liquid Light, Acid, Mushroom, Kaleidoscope, Blacklight and Tie-dye.
+A switch at the bottom of the same window makes it stand still. The choice is remembered. The classic panel keeps its own look.
 
 ### On a computer
 
 The same pages as on the phone, down the left side; everything under [On a phone](#on-a-phone) works here with the mouse. F1 lists all keys.
 
 - **Mouse:** drag a knob, or turn it with the wheel (Shift = fine). Click it once to type a value. Double-click resets it; right-click opens fine control and MIDI linking. In the piano roll,
-  right-click removes a note, the wheel moves up and down and Shift+wheel sideways. Drop WAV files on the window to add them to your samples.
+  right-click removes a note, the wheel moves up and down and Shift+wheel sideways. Drop sound files, folders or ZIP packs on the window to add them to your samples.
 - **Keyboard:** Z-M and Q-P play notes, `[` `]` change octave, Space plays and stops. Ctrl+1-8 go to a page, Tab to the next tab. Arrows choose a control, +/- and
   PgUp/PgDn turn it, Enter presses it, Del resets it. Ctrl+Z undo, Ctrl+S save, F10 visualizer, F11 full screen, Ctrl and +/- make everything larger or smaller.
 - **Classic panel:** three dots > Classic panel, or Ctrl+L. Ctrl+L goes back. The sound stops for a moment while it changes. It has the DS-2 panel, drums, lines,
@@ -205,6 +206,23 @@ The **Mix** button on a phone has three pages. Each preset remembers its own gro
 - **Faders**: up to six groups, each with a level, a meter, mute and solo. Double-tap a fader for 0 dB. Tap a group's name to open its effects.
 - **Effects**: pan, random pan (every hit or note lands somewhere new; drones wander), a filter sweep (left takes away highs, right takes away lows), delay and reverb amounts, drive, and pump (ducks the group on each kick, except the kick itself). One tempo-synced delay and one reverb are shared by every group. The drones also keep their own delay and reverb from the Drones pages.
 - **Groups**: tap an instrument to move it to the chosen group: any drum, sample, bass, lead, chords or either drone. Drag sideways to set its own level. Groups can be renamed. The live input goes with Drone I.
+
+### Your own sounds
+
+**My samples** (three dots, or "Sounds" beside any instrument) keeps sounds you record or buy.
+
+- **Import** takes a whole pack as it is sold, in its ZIP file, or single files: WAV and AIFF everywhere, and on Android also MP3, M4A, FLAC and OGG. Files can also be shared to the app
+  from another one. RAR files must be unpacked first, and packs made only for Kontakt or another program can't be read. The first 30 seconds of a file are used.
+- **Use:** choose the instrument with the arrows at the top, then tap a sound. Every drum, sampler row, line and drone can play one; "Built-in" goes back to its own sound.
+  Lines and drones follow the notes you play, using the note the sample was recorded at: read from the file or its name, or found by listening, and changeable in the editor.
+- **Kits:** "Make a kit" in a pack puts its sounds on the drums by their names. Change any drum you like, then Beat > Kits > Save this kit. Your kits are listed first there.
+- **Record** takes up to 30 seconds from the microphone.
+- **Edit:** drag the two handles to mark a part. Trim, Cut silence, Louder, Reverse, Fade in and out, Loop (keeps a held note sounding), and the recorded note. Save changes the sound
+  everywhere it is used; Save new keeps the original.
+
+Presets and kits remember samples by name, so keep the samples they use.
+
+**Drones on and off:** the On button on a drone's page, or both on Drones > Main.
 
 ## Studio page
 

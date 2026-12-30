@@ -33,6 +33,12 @@ public sealed class Patch
     public Groove Groove { get; private set; } = new();
     /// <summary>Names of the sampler's sounds, kept as files in the samples folder. Null = empty slot.</summary>
     public string?[] Samples { get; private set; } = new string?[Groove.SampleCount];
+    /// <summary>Samples that drums, synth lines and drones play in place of their own sound, counted like the mixer's tracks. The sampler's rows are in <see cref="Samples"/>.</summary>
+    private string?[] _sounds = new string?[Mix.Tracks];
+    /// <summary>The sample an instrument plays, or null for its own sound.</summary>
+    public string? SoundOf(int track) => IsSlot(track) ? Samples[track - Groove.DrumCount] : _sounds[track];
+    public void PutSound(int track, string? sample) { if (IsSlot(track)) Samples[track - Groove.DrumCount] = sample; else _sounds[track] = sample; }
+    private static bool IsSlot(int track) => track is >= Groove.DrumCount and < Groove.RowCount;
 
     public float this[ParamId id]
     {
@@ -62,13 +68,14 @@ public sealed class Patch
             Set(ParamId.Cutoff1, 1);
             Set(ParamId.Reso1, 0);
             Set(ParamId.Volume1, d == 0 ? 0.6f : 0);
+            p[ParamId.DroneOn1 + d] = 0;
             p[ParamId.WaveShape1 + d] = wave;
         }
         foreach (var id in new[] { ParamId.DelayMix, ParamId.ReverbMix, ParamId.Evolve, ParamId.Analog, ParamId.Pump, ParamId.Play, ParamId.SeqOn }) p[id] = 0;
         return p;
     }
 
-    public Patch Clone() => new() { Waves = [.. Waves], Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables], Groove = Groove.Clone(), Samples = (string?[])Samples.Clone(), GroupNames = [.. GroupNames] };
+    public Patch Clone() => new() { Waves = [.. Waves], Name = Name, Values = (float[])Values.Clone(), Cables = [.. Cables], Groove = Groove.Clone(), Samples = (string?[])Samples.Clone(), _sounds = [.. _sounds], GroupNames = [.. GroupNames] };
 
     /// <summary>
     /// Connects two jacks in either order. An output can feed several inputs; an input takes one cable,
@@ -86,7 +93,7 @@ public sealed class Patch
     /// <summary>Unplugs an input's cable, or every cable on an output.</summary>
     public bool Disconnect(Jack j) => Cables.RemoveAll(c => c.From == j || c.To == j) > 0;
 
-    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups, Dictionary<string, string>? Meters = null, List<string?>? Waves = null);
+    private sealed record Dto(string? Name, Dictionary<string, float>? Values, List<CableDto>? Cables, List<PatternDto>? Patterns, string? Song, List<string?>? Samples, List<string?>? Groups, Dictionary<string, string>? Meters = null, List<string?>? Waves = null, Dictionary<string, string?>? Sounds = null);
     private sealed record PatternDto(Dictionary<string, string>? Drums, Dictionary<string, string>? Lines, int Bars = 1);
     private sealed record CableDto(string? From, string? To, float Level);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -99,7 +106,8 @@ public sealed class Patch
             Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)), Groove[i].Bars)).ToList(),
         Groove.SongText, [.. Samples], [.. GroupNames],
         Enumerable.Range(0, Groove.TrackCount).Where(t => Groove.MeterOf(t) > 0).ToDictionary(TrackName, t => Meter.All[Groove.MeterOf(t)].Name),
-        [.. Waves.Select(w => w is null ? null : Core.Waves.ToText(w))]), Json);
+        [.. Waves.Select(w => w is null ? null : Core.Waves.ToText(w))],
+        Enumerable.Range(0, Mix.Tracks).Where(t => _sounds[t] is not null).ToDictionary(Mix.TrackName, t => _sounds[t])), Json);
     private static string TrackName(int track) => track < Groove.RowCount ? Groove.DrumNames[track] : Groove.LineNames[track - Groove.RowCount];
 
     /// <summary>Reads a preset. Unknown or missing entries fall back to defaults so old files keep loading.</summary>
@@ -115,6 +123,7 @@ public sealed class Patch
                 p.Connect(f, t, c.Level);
         p.Groove.SongText = dto.Song ?? "";
         for (int i = 0; i < Math.Min(Groove.SampleCount, dto.Samples?.Count ?? 0); i++) p.Samples[i] = dto.Samples![i];
+        for (int t = 0; t < Mix.Tracks && dto.Sounds is not null; t++) if (!IsSlot(t)) p._sounds[t] = dto.Sounds.GetValueOrDefault(Mix.TrackName(t));
         for (int i = 0; i < Math.Min(Mix.Groups, dto.Groups?.Count ?? 0); i++) p.GroupNames[i] = Mix.CleanName(dto.Groups![i]) ?? Mix.GroupNames[i];
         for (int i = 0; i < Math.Min(Core.Waves.Mine, dto.Waves?.Count ?? 0); i++) p.Waves[i] = Core.Waves.FromText(dto.Waves![i]);
         for (int t = 0; t < Groove.TrackCount && dto.Meters is not null; t++) // before the patterns, whose lengths follow from it

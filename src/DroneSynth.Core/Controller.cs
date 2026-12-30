@@ -238,6 +238,8 @@ public sealed class Controller : IDisposable
             // With another wave the knob goes from a sine to the whole shape, so it starts at the whole.
             if (WaveOf(part) == 0) { _ownWave[part] = Patch[ShapeKnob(part)]; Quietly(ShapeKnob(part), 1f); }
             else if (option == 0 && _ownWave[part] is { } own) Quietly(ShapeKnob(part), own);
+            Patch.PutSound(part < Waves.FirstLine ? Mix.Drones + part : Mix.Lines + part - Waves.FirstLine, null);
+            SyncSamples();
         }
         Quietly(ParamId.WaveShape1 + part, option);
         _dirty = true;
@@ -524,19 +526,19 @@ public sealed class Controller : IDisposable
 
     // ---- Sampler --------------------------------------------------------------------------------------------
 
-    private readonly string?[] _loaded = new string?[Groove.SampleCount];
+    private readonly string?[] _loaded = new string?[Mix.Tracks];
 
     /// <summary>Gives the engine the sounds this patch names, reading only what changed.</summary>
     private void SyncSamples()
     {
         for (int i = 0; i < _loaded.Length; i++)
         {
-            string? name = Patch.Samples[i];
+            string? name = Patch.SoundOf(i);
             if (name == _loaded[i]) continue;
             _loaded[i] = name;
             Sample? sound = null;
             if (name is not null) Try($"load sample {name}", () => sound = Store.LoadSample(name));
-            Engine.Groove.SetSample(i, sound);
+            Engine.SetSound(i, sound, sound is not null && i >= Mix.Lines ? RootNote.Of(sound) : 60);
         }
     }
 
@@ -549,6 +551,125 @@ public sealed class Controller : IDisposable
         if (name is null) Engine.Groove.SetSample(slot, null);
         SyncSamples();
         _dirty = true;
+    }
+
+    /// <summary>
+    /// Lets an instrument play a sample, or with null its own sound again. Tracks are counted as in the mixer: drums, sampler, lines, drones.
+    /// The first time, its controls are set so that the sample is heard as it was recorded.
+    /// </summary>
+    public void UseSample(int track, string? name)
+    {
+        PushUndo();
+        FinishMorph();
+        PutSample(track, name);
+        SyncSamples();
+        _dirty = true;
+    }
+
+    private void PutSample(int track, string? name)
+    {
+        bool had = Patch.SoundOf(track) is not null;
+        Patch.PutSound(track, name);
+        _loaded[track] = name is null ? _loaded[track] : null;
+        if (track is >= Groove.DrumCount and < Mix.Lines || had == name is not null) return;
+        if (track < Groove.DrumCount)
+        {
+            Quietly(ParamId.DrumTune1 + track, name is null ? Params.Get(ParamId.DrumTune1 + track).Default : 0.5f);
+            Quietly(ParamId.DrumDecay1 + track, name is null ? Params.Get(ParamId.DrumDecay1 + track).Default : 1f);
+        }
+        else if (name is null) return;
+        else if (track < Mix.Drones)
+        {
+            int l = (track - Mix.Lines) * Params.LineStride;
+            foreach (var (id, v) in new[] { (ParamId.LineCutoff1, 1f), (ParamId.LineReso1, 0f), (ParamId.LineEnv1, 0f), (ParamId.LineAttack1, 0f), (ParamId.LineDecay1, 0.8f) }) Quietly(id + l, v);
+        }
+        else
+        {
+            int d = (track - Mix.Drones) * (ParamId.XWave2 - ParamId.XWave1);
+            foreach (var (id, v) in new[] { (ParamId.Cutoff1, 1f), (ParamId.Reso1, 0f), (ParamId.CutDepth1, 0.5f), (ParamId.OscDepth1, 0.5f), (ParamId.OscMix1, 0f), (ParamId.Mode1, 0f) }) Quietly(id + d, v);
+            int root = 60;
+            Try($"load sample {name}", () => root = RootNote.Of(Store.LoadSample(name)));
+            float hz = Scales.MidiHz(root);
+            while (hz < Params.PitchMin) hz *= 2;
+            while (hz > Params.PitchMax) hz /= 2;
+            if (track == Mix.Drones + 1) Quietly(ParamId.PitchLink, 0);
+            Quietly(ParamId.Pitch1 + d, Params.ExpInverse(hz, Params.PitchMin, Params.PitchMax));
+        }
+    }
+
+    /// <summary>Picks a sound from a pack for every drum it has one for, others each time, and leaves the rest of the kit alone. Other percussion goes to the sampler.</summary>
+    public int KitFrom(string pack)
+    {
+        IReadOnlyList<string> all = [];
+        if (!Try("read the pack", () => all = Store.Samples(pack))) return 0;
+        var kinds = all.GroupBy(SampleName.DrumOf).Where(g => g.Key >= 0).ToDictionary(g => g.Key, g => g.ToArray());
+        if (kinds.Count == 0) { Say("No drums found by name in this pack. Tap its sounds to choose them yourself", 8); return 0; }
+        PushUndo();
+        FinishMorph();
+        int put = 0;
+        foreach (var (kind, names) in kinds)
+        {
+            _random.Shuffle(names);
+            if (kind < Groove.DrumCount) { PutSample(kind, names[0]); put++; }
+            else for (int i = 0; i < Math.Min(Groove.SampleCount, names.Length); i++) { PutSample(Groove.DrumCount + i, names[i]); put++; }
+        }
+        SyncSamples();
+        _dirty = true;
+        Say($"Put {put} sounds from {pack} into the kit. Tap again for others");
+        return put;
+    }
+
+    public bool SaveKit(string name)
+    {
+        name = PresetStore.CleanName(name);
+        if (name.Length == 0) { Say("Type a name using letters or numbers"); return false; }
+        return Try("save the kit", () => { bool had = Store.KitExists(name); Store.SaveKit(UserKit.From(Patch, name)); Say($"{(had ? "Replaced" : "Saved")} {name}"); });
+    }
+
+    /// <summary>Changes all the drums to one of the user's kits.</summary>
+    public void LoadKit(string name)
+    {
+        UserKit? kit = null;
+        if (!Try("load the kit", () => kit = Store.LoadKit(name))) return;
+        PushUndo();
+        FinishMorph();
+        kit!.PutInto(Patch);
+        foreach (var info in Params.All) Engine.SetParam(info.Id, Patch[info.Id]);
+        SyncSamples();
+        _dirty = true;
+        Say($"{name}. Undo goes back");
+    }
+
+    /// <summary>Keeps a changed sample, and gives it to whatever is playing it.</summary>
+    public bool SaveSample(Sample s)
+    {
+        if (!Try("save the sample", () => Store.SaveSample(s))) return false;
+        for (int i = 0; i < _loaded.Length; i++) if (_loaded[i] == s.Name) _loaded[i] = null;
+        SyncSamples();
+        return true;
+    }
+
+    private bool _micWasOn;
+    /// <summary>Starts recording a sample from the microphone. False when it can't be used, or not yet.</summary>
+    public bool StartMic()
+    {
+        if (Aux is null) { Say("There is no microphone here"); return false; }
+        _micWasOn = Aux.Enabled;
+        if (!_micWasOn && Aux.SetEnabled(true) is { } problem) { Say(problem, 8); return false; }
+        Engine.Mic = new();
+        return true;
+    }
+
+    /// <summary>What was recorded, or null.</summary>
+    public Sample? StopMic()
+    {
+        var take = Engine.Mic;
+        if (take is null) return null;
+        if (!_micWasOn) Aux?.SetEnabled(false);
+        Engine.Mic = null;
+        var s = take.Finish(Store.FreeName($"Recording {DateTime.Now:MM-dd HHmm}"));
+        if (s is null) Say("The microphone didn't hear anything");
+        return s;
     }
 
     /// <summary>Turns the bar just heard into a sample and puts it in a slot.</summary>
@@ -718,6 +839,14 @@ public sealed class Controller : IDisposable
     {
         PushUndo();
         FinishMorph();
+        // An instrument that gets one of the built-in sounds no longer plays a sample.
+        foreach (var (id, _) in tone.Values)
+        {
+            int track = id is >= ParamId.DrumSound1 and < ParamId.DrumSound1 + Groove.DrumCount ? id - ParamId.DrumSound1 : id == ParamId.XWave1 ? Mix.Drones : id == ParamId.XWave2 ? Mix.Drones + 1 : -1;
+            for (int l = 0; l < Groove.LineCount; l++) if (id == ParamId.LineWave1 + l * Params.LineStride) track = Mix.Lines + l;
+            if (track >= 0) Patch.PutSound(track, null);
+        }
+        SyncSamples();
         foreach (var (id, value) in tone.Values) Quietly(id, value);
         _dirty = true;
         Say($"{tone.Name}. Undo goes back");

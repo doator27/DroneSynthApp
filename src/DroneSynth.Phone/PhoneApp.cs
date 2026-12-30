@@ -26,6 +26,10 @@ public interface IPhoneHost
     void ShowClassicPanel() { }
     /// <summary>Opens the folder with presets, samples and recordings.</summary>
     void OpenFolder() { }
+    /// <summary>Lets the user choose sound files or packs, which then go to <see cref="PhoneApp.Import"/>.</summary>
+    void PickSounds() { }
+    /// <summary>Reads a kind of sound file only the system knows, such as MP3. Null when it can't. Called in the background.</summary>
+    Sample? Decode(string path) => null;
     /// <summary>Shows the keyboard and calls back with the text, unless cancelled.</summary>
     /// <remarks>May be called while drawing, so on any thread.</remarks>
     void AskText(string title, string text, Action<string> done, TypedText kind = TypedText.Words);
@@ -56,8 +60,9 @@ public sealed partial class PhoneApp
     private int _section;
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
+    private readonly TripBackground _trip = new();
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes, Sync, Style, Triplet }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes, Sync, Style, Triplet, Edit }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;
@@ -79,6 +84,8 @@ public sealed partial class PhoneApp
     /// <summary>The Back button. False when there is nothing to close.</summary>
     public bool Back()
     {
+        if (_sheet == Sheet.Edit) { LeaveEditor(); return true; }
+        if (_sheet == Sheet.Samples && _pack.Length > 0 && _app.Engine.Mic is null) { _pack = ""; _scroll = 0; FillSamples(); return true; }
         if (_sheet != Sheet.None) { Close(); return true; }
         if (_fullDisplay) { _fullDisplay = false; return true; }
         return false;
@@ -88,6 +95,7 @@ public sealed partial class PhoneApp
     private void Close()
     {
         Touch.CancelAll();
+        if (_app.Engine.Mic is not null) _app.StopMic();
         if (_sheet == Sheet.Midi) (_app.Midi as IWirelessMidi)?.StopSearching();
         _sheet = Sheet.None;
     }
@@ -96,11 +104,13 @@ public sealed partial class PhoneApp
     public void Draw(SKCanvas canvas, float width, float height, SKRect safe)
     {
         Touch.CheckLongPress();
+        WatchImport();
         Touch.Clear();
         _kit.Canvas = canvas;
         _kit.Overlay = null;
         canvas.Clear(Theme.Back);
-        if (Theme.Now.Floor != Theme.Back)
+        if (Theme.Now.Trip != Trip.None) _trip.Draw(canvas, width, height, Theme.Now, Environment.TickCount64, _app.Settings.ThemeMoves);
+        else if (Theme.Now.Floor != Theme.Back)
         {
             using var shader = SKShader.CreateLinearGradient(new(0, 0), new(0, height), [Theme.Back, Theme.Now.Floor], SKShaderTileMode.Clamp);
             using var paint = new SKPaint { Shader = shader };
@@ -152,7 +162,7 @@ public sealed partial class PhoneApp
 
     private void Navigation(SKRect r)
     {
-        _kit.Canvas.DrawRect(_wide ? new(0, 0, r.Right, 9999) : new(0, r.Top, 9999, 9999), _kit.Fill(Theme.Card));
+        _kit.Canvas.DrawRect(_wide ? new(0, 0, r.Right, 9999) : new(0, r.Top, 9999, 9999), _kit.Fill(Theme.Panel));
         for (int i = 0; i < Sections.Length; i++)
         {
             var cell = _wide ? r.Cell(0, 1, i, Sections.Length, 0) : r.Cell(i, Sections.Length, gap: 0);
@@ -185,7 +195,7 @@ public sealed partial class PhoneApp
         }
         // The sound's name opens the presets.
         bool recording = _app.Engine.Recorder is not null;
-        _kit.Box(r, Touch.IsHeld("presets") ? Theme.Line : Theme.Card, 12);
+        _kit.Box(r, Touch.IsHeld("presets") ? Theme.Line : Theme.Panel, 12);
         _kit.Draw(Icon.Down, new(r.Right - 18, r.MidY), 8, Theme.Muted);
         var text = r.Inset(14, 4);
         text.Right -= 18;
