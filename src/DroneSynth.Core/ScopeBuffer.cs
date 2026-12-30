@@ -1,9 +1,9 @@
 namespace DroneSynth.Core;
 
 /// <summary>Ring of recent samples, written by the audio thread and read by the displays.</summary>
-public sealed class ScopeBuffer
+public sealed class ScopeBuffer(Listening? listening = null)
 {
-    public const int Size = 1 << 14;
+    public const int Size = 1 << 17; // 2.7 s, for headphones that are far behind
     private readonly float[] _data = new float[Size];
     private int _pos;
 
@@ -13,10 +13,10 @@ public sealed class ScopeBuffer
         _pos++;
     }
 
-    /// <summary>Copies the most recent samples, oldest first.</summary>
+    /// <summary>Copies the samples heard most recently, oldest first.</summary>
     public void Latest(Span<float> dest)
     {
-        int start = Volatile.Read(ref _pos) - dest.Length;
+        int start = Volatile.Read(ref _pos) - dest.Length - Math.Min(listening?.Behind ?? 0, Size - dest.Length - SynthEngine.SampleRate / 10);
         for (int i = 0; i < dest.Length; i++) dest[i] = _data[(start + i) & (Size - 1)];
     }
 }

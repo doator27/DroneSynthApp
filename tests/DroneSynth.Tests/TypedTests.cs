@@ -4,6 +4,8 @@ using SkiaSharp;
 
 namespace DroneSynth.Tests;
 
+// The current theme is shared, so classes that open the interface take turns.
+[Collection("Interface")]
 public sealed class TypedTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "drone-typed-" + Guid.NewGuid());

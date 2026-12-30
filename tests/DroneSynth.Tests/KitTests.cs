@@ -360,6 +360,68 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void WithLateHeadphonesWhatIsHeardCounts()
+    {
+        using var app = new Controller(new SynthEngine(), new PresetStore(_dir));
+        app.Load(Quiet());
+        app.SetBars(2);
+        app.Set(ParamId.LiveRecord, 1);
+        var e = app.Engine;
+        long made = 0, second = System.Diagnostics.Stopwatch.Frequency;
+        e.Listening.Clock = () => made * second / SynthEngine.SampleRate; // time passes as sound is made
+        const int late = SynthEngine.SampleRate * 2 / 5;                  // one beat
+        var b = new float[960];
+        void Go(double seconds) { for (int i = 0; i < seconds * 100; i++) { e.Process(b); made += 480; e.Listening.Report(late); } }
+        Assert.Equal(0, e.Listening.Behind);
+        Go(0.5);
+        Assert.InRange(e.Listening.Behind, late - 2, late + 2);
+        app.Set(ParamId.Play, 1);
+        Go(0.35);
+        Assert.Equal(-1, e.Groove.Step); // nothing heard yet
+        Go(0.1);
+        Assert.Equal(0, e.Groove.Step);
+        Go(1.96); // the second beat of bar two has just been heard; the engine is a beat further
+        Assert.InRange(e.Groove.Tick, 80, 81);
+        app.Strike(Groove.Crash, 1f);
+        Go(0.02);
+        app.Update();
+        Assert.Equal(Core.Hit.Accent, app.EditPattern.Hits[Groove.Crash, 64 + 16]);
+        Assert.Equal(1, app.EditPattern.Hits.Cast<Hit>().Count(h => h != Core.Hit.Off));
+        app.Set(ParamId.Play, 0);
+        Go(0.1);
+        Assert.True(e.Groove.Step >= 0); // still sounding in the headphones
+        Go(0.4);
+        Assert.Equal(-1, e.Groove.Step);
+    }
+
+    [Fact]
+    public void PicturesWaitForLateHeadphones()
+    {
+        long now = 0;
+        var l = new Listening { Clock = () => now };
+        var scope = new ScopeBuffer(l);
+        for (int i = 0; i < 60_000; i++) scope.Write(i);
+        l.Add(60_000);
+        var got = new float[4];
+        scope.Latest(got);
+        Assert.Equal(59_999, got[3]);
+        l.Report(10_000);
+        scope.Latest(got);
+        Assert.Equal(49_999, got[3]);
+        l.Trim = 480;
+        scope.Latest(got);
+        Assert.Equal(49_519, got[3]);
+        now += System.Diagnostics.Stopwatch.Frequency / 10; // a tenth of a second on, nothing new made
+        Assert.InRange(l.Behind, 5_679, 5_681);
+        l.Report(5_400); // a wobble moves it a little, other headphones at once
+        Assert.InRange(l.Behind - l.Trim, 5_230, 5_270);
+        l.Report(30_000);
+        Assert.Equal(30_480, l.Behind);
+        l.Reset();
+        Assert.Equal(0, l.Behind);
+    }
+
+    [Fact]
     public void RandomChangesOneDrumOnly()
     {
         using var app = new Controller(new SynthEngine(), new PresetStore(_dir));

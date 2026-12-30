@@ -11,6 +11,8 @@ public sealed class AppSettings
     /// <summary>Phone: look for a newer version when the app opens, at most once a day.</summary>
     public bool CheckForUpdates { get; set; } = true;
     public DateTime LastUpdateCheck { get; set; }
+    /// <summary>Phone: milliseconds Bluetooth headphones are later than they say.</summary>
+    public int HeadphoneDelay { get; set; }
     /// <summary>The colours of the modern interface, by name.</summary>
     public string Theme { get; set; } = "Midnight";
     /// <summary>Phone: the chosen visualizer, and whether they take turns.</summary>

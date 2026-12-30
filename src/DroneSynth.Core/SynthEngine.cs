@@ -48,7 +48,11 @@ public sealed class SynthEngine
     public GrooveEngine Groove { get; }
     /// <summary>Music that makes itself up.</summary>
     public Endless Endless { get; }
-    public SynthEngine(int? seed = null) => Groove = new(Endless = new(seed)) { Table = Table };
+    public SynthEngine(int? seed = null)
+    {
+        Groove = new(Endless = new(seed), Listening) { Table = Table };
+        (ScopeLeft, ScopeRight, Scope1, Scope2) = (new(Listening), new(Listening), new(Listening), new(Listening));
+    }
     /// <summary>The last seconds of output, for the sampler's GRAB.</summary>
     public LoopGrabber Grabber { get; } = new();
     private int _bar = -1;
@@ -65,10 +69,12 @@ public sealed class SynthEngine
     private long _sleepSamples;
 
     /// <summary>Recent output for the displays.</summary>
-    public ScopeBuffer ScopeLeft { get; } = new();
-    public ScopeBuffer ScopeRight { get; } = new();
-    public ScopeBuffer Scope1 { get; } = new();
-    public ScopeBuffer Scope2 { get; } = new();
+    public ScopeBuffer ScopeLeft { get; }
+    public ScopeBuffer ScopeRight { get; }
+    public ScopeBuffer Scope1 { get; }
+    public ScopeBuffer Scope2 { get; }
+    /// <summary>How late the sound is heard.</summary>
+    public Listening Listening { get; } = new();
     /// <summary>Both drones together before delay and reverb, and the whole sound, both thinned for <see cref="StandingWave"/>.</summary>
     public ScopeBuffer ScopeDrones { get; } = new();
     public ScopeBuffer ScopeSlow { get; } = new();
@@ -126,8 +132,8 @@ public sealed class SynthEngine
     /// <summary>Peak main out level since the last call.</summary>
     public (float L, float R) TakePeaks() { var p = (_peakL, _peakR); _peakL = _peakR = 0; return p; }
 
-    /// <summary>The sequencer step playing now, or -1 when it is off.</summary>
-    public int CurrentStep => On(ParamId.SeqOn) ? _step : -1;
+    /// <summary>The sequencer step heard now, or -1 when it is off.</summary>
+    public int CurrentStep => On(ParamId.SeqOn) ? Groove.HeardDroneStep : -1;
 
     /// <summary>Starts (or with 0 cancels) the sleep timer. The last minute fades out, then <see cref="Muted"/> is set.</summary>
     public void SetSleep(float seconds) => Interlocked.Exchange(ref _sleepSamples, (long)(seconds * SampleRate));
@@ -157,6 +163,8 @@ public sealed class SynthEngine
             _evolver.Apply(_target, Effective, (float)n / SampleRate);
             Groove.Prepare(_target);
             Block(output.Slice(start * 2, n * 2), aux.Length >= start + n ? aux.Slice(start, n) : default);
+            Listening.Add(n);
+            Groove.Mark(_step);
             if (Groove.Bar != _bar)
             {
                 _bar = Groove.Bar;

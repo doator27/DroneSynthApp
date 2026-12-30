@@ -27,7 +27,12 @@ internal sealed class AndroidAudio : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private volatile bool _stop, _hush;
 
-    private int _near = Frames * 4; // kept ready on screen; grows on a phone that needs more
+    private const int Least = Frames * 4, Enough = Frames * 6, TooMuch = Rate / 3;
+    private int _near = Enough; // kept ready on screen; grows on a phone that needs more
+
+    /// <summary>Whether the sound goes to Bluetooth headphones or a Bluetooth speaker.</summary>
+    public bool Wireless { get; private set; }
+    private int _route = -1;
 
     // How it's going, on screen and in the background
     private readonly double[] _busy = new double[2];
@@ -67,10 +72,12 @@ internal sealed class AndroidAudio : IDisposable
     private void Play()
     {
         int least = AudioTrack.GetMinBufferSize(Rate, ChannelOut.Stereo, Encoding.PcmFloat) / FrameBytes;
-        int near = _near = Math.Max(least, _near), all = Math.Max(Ahead, near);
+        // Android asks for a lot here, most of all with Bluetooth. Less is usually fine, and it grows when it isn't.
+        int usual = Math.Clamp(least, Least, Enough), near = _near = usual, all = Math.Max(Ahead, near);
         using var kind = new AudioAttributes.Builder().SetUsage(AudioUsageKind.Media)!.SetContentType(AudioContentType.Music)!.Build()!;
         using var format = new AudioFormat.Builder().SetSampleRate(Rate)!.SetChannelMask(ChannelOut.Stereo)!.SetEncoding(Encoding.PcmFloat)!.Build()!;
-        using var track = new AudioTrack.Builder().SetAudioAttributes(kind)!.SetAudioFormat(format)!.SetBufferSizeInBytes(all * FrameBytes)!.SetTransferMode(AudioTrackMode.Stream)!.Build()!;
+        using var track = new AudioTrack.Builder().SetAudioAttributes(kind)!.SetAudioFormat(format)!.SetBufferSizeInBytes(all * FrameBytes)!.SetTransferMode(AudioTrackMode.Stream)!
+            .SetPerformanceMode(AudioTrackPerformanceMode.LowLatency)!.Build()!; // keeps clear of the slow path some phones use for music
         if (track.State != AudioTrackState.Initialized) { Status = "No sound"; track.Release(); return; }
         // Memory both sides see, so that nothing is copied or left for the garbage collector.
         using var buffer = ByteBuffer.AllocateDirect(Frames * FrameBytes)!;
@@ -82,6 +89,8 @@ internal sealed class AndroidAudio : IDisposable
 
         bool ahead = false;
         int gapsBefore = track.UnderrunCount, driest = gapsBefore, playedBefore = 0;
+        using var stamp = new AudioTimestamp();
+        long asked = 0, lastDry = 0;
         long begun = Stopwatch.GetTimestamp(), written = 0, played = 0, working = 0, rendered = 0, logged = Stopwatch.GetTimestamp();
         while (!_stop)
         {
@@ -92,6 +101,7 @@ internal sealed class AndroidAudio : IDisposable
                 track.Flush();
                 track.Play();
                 (written, played, playedBefore) = (0, 0, track.PlaybackHeadPosition);
+                _engine.Listening.Reset();
             }
             if (_mayWorkAhead() is var may && may != ahead) track.SetBufferSizeInFrames((ahead = may) ? all : near);
 
@@ -114,14 +124,27 @@ internal sealed class AndroidAudio : IDisposable
             int done = track.Write(buffer, Frames * FrameBytes, WriteMode.Blocking);
             if (done < 0) break; // the player has gone, such as when the sound system restarts: make another
             written += done / FrameBytes;
+            if (Stopwatch.GetElapsedTime(asked).TotalMilliseconds > 200)
+            {
+                asked = Stopwatch.GetTimestamp();
+                ReportDelay(track, stamp, written, written - played);
+                if (Route(track)) // other headphones or the speaker: start small again
+                {
+                    near = _near = usual;
+                    if (!ahead) track.SetBufferSizeInFrames(near);
+                }
+            }
 
-            // Running dry on screen: keep a little more ready, up to a third of a second. The first seconds, when everything loads, don't count.
+            // Running dry on screen twice within half a minute: keep a little more ready, up to a third of a second.
+            // The first seconds, when everything loads, don't count, and neither does a single hiccup.
             if (!ahead && track.UnderrunCount is var dry && dry > driest)
             {
                 driest = dry;
-                if (Stopwatch.GetElapsedTime(begun).TotalSeconds > 5 && near < Rate / 3)
+                bool again = lastDry != 0 && Stopwatch.GetElapsedTime(lastDry).TotalSeconds < 30;
+                if (Stopwatch.GetElapsedTime(begun).TotalSeconds > 5) lastDry = Stopwatch.GetTimestamp();
+                if (again && near < TooMuch)
                 {
-                    near = _near = Math.Min(Rate / 3, near + near / 3);
+                    near = _near = Math.Min(TooMuch, near + near / 3);
                     track.SetBufferSizeInFrames(near);
                 }
             }
@@ -134,11 +157,36 @@ internal sealed class AndroidAudio : IDisposable
             (working, rendered, gapsBefore) = (0, 0, gaps);
             if (Stopwatch.GetElapsedTime(logged).TotalSeconds < 10) continue;
             logged = Stopwatch.GetTimestamp();
-            global::Android.Util.Log.Info("DroneSynth", $"{(ahead ? "Ahead" : "Near")} {(written - played) * 1000 / Rate} ms. {Detail}");
+            global::Android.Util.Log.Info("DroneSynth", $"{(ahead ? "Ahead" : "Near")} {(written - played) * 1000 / Rate} ms, heard after {_engine.Listening.Behind * 1000 / Rate} ms{(Wireless ? " by Bluetooth" : "")}. {Detail}");
         }
         track.Pause();
         track.Flush();
         track.Release();
+    }
+
+    /// <summary>Tells the engine how much of what it made is still on its way to the ear, as far as Android knows.</summary>
+    private void ReportDelay(AudioTrack track, AudioTimestamp stamp, long written, long waiting)
+    {
+        double unheard = waiting;
+        if (track.GetTimestamp(stamp))
+        {
+            double since = (Java.Lang.JavaSystem.NanoTime() - stamp.NanoTime) * 1e-9;
+            double late = written - (stamp.FramePosition + since * Rate);
+            // Just after a pause or a change of headphones the answer can be an old one.
+            if (since is >= -1 and < 5 && late > 0 && late < waiting + Rate * 2) unheard = Math.Max(late, 0);
+        }
+        _engine.Listening.Report(unheard);
+    }
+
+    /// <summary>Looks where the sound goes. True when that has changed.</summary>
+    private bool Route(AudioTrack track)
+    {
+        using var device = track.RoutedDevice;
+        if (device is null || device.Id == _route) return false;
+        bool changed = _route >= 0;
+        _route = device.Id;
+        Wireless = (int)device.Type is 8 or 23 or 26 or 27; // A2DP, hearing aids, LE headphones and speakers
+        return changed;
     }
 
     public void Dispose()

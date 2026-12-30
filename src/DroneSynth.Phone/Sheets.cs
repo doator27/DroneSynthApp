@@ -22,6 +22,7 @@ public sealed partial class PhoneApp
         {
             Sheet.More => Computer ? 460 : _updates is null ? 440 : 600,
             Sheet.Themes => 620,
+            Sheet.Sync => 430,
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
@@ -51,6 +52,7 @@ public sealed partial class PhoneApp
             case Sheet.Genre: Title(head, "Genre"); GenreSheet(r); break;
             case Sheet.Wave: Title(head, $"{Waves.Parts[_wavePart]} wave"); WaveSheet(r); break;
             case Sheet.Themes: Title(head, "Themes"); ThemesSheet(r); break;
+            case Sheet.Sync: Title(head, "Headphone sync"); SyncSheet(r); break;
             case Sheet.Blank: Title(head, "Blank slate"); BlankSheet(r); break;
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
@@ -88,6 +90,43 @@ public sealed partial class PhoneApp
         }
     }
 
+    /// <summary>Matches the screen to Bluetooth headphones that are later than they say.</summary>
+    private void SyncSheet(SKRect r)
+    {
+        bool wireless = _host.Wireless == true, low = r.Height < 300;
+        int late = _app.Engine.Listening.Behind * 1000 / SynthEngine.SampleRate, extra = _app.Settings.HeadphoneDelay;
+        r.Top += _kit.Paragraph(wireless
+            ? "Bluetooth plays everything a little late. The playheads, pictures and recorded notes wait for it. If the dot flashes before you hear the beat, press Later."
+            : "Bluetooth headphones play everything a little late, and the screen waits for them. Connect a pair to adjust it here.", r, low ? 13 : 15, Theme.Muted) + 8;
+        if (!low)
+        {
+            const string live = "Keys and pads you tap still sound late over Bluetooth. For playing live, use the speaker or a cable.";
+            _kit.Paragraph(live, r.CutBottom(_kit.Paragraph(live, r, 13, Theme.Muted, false) + 4), 13, Theme.Muted);
+            r.Bottom -= 6;
+        }
+        var row = r.CutBottom(46);
+        r.Bottom -= 8;
+        void Move(int to)
+        {
+            _app.Settings.HeadphoneDelay = Math.Clamp(to, -500, 1000);
+            _app.Try("save settings", () => _app.Store.SaveSettings(_app.Settings));
+        }
+        if (wireless)
+        {
+            _kit.Button(row.Cell(0, 3, gap: 8), "sync-earlier", "Earlier", () => Move(extra - 20), size: 15);
+            _kit.Button(row.Cell(1, 3, gap: 8), "sync-reset", extra == 0 ? "Automatic" : $"{extra:+0;-0} ms", () => Move(0), extra == 0 ? null : Theme.Drone1, 15);
+            _kit.Button(row.Cell(2, 3, gap: 8), "sync-later", "Later", () => Move(extra + 20), size: 15);
+        }
+        bool playing = _app.Get(ParamId.Play) > 0;
+        var side = r.CutRight(Math.Min(130, r.Width * 0.4f));
+        _kit.Button(new(side.Left, side.MidY - 23, side.Right, side.MidY + 23), "sync-play", playing ? "Stop" : "Play", () => _app.Cycle(ParamId.Play), playing ? Theme.Go : null, 15);
+        int step = _app.Engine.Groove.Step;
+        bool flash = step >= 0 && step % 4 == 0;
+        var at = new SKPoint(r.Left + 40, r.MidY);
+        _kit.Canvas.DrawCircle(at, 26, _kit.Fill(flash ? Theme.Beat : Theme.Raised));
+        _kit.Text(_app.Engine.Listening.Known ? $"{late} ms late" : "", new(at.X + 40, r.Top, r.Right - 6, r.Bottom), 17, Theme.Text, true, -1);
+    }
+
     private void Title(SKRect r, string s) => _kit.Text(s, r, 20, Theme.Text, true, -1);
 
     private void More(SKRect r)
@@ -110,6 +149,7 @@ public sealed partial class PhoneApp
                 if (free) _app.Say("The battery saver leaves this app alone, so it can go on playing with the screen off");
                 else _host.AskToRunFreely();
             }, free ? null : Theme.Motion);
+        if (_host.Wireless is { } wireless) Item(9, "sync", "Headphone sync", () => Open(Sheet.Sync), wireless ? Theme.Go : null);
         if (Computer)
         {
             Item(11, "keyboard", "Keys and mouse", () => Open(Sheet.Keys));

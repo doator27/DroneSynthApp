@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace DroneSynth.Core;
 
 /// <summary>The clock, song, drum machine, sampler, arpeggiator and synth lines, then the mixer with its shared echo and reverb. Runs on the audio thread.</summary>
-public sealed class GrooveEngine(Endless endless)
+public sealed class GrooveEngine(Endless endless, Listening listening)
 {
     private const float Rate = SynthEngine.SampleRate;
     private readonly DrumKit _drums = new(Rate);
@@ -18,7 +18,38 @@ public sealed class GrooveEngine(Endless endless)
 
     private volatile bool _improvising; // endless music plays instead of the patterns; changes over at the start of a bar
     /// <summary>The pattern that is heard: one of the user's, or the one endless music is writing.</summary>
-    public Pattern Current => _improvising ? endless.Pattern : _groove[_pattern];
+    public Pattern Current => Heard is { Playing: true } h ? h.Pattern < 0 ? h.Notes : _groove[h.Pattern] : Now;
+    private Pattern Now => _improvising ? endless.Pattern : _groove[_pattern];
+
+    // ---- What is heard now. It was made a moment ago, longer with Bluetooth, so the last few seconds are kept. ----
+    private readonly record struct Moment(long Frame, bool Playing, int Step, int Sub, int BarIn, int Run, long Next, int SongAt, int Pattern, Pattern Notes, int DroneStep);
+    private readonly Moment[] _moments = new Moment[1024]; // four seconds of 64ths at the highest tempo
+    private long _marked;
+    private int _droneStep;
+    private Moment Latest => new(0, _playing, _step, _sub, _barIn, _run, _next, _songAt, _improvising ? -1 : _pattern, Now, _droneStep);
+
+    /// <summary>Remembers where everything is, after each block, if anything moved.</summary>
+    internal void Mark(int droneStep)
+    {
+        _droneStep = droneStep;
+        var now = Latest;
+        if (_marked > 0 && _moments[(_marked - 1) % _moments.Length] with { Frame = 0 } == now) return;
+        _moments[_marked % _moments.Length] = now with { Frame = listening.Made };
+        Volatile.Write(ref _marked, _marked + 1);
+    }
+
+    private Moment Heard
+    {
+        get
+        {
+            long at = listening.Made - listening.Behind, last = Volatile.Read(ref _marked) - 1;
+            if (listening.Behind == 0 || last < 0) return Latest;
+            long first = Math.Max(0, last - _moments.Length + 8); // the oldest may be written over right now
+            while (last > first && _moments[last % _moments.Length].Frame > at) last--;
+            return _moments[last % _moments.Length];
+        }
+    }
+    internal int HeardDroneStep => Heard.DroneStep;
     private bool _playing;
     private double _position; // in sixteenths since play was pressed
     private long _next;       // the next sixteenth to start
@@ -72,23 +103,23 @@ public sealed class GrooveEngine(Endless endless)
     /// <summary>Plays a drum or sample row once, without recording it.</summary>
     public void Audition(int row) => _requests.Enqueue(new(0, 0, true, SynthLine.Normal, row));
     /// <summary>The song slot playing now, or -1.</summary>
-    public int SongPosition => _playing ? _songAt : -1;
+    public int SongPosition => Heard is { Playing: true } h ? h.SongAt : -1;
     /// <summary>True once a song set to STOP has ended, until PLAY is switched off.</summary>
     public bool Finished => _finished;
     internal int Bar => _playing ? _bar : -1;
 
     /// <summary>The step of the bar playing now, or -1 when stopped.</summary>
-    public int Step => _playing ? _step : -1;
+    public int Step => Heard is { Playing: true } h ? h.Step : -1;
     /// <summary>The 64th of the pattern playing now, or -1 when stopped.</summary>
-    public int Tick => _playing && _step >= 0 ? At : -1;
-    private int At => (Math.Max(0, _barIn) % Current.Bars * Groove.Steps + _step) * Groove.TicksPerStep + _sub;
+    public int Tick => Heard is { Playing: true, Step: >= 0 } h ? At(h) : -1;
+    private static int At(in Moment m) => (Math.Max(0, m.BarIn) % m.Notes.Bars * Groove.Steps + m.Step) * Groove.TicksPerStep + m.Sub;
     /// <summary>The 64th an instrument is playing now, or -1 when stopped. Those with their own time signature go round at their own length.</summary>
-    public int TickOf(int track) => _playing && _step >= 0 ? AtOf(track) : -1;
-    private int AtOf(int track) => Current is var p && p.IsOwn(track) ? Math.Max(0, _run) % p.EndOf(track) : At;
+    public int TickOf(int track) => Heard is { Playing: true, Step: >= 0 } h ? AtOf(track, h) : -1;
+    private static int AtOf(int track, in Moment m) => m.Notes.IsOwn(track) ? Math.Max(0, m.Run) % m.Notes.EndOf(track) : At(m);
     /// <summary>Which bar of the pattern is playing.</summary>
-    public int PatternBar => Math.Max(0, _barIn);
+    public int PatternBar => Math.Max(0, Heard.BarIn);
     /// <summary>Which pattern is playing, or -1 while it is endless music.</summary>
-    public int PlayingPattern => _improvising ? -1 : _pattern;
+    public int PlayingPattern => Heard.Pattern;
     /// <summary>Sixteenths since play was pressed, or -1 when stopped.</summary>
     internal long Sixteenths => _playing ? _next - 1 : -1;
 
@@ -267,7 +298,7 @@ public sealed class GrooveEngine(Endless endless)
                 (_pattern, _parts, _songAt) = (next, Parts.All, -1);
             }
             if (_pattern != before) _run = -1;
-            if (_parts is Parts.Drums or Parts.Drones || IsEmpty(Current, _arpLine)) _arpCount = 0;
+            if (_parts is Parts.Drums or Parts.Drones || IsEmpty(Now, _arpLine)) _arpCount = 0;
         }
         StartTick(p);
     }
@@ -284,11 +315,12 @@ public sealed class GrooveEngine(Endless endless)
     private void StartTick(float[] p)
     {
         _run = (_run + 1) & int.MaxValue;
-        var pattern = Current;
+        var pattern = Now;
+        var here = Latest;
         for (int d = 0; d < Groove.RowCount && _parts != Parts.Drones; d++)
         {
             if (_parts == Parts.Lines && d < Groove.DrumCount) continue;
-            int tick = AtOf(d);
+            int tick = AtOf(d, here);
             bool heard = _skipHit[d] == tick;
             if (heard) _skipHit[d] = -1;
             var hit = pattern.HitAt(d, tick);
@@ -299,7 +331,7 @@ public sealed class GrooveEngine(Endless endless)
         if (_parts is not (Parts.All or Parts.Lines)) return;
         for (int l = 0; l < Groove.LineCount; l++)
         {
-            int tick = AtOf(Groove.LineTrack(l));
+            int tick = AtOf(Groove.LineTrack(l), here);
             bool heard = _skip[l] == tick;
             if (heard) _skip[l] = -1;
             if (heard || (_keyLine == l && _keys.Count > 0)) continue; // your own playing comes first
@@ -393,7 +425,7 @@ public sealed class GrooveEngine(Endless endless)
     private void LiftAll(float[] p) { foreach (int k in _keys) Taken(k, p); _keys.Clear(); }
 
     /// <summary>64ths since play was pressed.</summary>
-    private double Now => (_next - 1 + Math.Clamp((_position - _stepStart) / _stepTime, 0, 1)) * Groove.TicksPerStep;
+    private double Beaten => (_next - 1 + Math.Clamp((_position - _stepStart) / _stepTime, 0, 1)) * Groove.TicksPerStep;
     private static int Grid(float[] p) => Groove.TicksPerStep >> (int)p[(int)ParamId.NoteGrid];
 
     /// <summary>A key being recorded came up: now its length is known.</summary>
@@ -403,31 +435,36 @@ public sealed class GrooveEngine(Endless endless)
         if (i < 0) return;
         var (key, pattern, tick, at) = _taking[i];
         _taking.RemoveAt(i);
-        int grid = Grid(p), length = Math.Clamp((int)Math.Round((Now - at) / grid) * grid, grid, NoteStep.Longest);
+        int grid = Grid(p), length = Math.Clamp((int)Math.Round((Beaten - at) / grid) * grid, grid, NoteStep.Longest);
         Recorded.Enqueue(new(pattern, key.Line, tick, Scales.SnapMidi(note, _scale, _root), length));
     }
 
-    /// <summary>Notes the place on the grid nearest to a played key.</summary>
+    /// <summary>Notes the place on the grid nearest to a played key. Whoever plays along goes by what they hear, so that is what counts.</summary>
     private void Record(Request r, float[] p)
     {
-        if (!_playing || _improvising || _step < 0 || p[(int)ParamId.LiveRecord] < 0.5f) return;
-        double now = Now;
-        int grid = Grid(p), into = (int)(Math.Floor(now / grid + 0.5) * grid - (_next - 1) * Groove.TicksPerStep);
+        var h = Heard;
+        if (!_playing || _improvising || h is not { Playing: true, Step: >= 0, Pattern: >= 0 } || p[(int)ParamId.LiveRecord] < 0.5f) return;
+        double now = Beaten - listening.Behind * _speed * Groove.TicksPerStep;
+        long began = (h.Next - 1) * Groove.TicksPerStep;
+        int grid = Grid(p);
+        double place = Math.Floor(now / grid + 0.5) * grid; // in 64ths since play was pressed
+        int into = (int)(place - began);
         // A bar may have fewer than sixteen steps, so count within the bars that play and then find the place in the pattern.
-        int bar = _length * Groove.TicksPerStep, all = bar * _groove[_pattern].Bars;
-        int within = (PatternBar * bar + _step * Groove.TicksPerStep + into + all) % all, tick = within / bar * Groove.Ticks + within % bar;
+        var notes = _groove[h.Pattern];
+        int bar = _length * Groove.TicksPerStep, all = bar * notes.Bars;
+        int within = ((Math.Max(0, h.BarIn) * bar + h.Step * Groove.TicksPerStep + into) % all + all) % all, tick = within / bar * Groove.Ticks + within % bar;
         int track = r.Row >= 0 ? r.Row : Groove.LineTrack(r.Line);
-        if (_groove[_pattern] is var own && own.IsOwn(track)) tick = Math.Max(0, _run - _sub + into) % own.EndOf(track);
-        bool ahead = into > now - (_next - 1) * Groove.TicksPerStep; // still to come, but sounding already
+        if (notes.IsOwn(track)) tick = Math.Max(0, h.Run - h.Sub + into) % notes.EndOf(track);
+        bool ahead = place > Beaten; // still to come, but sounding already
         if (r.Row >= 0)
         {
             if (ahead) _skipHit[r.Row] = tick;
-            Recorded.Enqueue(new(_pattern, -1, tick, 0, 0, r.Row, r.Velocity >= HardFrom));
+            Recorded.Enqueue(new(h.Pattern, -1, tick, 0, 0, r.Row, r.Velocity >= HardFrom));
             return;
         }
         if (ahead) _skip[r.Line] = tick;
-        Recorded.Enqueue(new(_pattern, r.Line, tick, Scales.SnapMidi(r.Note, _scale, _root), 0, -1, r.Velocity >= HardFrom));
-        _taking.Add((r, _pattern, tick, now));
+        Recorded.Enqueue(new(h.Pattern, r.Line, tick, Scales.SnapMidi(r.Note, _scale, _root), 0, -1, r.Velocity >= HardFrom));
+        _taking.Add((r, h.Pattern, tick, Beaten));
     }
 
     private void KeysChanged(float[] p, bool pressed)

@@ -13,6 +13,8 @@ public interface IPhoneHost
     string AudioStatus { get; }
     /// <summary>How hard the phone works on the sound, and any gaps in it.</summary>
     string AudioDetail => "";
+    /// <summary>Whether the sound goes to Bluetooth headphones; null where nobody knows.</summary>
+    bool? Wireless => null;
     /// <summary>Whether Android's battery saver leaves the app alone; null when there is no such thing.</summary>
     bool? RunsFreely => null;
     /// <summary>Asks Android for that.</summary>
@@ -55,7 +57,7 @@ public sealed partial class PhoneApp
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes, Sync }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;

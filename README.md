@@ -164,6 +164,9 @@ clock), Lines, Roll, Song, Play and Mix.
   pattern. **Select**, drag, then **Save** keeps your own piece under **Mine**, for every preset.
 - **Kits** and **Sounds** (Beat, Lines, Drones) are ready-made sounds for all drums, one drum, a line or one drone. **Random** beside a drum's name
   changes that drum only.
+- **Headphone sync** (three dots): Bluetooth headphones play everything a little late. The playheads, pictures and recorded notes wait for them, by what
+  Android says about the delay. If the dot there doesn't flash with the beat, Earlier and Later put it right. Keys you tap still sound late; for playing live
+  use the speaker or a cable.
 - **MIDI keyboards** (three dots): USB ones connect by themselves; Bluetooth ones are found and connected there. How hard you play counts, the
   sustain pedal holds notes on the synth lines, and pads on MIDI channel 10 always play the drums. Play > Drums gives sixteen pads on screen.
 - Cables: drag from a source to a control, then set its strength below.

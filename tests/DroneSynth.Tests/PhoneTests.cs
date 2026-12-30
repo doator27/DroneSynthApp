@@ -22,6 +22,7 @@ public sealed class PhoneTests : IDisposable
     private sealed class Host(PhoneTests t) : IPhoneHost
     {
         public string AudioStatus => "48 kHz";
+        public bool? Wireless => t._wireless;
         public void AskText(string title, string text, Action<string> done, TypedText kind = TypedText.Words) { if (t._typed is not null) done(t._typed); }
     }
 
@@ -622,6 +623,28 @@ public sealed class PhoneTests : IDisposable
         Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id.StartsWith("beat-part"));
         Tap(Square(3 * grid / 4)); // on sixteenths a square takes away all that is in it
         Assert.DoesNotContain(3 * grid, Hits());
+    }
+
+    private bool? _wireless;
+
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)]
+    public void HeadphoneSyncIsAdjustedAndRemembered(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        Frame(); Tap("more");
+        Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id == "sync"); // nobody knows where the sound goes
+        _wireless = false;
+        Frame(); Tap("sync"); Frame();
+        Assert.DoesNotContain(_ui.Touch.Zones, z => z.Id == "sync-later");
+        _wireless = true;
+        Frame();
+        foreach (string id in new[] { "sync-earlier", "sync-reset", "sync-later", "sync-play" })
+            Assert.True(Area(id) is { Width: >= 60, Height: >= 40 } a && a.Bottom <= h && a.Top >= 0, id);
+        Tap("sync-later"); Tap("sync-later"); Tap("sync-earlier"); Tap("sync-later");
+        Assert.Equal(40, _app.Store.LoadSettings().HeadphoneDelay);
+        Tap("sync-reset");
+        Assert.Equal(0, _app.Store.LoadSettings().HeadphoneDelay);
     }
 
     public static TheoryData<string> Looks => [.. Look.All.Select(l => l.Name)];

@@ -42,6 +42,8 @@ public class MainActivity : Activity, IPhoneHost
     public string AudioStatus => _audio?.Status ?? "";
     public string AudioDetail => _audio?.Detail ?? "";
     /// <summary>Silences the sound at once, along with what was made in advance.</summary>
+    public bool? Wireless => _audio?.Wireless ?? false;
+
     internal static void Hush() => Current?._audio?.Hush();
 
     public bool? RunsFreely => ((PowerManager)GetSystemService(PowerService)!).IsIgnoringBatteryOptimizations(PackageName);
@@ -115,6 +117,7 @@ public class MainActivity : Activity, IPhoneHost
         if (_app is null) return;
         lock (_turn)
         {
+            Engine.Listening.Trim = _audio?.Wireless == true ? _app.Settings.HeadphoneDelay * (SynthEngine.SampleRate / 1000) : 0;
             _app.Update();
             var cut = Window!.DecorView.RootWindowInsets?.DisplayCutout;
             _safe = cut is null ? default : new(cut.SafeInsetLeft, cut.SafeInsetTop, cut.SafeInsetRight, cut.SafeInsetBottom);
