@@ -333,6 +333,23 @@ public sealed class PhoneTests : IDisposable
         Assert.Equal(64, _app.EditPattern.Span(1));
     }
 
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)]
+    public void TheWholeKitGetsOneTimeSignature(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        Go(2, 0);
+        Tap("meter"); Tap("meter-for:1"); Tap($"meter:{Meter.Find("7/8")}");
+        Assert.All(Enumerable.Range(0, Groove.DrumCount), d => Assert.Equal(56, _app.EditPattern.EndOf(d)));
+        Assert.Equal(64, _app.EditPattern.Span(0));
+        for (int m = 0; m < Meter.All.Length; m++) Assert.True(Area($"meter:{m}") is { Height: >= 30, Width: >= 40 } a && a.Bottom <= h, $"{m}: {Area($"meter:{m}")}");
+        Tap("meter-for:0"); Tap($"meter:{Meter.Find("3/4")}"); Tap("close");
+        Assert.Equal((48, 56), (_app.EditPattern.EndOf(Groove.Kick), _app.EditPattern.EndOf(Groove.Snare)));
+        Go(2, 2);
+        Tap("meters"); Tap("meter-everything"); Tap("meter:0"); Tap("meter-list"); Tap("meter-kit"); Tap($"meter:{Meter.Find("5/4")}");
+        Assert.All(Enumerable.Range(0, Groove.TrackCount), t => Assert.Equal(t < Groove.DrumCount, _app.EditPattern.IsOwn(t)));
+    }
+
     [Fact]
     public void EveryPageDrawsWithEverySignature()
     {

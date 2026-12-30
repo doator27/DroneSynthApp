@@ -112,8 +112,9 @@ clock), Lines, Roll, Song, Play and Mix.
 - **Key** (on Lines, Play, Motion > Evolve): choose a home note and one of 40 scales from around the world. While **In key** is on, everything
   you play, write or make at random stays in it, and the Play page shows pads with only the key's notes. Tap it for **Any note**; the key is
   remembered. Arab, Iranian, gamelan and Thai scales use their own in-between tuning (gamelan tunings differ from place to place; these are typical).
-- **Random** on Lines makes a new bass, lead or chords that fits the other lines; **Random all** redoes the three together. With **Any note**,
-  some of the notes step outside the key. Motion > Steps has the same for the drones.
+- **Random** on Lines makes a new bass, lead or chords that fits what is there: it follows the same chords, the bass lands
+  with the kick, and the lead repeats a short idea. **Random all** redoes the three together with new chords. With **Any note**,
+  some passing notes step outside the key. Motion > Steps has the same for the drones.
 - **Blank slate** (Presets, or the three dots): starts over with one steady tone in the wave you choose, 220 Hz, with nothing else running: no effects, LFO
   movement, cables, beat or second drone. Build it up from there: drone II waits at the same pitch and wave with its volume down. Undo brings the old sound back.
 - **Standing wave** (one of the visualizers; tap the display, then Previous or Next): listens for the shortest time after which the whole sound repeats, down to 2 Hz. If there is one, it shows
@@ -137,8 +138,8 @@ clock), Lines, Roll, Song, Play and Mix.
 - **Songs of any length** (Song): fill the sixteen slots and another page of them appears, up to 999 slots. A slot lasts 1 to 256 bars (**Other** to
   type it). **Double** puts a copy after a slot, **Delete** closes the gap, **Play here** starts from it.
 - **Hold play** on Beat, Lines, Roll or Song to start from the bar or slot on screen.
-- **Time signatures**: tap the 4/4 beside a drum's name (Beat), above the notes (Lines) or on the Roll, or see them all under Beat > Clock. Each drum,
-  sample and line can have its own, from 2/4 to 15/16, and then goes round at its own length against the others at the same tempo. It is the same
+- **Time signatures**: tap the 4/4 beside a drum's name (Beat), above the notes (Lines) or on the Roll, or see them all under Beat > Clock. **Whole drum kit** and
+  **Everything** change them together. Each drum, sample and line can also have its own, from 2/4 to 15/16, and then goes round at its own length against the others at the same tempo. It is the same
   in all four patterns, and every instrument starts from its first beat when another pattern comes on. A pattern of up to four bars holds at most three bars of 5/4,
   two of 6/4, 7/4, 11/8 or 12/8; a longer one holds as many as it has bars. On Windows and Linux they play but can't be changed.
 - **Endless** (Song > Endless) is ambient music that makes itself up in the key you choose, or one it picks. Phrases of different lengths go round

@@ -401,65 +401,17 @@ public static class GrooveMaker
         for (int end = p.EndOf(row), t = end - 8; t < end; t++) p.Hits[row, t] = t % each == 0 ? Hit.On : Hit.Off;
     }
 
-    /// <summary>New bass, lead and chords that belong together. See <see cref="Line"/>.</summary>
+    /// <summary>New bass, lead and chords that belong together. See <see cref="LineMaker"/>.</summary>
     public static void Lines(Random r, Pattern p, int scale, int root, bool stray = false)
     {
         for (int l = 0; l < Groove.LineCount; l++) p.ClearLine(l);
-        foreach (int l in new[] { 2, 0, 1 }) Line(r, p, l, scale, root, stray); // chords first: the others follow them
+        var maker = new LineMaker(r, p, scale, root, stray);
+        foreach (int l in new[] { 2, 0, 1 }) maker.Write(l); // chords first: the others follow them
     }
 
     /// <summary>
-    /// A new part for one line in the key (minor when no scale is chosen). Bass and chords follow each other's notes at the start and middle
-    /// of the bar. With <paramref name="stray"/>, some notes step outside the key.
+    /// A new part for one line in the key (minor when no scale is chosen), made to go with the lines and the kick that are there.
+    /// With <paramref name="stray"/>, passing notes may step outside the key.
     /// </summary>
-    public static void Line(Random r, Pattern p, int line, int scale, int root, bool stray = false)
-    {
-        bool Chance(double c) => r.NextDouble() < c;
-        if (scale < 2) scale = 3;
-        int size = Scales.All[scale].Notes.Length, home = (line switch { 0 => 36, 1 => 60, _ => 48 }) + (root > 6 ? root - 12 : root);
-        int Degree(int note) // the scale step of a note already there
-        {
-            int within = ((Scales.SnapMidi(note, scale, root) - root) % 12 + 12) % 12;
-            return Array.IndexOf(Scales.All[scale].Notes, within);
-        }
-        byte Note(int degree)
-        {
-            int n = Scales.Step(home, scale, degree);
-            if (stray && Chance(0.25)) n += Chance(0.5) ? 1 : -1;
-            while (n < NoteStep.Lowest) n += 12;
-            while (n > NoteStep.Highest) n -= 12;
-            return (byte)n;
-        }
-
-        int steps = p.Span(line) / Groove.TicksPerStep;
-        var walk = new int[(steps + 7) / 8];
-        for (int half = 1; half < walk.Length; half++) walk[half] = r.Next(size);
-        for (int half = 0; half < walk.Length && line != 1; half++)
-            if (p.Notes[line == 0 ? 2 : 0, half * 8] is { IsRest: false } other) walk[half] = Degree(other.Note);
-        p.ClearLine(line);
-        var notes = p.Notes;
-        double busy = 0.25 + r.NextDouble() * 0.45;
-        int at = r.Next(size), fifth = Array.FindIndex(Scales.All[scale].Notes, n => n is >= 5 and <= 7);
-        for (int i = 0; i < steps; i++)
-        {
-            int half = walk[i / 8];
-            bool beat = i % 4 == 0;
-            switch (line)
-            {
-                case 0:
-                    int jump = Chance(0.2) ? size : Chance(0.2) && fifth > 0 ? fifth : Chance(0.15) ? 1 : 0;
-                    notes[0, i] = i % 8 == 0 ? new(Note(half), Chance(0.5)) : Chance(beat ? busy + 0.2 : busy) ? new(Note(half + jump), beat && Chance(0.4), Chance(0.2)) : default;
-                    break;
-                case 1:
-                    at = Math.Clamp(at + r.Next(-2, 3), -2, size + 2);
-                    if (i == 0 && Chance(0.5)) at = 0;
-                    notes[1, i] = Chance(i % 2 == 0 ? busy + 0.15 : busy * 0.5) ? new(Note(at), Chance(0.2), Chance(0.12)) : default;
-                    break;
-                default:
-                    notes[2, i] = i % 8 == 0 ? new(Note(half)) : i % 8 == 6 && Chance(busy * 0.4) ? new(Note(half)) : default;
-                    break;
-            }
-        }
-        if (line == 1 && Enumerable.Range(0, steps).All(i => notes[1, i].IsRest)) notes[1, 0] = new(Note(at));
-    }
+    public static void Line(Random r, Pattern p, int line, int scale, int root, bool stray = false) => new LineMaker(r, p, scale, root, stray).Write(line);
 }

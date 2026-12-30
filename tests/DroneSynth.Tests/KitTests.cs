@@ -516,6 +516,27 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void TheWholeKitChangesAtOnceAndOneDrumCanStillDiffer()
+    {
+        using var app = new Controller(new SynthEngine(), new PresetStore(_dir));
+        app.Load(PresetStore.Factory.First(f => f.Name == "NIGHT TRAIN"));
+        int[] kit = [.. Enumerable.Range(0, Groove.DrumCount)];
+        string Text() => string.Join('|', kit.Select(app.EditPattern.DrumText));
+        string before = Text();
+        app.SetMeter(Groove.Ride, M("5/4"));
+        app.SetMeters(kit, M("5/16"));
+        app.SetMeters(kit, M("3/4"));
+        Assert.All(kit, d => Assert.Equal(48, app.EditPattern.EndOf(d)));
+        Assert.All(Enumerable.Range(Groove.DrumCount, Groove.TrackCount - Groove.DrumCount), t => Assert.False(app.EditPattern.IsOwn(t)));
+        app.SetMeter(Groove.Hat, M("7/8"));
+        Assert.Equal((56, 48), (app.EditPattern.EndOf(Groove.Hat), app.EditPattern.EndOf(Groove.Snare)));
+        for (int i = 0; i < 3; i++) app.Undo();
+        Assert.Equal((80, 64), (app.EditPattern.EndOf(Groove.Ride), app.EditPattern.EndOf(Groove.Snare)));
+        app.Undo();
+        Assert.Equal(before, Text());
+    }
+
+    [Fact]
     public void LongerPatternsAndClipsFollowTheInstrumentsBars()
     {
         var g = new Groove();

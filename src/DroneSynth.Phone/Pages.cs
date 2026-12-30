@@ -526,7 +526,7 @@ public sealed partial class PhoneApp
         var c = Theme.Beat;
         var parts = r.Share(_wide, 8, 1, 1);
         var a = _kit.Card(parts[0], "Time", c);
-        _kit.Button(a.CutBottom(40), "meters", "Time signature of each instrument", () => OpenMeter(-1), Enumerable.Range(0, Groove.TrackCount).Any(_app.EditPattern.IsOwn) ? c : null, 14);
+        _kit.Button(a.CutBottom(40), "meters", "Time signatures", () => OpenMeter(-1), Enumerable.Range(0, Groove.TrackCount).Any(_app.EditPattern.IsOwn) ? c : null, 14);
         a.Bottom -= 6;
         var top = a.CutTop(62);
         a.Top += 6;

@@ -66,6 +66,57 @@ public sealed class ScaleTests : IDisposable
     }
 
     [Fact]
+    public void RandomLinesGoTogether()
+    {
+        int kicks = 0, met = 0, back = 0, onBeat = 0, agree = 0, moves = 0, small = 0, tries = 0;
+        foreach (int scale in new[] { 2, 3, 4, 8, 12 })
+            for (int seed = 0; seed < 60; seed++, tries++)
+            {
+                var r = new Random(seed);
+                var p = new Pattern();
+                p.SetBars(4);
+                GrooveMaker.Beat(r, p);
+                GrooveMaker.Lines(r, p, scale, 0);
+                if (seed % 3 > 0) GrooveMaker.Line(r, p, seed % 3 - 1, scale, 0); // a new bass or lead goes with what is there
+                int chord = 0;
+                string Rhythm(int bar) => string.Concat(Enumerable.Range(bar * 16, 16).Select(i => p.Notes[1, i].IsRest ? '.' : 'x'));
+                if (Rhythm(0) == Rhythm(1) || Rhythm(0) == Rhythm(2)) back++;
+                int before = -1;
+                for (int i = 0; i < 64; i++)
+                {
+                    if (!p.Notes[2, i].IsRest) chord = p.Notes[2, i].Note;
+                    int Above(int note) => ((note - chord) % 12 + 12) % 12;
+                    if (i % 16 == 0) Assert.Equal(0, Above(p.Notes[0, i].Note)); // the bass has the root when a bar begins
+                    if (p.Drums[Groove.Kick, i] != Hit.Off) { kicks++; if (!p.Notes[0, i].IsRest) met++; }
+                    if (p.Notes[1, i] is not { IsRest: false } n) continue;
+                    if (i % 4 == 0) { onBeat++; if (Above(n.Note) is 0 or 3 or 4 or 5 or 6 or 7 or 8) agree++; }
+                    if (before > 0) { moves++; if (Math.Abs(n.Note - before) <= 5) small++; }
+                    before = n.Note;
+                }
+                Assert.Equal(0, (p.Notes[2, 0].Note) % 12); // begins at home
+            }
+        Assert.True(met >= kicks * 0.99, $"{met} of {kicks} kicks have a bass note");
+        Assert.Equal(tries, back);
+        Assert.Equal(onBeat, agree);
+        Assert.True(small >= moves * 0.8, $"{small} of {moves} steps in the melody are small");
+    }
+
+    [Fact]
+    public void ChordsForAMelodySuitIt()
+    {
+        int suits = 0, all = 0;
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var p = new Pattern();
+            p.SetBars(4);
+            p.Line(1, "60 - - - 64 - - - 67 - - - 64 - - - 65 - - - 69 - - - 72 - - - 69 - - - 67 - - - 71 - - - 74 - - - 71 - - - 60 - - - 64 - - - 67 - - - 64 - - -"); // C F G C
+            GrooveMaker.Line(new Random(seed), p, 2, 2, 0);
+            for (int bar = 0; bar < 4; bar++, all++) if (p.Notes[2, bar * 16].Note % 12 == new[] { 0, 5, 7, 0 }[bar]) suits++;
+        }
+        Assert.True(suits > all * 0.6, $"{suits} of {all}");
+    }
+
+    [Fact]
     public void RandomLinesMayLeaveTheKeyOnlyWhenAllowed()
     {
         var p = new Pattern();

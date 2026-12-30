@@ -611,27 +611,33 @@ public sealed class Controller : IDisposable
         Say($"Pattern {PatternName(Get(ParamId.Pattern))} is now {bars} bar{(bars > 1 ? "s" : "")} long");
     }
 
-    private (int Track, Patch From, string Left)? _meterFrom;
+    private (int[] Tracks, Patch From, string Left)? _meterFrom;
+    /// <summary>Gives a drum row or synth line its own time signature. See <see cref="SetMeters"/>.</summary>
+    public void SetMeter(int track, int meter) => SetMeters([track], meter);
     /// <summary>
-    /// Gives a drum row or synth line its own time signature in every pattern, or with 0 the shared bar. Trying several in a row starts from
-    /// the music as it was each time, so passing through a short one loses nothing.
+    /// Gives several drum rows and synth lines a time signature in every pattern, or with 0 the shared bar, as one undo step. Trying several
+    /// in a row starts from the music as it was each time, so passing through a short one loses nothing.
     /// </summary>
-    public void SetMeter(int track, int meter)
+    public void SetMeters(int[] tracks, int meter)
     {
         var groove = Patch.Groove;
-        if (groove.MeterOf(track) == meter) return;
-        string Music(Groove g) => string.Join('|', Enumerable.Range(0, Groove.PatternCount).Select(i => $"{g[i].Bars} {(track < Groove.RowCount ? g[i].DrumText(track) : g[i].LineText(track - Groove.RowCount))}")) + g.MeterOf(track);
-        var from = _meterFrom is { } m && m.Track == track && m.Left == Music(groove) ? m.From : Patch.Clone();
+        if (tracks.All(t => groove.MeterOf(t) == meter)) return;
+        string Music(Groove g) => string.Join('|', tracks.SelectMany(track => Enumerable.Range(0, Groove.PatternCount)
+            .Select(i => $"{g[i].Bars} {(track < Groove.RowCount ? g[i].DrumText(track) : g[i].LineText(track - Groove.RowCount))}").Append($"{g.MeterOf(track)}")));
+        var from = _meterFrom is { } m && m.Tracks.SequenceEqual(tracks) && m.Left == Music(groove) ? m.From : Patch.Clone();
         Edit(_ =>
         {
-            groove.SetMeter(track, from.Groove.MeterOf(track), false);
-            for (int i = 0; i < Groove.PatternCount; i++)
-                for (int t = 0; t < groove[i].Capacity; t++)
-                    if (track < Groove.RowCount) groove[i].Hits[track, t] = from.Groove[i].HitAt(track, t);
-                    else groove[i].Ticks[track - Groove.RowCount, t] = from.Groove[i].NoteAt(track - Groove.RowCount, t);
-            groove.SetMeter(track, meter);
+            foreach (int track in tracks)
+            {
+                groove.SetMeter(track, from.Groove.MeterOf(track), false);
+                for (int i = 0; i < Groove.PatternCount; i++)
+                    for (int t = 0; t < groove[i].Capacity; t++)
+                        if (track < Groove.RowCount) groove[i].Hits[track, t] = from.Groove[i].HitAt(track, t);
+                        else groove[i].Ticks[track - Groove.RowCount, t] = from.Groove[i].NoteAt(track - Groove.RowCount, t);
+                groove.SetMeter(track, meter);
+            }
         });
-        _meterFrom = (track, from, Music(groove));
+        _meterFrom = (tracks, from, Music(groove));
     }
 
     /// <summary>A ready-made clip in the chosen key.</summary>
