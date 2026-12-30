@@ -39,7 +39,7 @@ public sealed partial class PhoneApp
         var row = b.CutTop(34);
         int mood = (int)_app.Get(ParamId.EndlessMood);
         int genre = (int)_app.Get(ParamId.EndlessGenre);
-        _kit.Button(row.Cell(0, 3, gap: 6), "genre", Genre.All[genre].Name, () => Open(Sheet.Genre), genre > 0 ? c : null, 14);
+        _kit.Button(row.Cell(0, 3, gap: 6), "genre", _app.Get(ParamId.EndlessStyle) is > 0 and var way && way < GenreStyle.Of[genre].Length ? GenreStyle.Of[genre][(int)way].Name : Genre.All[genre].Name, OpenGenres, genre > 0 || _app.Get(ParamId.EndlessStyle) > 0 ? c : null, 14);
         _kit.Button(row.Cell(1, 3, gap: 6), "mood", mood > 0 ? Mood.All[mood].Name : "Any mood", () => Open(Sheet.Mood), mood > 0 ? c : null, 14);
         _kit.Button(row.Cell(2, 3, gap: 6), "key", _app.Get(ParamId.Scale) > 1 ? _app.KeyName : "Any key", OpenKeys, size: 14);
         b.Top += 6;
@@ -52,32 +52,54 @@ public sealed partial class PhoneApp
         _kit.Knobs(b, 3, c, (ParamId.EndlessPace, "Pace"), (ParamId.EndlessBusy, "Notes"), (ParamId.Tempo, "Tempo"));
     }
 
+    private int _genreTab; // Western, around the world, or the styles of the chosen one
+
+    private void OpenGenres() { _genreTab = Genre.All[(int)_app.Get(ParamId.EndlessGenre)].World ? 1 : 0; Open(Sheet.Genre); }
+
     private void GenreSheet(SKRect r)
     {
-        int columns = _wide ? 5 : 3, chosen = (int)_app.Get(ParamId.EndlessGenre);
-        var groups = new[] { ("Western", false), ("Around the world", true) }.Select(g => (g.Item1, Items: Enumerable.Range(0, Genre.All.Length).Where(i => Genre.All[i].World == g.Item2).ToArray())).ToArray();
-        int rows = groups.Sum(g => (g.Items.Length + columns - 1) / columns);
-        const float gap = 6, head = 22;
-        float height = Math.Min(48, (r.Height - head * groups.Length - gap * rows) / rows);
-        foreach (var (name, items) in groups)
+        bool low = r.Height < 300;
+        int chosen = (int)_app.Get(ParamId.EndlessGenre);
+        var tabs = r.CutTop(low ? 34 : 40);
+        string[] names = ["Western", "World", $"{Genre.All[chosen].Name} styles"];
+        for (int i = 0; i < names.Length; i++)
         {
-            _kit.Text(name, r.CutTop(head).Inset(2, 0), 13, Theme.Muted, true, -1);
-            for (int k = 0; k < items.Length; k += columns)
-            {
-                var row = r.CutTop(height);
-                r.Top += gap;
-                for (int i = k; i < Math.Min(k + columns, items.Length); i++)
-                {
-                    int pick = items[i];
-                    _kit.Button(row.Cell(i - k, columns, gap: gap), $"genre:{pick}", Genre.All[pick].Name, () => { _app.Set(ParamId.EndlessGenre, pick); Close(); }, pick == chosen ? Theme.Song : null, 14);
-                }
-            }
+            int tab = i;
+            _kit.Button(tabs.Cell(i, names.Length), $"genre-tab:{i}", names[i], () => _genreTab = tab, i == _genreTab ? Theme.Song : null, 14);
+        }
+        r.Top += 8;
+        if (_genreTab == 2) { GenreStyles(r, chosen); return; }
+        int[] items = [.. Enumerable.Range(0, Genre.All.Length).Where(i => Genre.All[i].World == (_genreTab == 1))];
+        int columns = _wide ? 5 : 3, rows = (items.Length + columns - 1) / columns;
+        r.Bottom = Math.Min(r.Bottom, r.Top + rows * 56);
+        for (int i = 0; i < items.Length; i++)
+        {
+            int pick = items[i];
+            _kit.Button(r.Cell(i % columns, columns, i / columns, rows, 6), $"genre:{pick}", Genre.All[pick].Name, () => { _app.Set(ParamId.EndlessGenre, pick); _genreTab = 2; }, pick == chosen ? Theme.Song : null, 14);
+        }
+    }
+
+    private void GenreStyles(SKRect r, int genre)
+    {
+        var styles = GenreStyle.Of[genre];
+        int columns = _wide ? 2 : 1, rows = (styles.Length + columns - 1) / columns;
+        r.Bottom = Math.Min(r.Bottom, r.Top + rows * 78);
+        for (int i = 0; i < styles.Length; i++)
+        {
+            var cell = r.Cell(i % columns, columns, i / columns, rows, 8);
+            int pick = i;
+            bool here = i == (int)_app.Get(ParamId.EndlessStyle);
+            _kit.Box(cell, here ? Theme.Song : Theme.Raised);
+            var words = cell.Inset(12, 6);
+            _kit.Text(styles[i].About, words.CutBottom(words.Height * 0.45f), 13, here ? Theme.Ink : Theme.Muted, align: -1);
+            _kit.Text(styles[i].Name, words, 16, here ? Theme.Ink : Theme.Text, true, -1);
+            _kit.Zone(new($"way:{i}", cell) { Tap = _ => _app.Set(ParamId.EndlessStyle, pick) });
         }
     }
 
     private void MoodSheet(SKRect r)
     {
-        int columns = _wide ? 3 : 2, rows = (Mood.All.Length + columns - 1) / columns;
+        int columns = _wide ? 4 : 2, rows = (Mood.All.Length + columns - 1) / columns;
         for (int i = 0; i < Mood.All.Length; i++)
         {
             var cell = r.Cell(i % columns, columns, i / columns, rows, 8);

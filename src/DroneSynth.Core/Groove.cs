@@ -455,6 +455,14 @@ public static class GrooveMaker
         [(Groove.Kick, ["X..xx..xX..xx..x", "X.....x.X.....x."]), (Groove.Rim, ["X..x..x...x..x..", "x..x...x..x..x.."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx"]), (Groove.Pedal, ["....x.......x..."])],
         [(Groove.Kick, ["X.....x...x.....", "X..x..x.....x..."]), (Groove.Snare, ["....x..?.x..x..?", "...x..?...x...x."]), (Groove.Hat, ["x.xxx.xxx.xxx.xx"]), (Groove.Bell, ["x.x.xx.x.x.x.x.x", "x..x..x..x..x.x."]), (Groove.OpenHat, ["................", "......x.......x."])],
         [(Groove.Kick, ["X...x...X...x..."]), (Groove.Snare, ["X.xxX.xxX.xxXxxx", "X..xx.x.X..xxxxx", "X.x.xxx.X.x.xxxx"]), (Groove.Crash, ["................", "x..............."])],
+        [(Groove.Kick, ["X...X...X...X..."]), (Groove.Snare, ["....X.......X...", "....X.......X..?"]), (Groove.OpenHat, ["..X...X...X...X."]), (Groove.Hat, ["xx.xxx.xxx.xxx.x", "x...x...x...x..."])],
+        [(Groove.Kick, ["X.........x.....", "X.x.......x.....", "X.........x..x.."]), (Groove.Snare, ["....X.......X...", "....X..?.x..X..?"]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "xxx.xxx.xxx.xxx."]), (Groove.Rim, ["................", ".......?..?....?"])],
+        [(Groove.LowTom, ["x...X...x...X...", "....X.......X..x"]), (Groove.Kick, ["x..xx..xx..xx..x"]), (Groove.Hat, ["XxxXXxxXXxxXXxxX", "xxxxxxxxxxxxxxxx"]), (Groove.Rim, ["x.x.xx.x.x.x.xx.", ".x.x.xx.x.x.xx.x"]), (Groove.Bell, ["................", "x.x..x.x..x.x..."])],
+        [(Groove.Kick, ["X...X...X...X..."]), (Groove.Snare, ["...x..x....x..x.", "...X..X....X..X."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "................"]), (Groove.Rim, ["................", "..............?x"])],
+        [(Groove.Kick, ["XxxxXxxxXxxxXxxx", "X.xxX.xxX.xxX.xx", "X.xxx.X.X.xxx.X."]), (Groove.Snare, ["....X.......X..."]), (Groove.Ride, ["X...X...X...X...", "X.x.X.x.X.x.X.x."]), (Groove.Crash, ["................", "X..............."])],
+        [(Groove.Kick, ["........X.......", "X.......X......."]), (Groove.Snare, ["....X.......X..."]), (Groove.Hat, ["x.X.x.X.x.X.x.X."]), (Groove.Rim, ["................", "..............xx"])],
+        [(Groove.Kick, ["X...x...X...x...", "X.......X......."]), (Groove.Hat, ["X.xxX.xxX.xxX.xx"]), (Groove.Rim, ["..x...x...x...x."]), (Groove.Tom, ["................", ".............xx.", "...?..x........."])],
+        [(Groove.Kick, ["X.........x.....", "X.....x...x....."]), (Groove.Clap, ["....X.......X..."]), (Groove.Hat, ["..x..xx...x..xx.", "..x...x..xx...x."]), (Groove.Rim, [".......x.x.....x", "...?...x........"])],
     ];
 
     /// <summary>A new beat in one of the styles of <see cref="PartStyle.Beat"/>.</summary>

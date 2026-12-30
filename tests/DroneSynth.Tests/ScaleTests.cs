@@ -169,6 +169,21 @@ public sealed class ScaleTests : IDisposable
             Assert.Single(shape);
             Assert.True(Places(Made(1, "Sparse"), 1).Length <= 12);
             Assert.True(Places(Made(1, "Fast runs"), 1).Length >= 20);
+
+            Assert.All(Places(Made(0, "Between the beats"), 0), i => Assert.Equal(2, i % 4));
+            Assert.All(Places(Made(0, "Rolling"), 0), i => Assert.NotEqual(0, i % 4));
+            Assert.Equal(64, Places(Made(0, "Sixteenths"), 0).Length);
+            var tumbao = Made(0, "Tumbao");
+            for (int bar = 0; bar < 3; bar++) if (!tumbao.Notes[0, bar * 16 + 12].IsRest) Assert.Equal(tumbao.Notes[0, bar * 16 + 16].Note % 12, tumbao.Notes[0, bar * 16 + 12].Note % 12);
+            Assert.All(Places(Made(2, "Oom-pah"), 2), i => Assert.True(i % 4 == 0 && i % 16 != 0));
+            Assert.Equal([4, 12, 20, 28, 36, 44, 52, 60], Places(Made(2, "Backbeat"), 2));
+            Assert.Equal([14, 30, 46, 62], Places(Made(2, "Last beat"), 2));
+            int Moves(string name, int way) { var p = Made(1, name); var n = Places(p, 1); return n.Zip(n.Skip(1)).Where(x => x.First / 16 == x.Second / 16).Count(x => Math.Sign(p.Notes[1, x.Second].Note - p.Notes[1, x.First].Note) == way); }
+            Assert.True(Moves("Falling", -1) > 3 * Moves("Falling", 1) && Moves("Rising", 1) > 3 * Moves("Rising", -1));
+            var jumps = Made(1, "Octave jumps");
+            Assert.True(Places(jumps, 1).Chunk(2).Count(c => c.Length == 2 && jumps.Notes[1, c[1]].Note - jumps.Notes[1, c[0]].Note == 12) > 12);
+            var over = Made(1, "Over a drone");
+            Assert.True(Places(over, 1).Count(i => over.Notes[1, i].Note % 12 == 0) >= 16);
         }
     }
 

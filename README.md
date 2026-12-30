@@ -157,15 +157,18 @@ clock), Lines, Roll, Song, Play and Mix.
   You can load other presets, play along and record meanwhile. Stop ends it. It can only be started on a phone.
 - **Any wave, anywhere**: tap Wave on a drone or line (the button shows the wave's name once you've chosen one), or on an LFO, and draw one cycle with a finger, or pick
   one of 18 shapes. All shapes and your eight drawings work on both drones, bass, lead, chords and both LFOs. Drawings are saved in presets. (The classic panel plays them but can't draw them.)
-- **Genre** (Song > Endless) picks the kind of music. Ambient is the slow, drifting music from before. Western: Rock, Blues, Jazz, Country, Funk,
-  Hip-hop, Classical, House, Techno, Trance, Drum & bass, Gabber and Synthwave. Around the world: Reggae, Dub, Irish jig and reel, Gamelan,
-  Hindustani, Flamenco, Arabic, Klezmer, Bossa nova, Salsa, Afrobeat, Kora, Ethio-jazz and Japanese. Each has its own rhythm, bass, bar length,
-  tempo, scales and instruments, played by the synth, so they are impressions rather than the real instruments. A mood can be added to any of them.
+- **Genre** (Song > Endless) picks the kind of music, 53 in all. Ambient is the slow, drifting music from before. Western: Rock, Blues, Jazz, Country,
+  Funk, Hip-hop, Classical, House, Techno, Trance, Drum & bass, Gabber, Synthwave, Metal, Punk, Soul, Disco, Gospel, Bluegrass, Ska, Ragtime, Dubstep,
+  Lo-fi, UK garage and Minimalism. Around the world: Reggae, Dub, Irish jig and reel, Gamelan, Hindustani, Flamenco, Arabic, Klezmer, Bossa nova, Salsa,
+  Afrobeat, Kora, Ethio-jazz, Japanese, Tango, Samba, Cumbia, Reggaeton, Balkan, Polka, Persian, Carnatic, Bhangra, Chinese, Highlife and Amapiano.
+  Each has its own rhythm, bass, bar length, tempo, scales and instruments, played by the synth, so they are impressions rather than the real thing.
+  Once you pick one, its **styles** are listed: slow blues, boogie or minor blues, for instance. A mood can be added to any of them.
   Each genre follows its own rules of form. A blues has twelve bars and a line, the same line again and an answer, with blue notes when any key is
   allowed. Jazz plays a 32-bar theme and solos over it with a walking bass. Irish tunes repeat both parts and move on after three times round. A raga
   opens with a slow alap before the tabla enters, and keeps to its own notes on the way up. Gamelan instruments weave around one core melody between
   gongs. House, trance and the like break down, build and drop. The page shows which part is playing. In a key you chose, every note stays in it.
-- **Mood** (Song > Endless) gives endless music a direction: Happy, Sad, Upbeat, Triumphant, Melancholy, Focused, Calm, Dreamy or Mysterious. Each has its own
+- **Mood** (Song > Endless) gives endless music a direction: Happy, Sad, Upbeat, Triumphant, Melancholy, Focused, Calm, Dreamy,
+  Mysterious, Romantic, Hopeful, Playful, Angry, Tense, Epic, Nostalgic, Lonely, Hypnotic or Sleepy. Each has its own
   chord progressions, rhythms, melodies, sounds and speed, and sets Pace, Notes, Drums and Tempo to suit, which you can then change. A key you chose stays;
   with any key allowed the mood also picks the scale. Your own tempo comes back when endless music stops.
 - **Visualizers** (tap the picture at the top, or More > Visualizer): Wave, Spectrum, Orbit, Classic, Ridges, Stars, Fire, Tunnel, Kaleidoscope, Aurora and Light rig (a concert rig with moving trusses,

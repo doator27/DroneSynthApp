@@ -272,12 +272,204 @@ public static class Genre
             // Jo, ha, kyu: a slow start, an opening out, a rush to the end, and quiet
             Form = [new("Jo, slow", 8) { Full = 0.5f }, new("Ha, opening", 8, 'B') { Full = 1.4f, Centre = 4 }, new("Kyu, rushing", 4, 'C') { Full = 3f, Centre = 6 }, new("Quiet", 4, 'D', "cbd") { Full = 0.4f, Centre = 0 }], Cadence = true,
         },
+        // ---- More Western
+        Base with
+        {
+            Name = "Metal", About = "Distortion, double kick and dark scales", Scales = [10, 3, 8], Progressions = [[0, 0, 1, 0], [0, 5, 6, 0], [0, 0, 5, 1]], Bpm = 152, Notes = 0.5f, Voicing = Fifth, ChordEvery = 1,
+            Strum = [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15], Pulse = [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15], Lengths = [2, 4, 6], Higher = -7, LeadHigher = 7, Decay = 0.25f,
+            Beat = [(K, "x.xxx.xxx.xxx.xx"), (S, "....x.......x..."), (D, "x...x...x...x...")],
+            Bass = ["Distorted bass"], Lead = ["Fuzz guitar", "Saw lead"], Chords = ["Fuzz guitar"], Kits = ["Acoustic", "Industrial"],
+            Form = [new("Riff", 8, 'A', "l"), new("Verse", 8), new("Chorus", 8, 'B') { Centre = 6 }, new("Riff", 4, 'A', "l"), new("Solo", 8, 'S') { Fresh = true, Centre = 7, Full = 2.2f }, new("Chorus", 8, 'B') { Centre = 6 }],
+        },
+        Base with
+        {
+            Name = "Punk", About = "Three chords, fast, no solo", Scales = [2, 12], Progressions = [[0, 3, 4, 3], [0, 4, 3, 0], [0, 5, 3, 4]], Bpm = 178, Voicing = Fifth, ChordEvery = 1,
+            Strum = [0, 2, 4, 6, 8, 10, 12, 14], Pulse = [0, 2, 4, 6, 8, 10, 12, 14], Fill = 0.25f, Higher = -4, LeadHigher = 3, Decay = 0.3f,
+            Beat = [(K, "x.....xxx.....x."), (S, "....x.......x..."), (H, "x.x.x.x.x.x.x.x.")],
+            Bass = ["Picked", "Distorted bass"], Lead = ["Fuzz guitar", "Clean guitar"], Chords = ["Fuzz guitar"], Kits = ["Acoustic"],
+            Form = [new("Intro", 4, 'A', "l"), new("Verse", 8), new("Chorus", 8, 'B') { Full = 1.6f }, new("Verse", 8), new("Chorus", 8, 'B') { Full = 1.6f }, new("Drums and bass", 4, 'A', "lc")],
+        },
+        Base with
+        {
+            Name = "Soul", About = "Warm chords and horns that answer", Scales = [2, 4], Progressions = [[0, 5, 1, 4], [0, 3, 0, 4], [0, 2, 3, 4]], Bpm = 96, Swing = 0.2f, Voicing = Seventh, ChordEvery = 1, Wet = 0.5f,
+            Strum = [4, 7, 12], Pulse = [0, 3, 6, 8, 11, 14], Walk = [0, 0, 2, 4, 4, 5], Walking = Walking.UpToChange, Beat = [(K, "x..x....x.x....."), (S, "....x.......x..."), (H, "x.x.x.x.x.x.x.x.")],
+            Bass = ["Rubber", "Picked"], Lead = ["Brass", "Reed", "Organ"], Chords = ["Electric piano", "Organ", "Clean guitar"], Kits = ["Acoustic"],
+            Form = [new("Verse", 8) { Rest = "x." }, new("Verse", 8) { Rest = "x." }, new("Chorus", 8, 'B') { Full = 1.4f }, new("Bridge", 8, 'C') { Chords = [3, 3, 0, 0, 1, 1, 4, 4], Centre = 5 }],
+        },
+        Base with
+        {
+            Name = "Disco", About = "Strings, octaves and a mirror ball", Scales = [3, 4], Progressions = [[0, 5, 6, 0], [0, 3, 6, 2], [0, 6, 5, 4]], Bpm = 118, Voicing = Seventh, ChordEvery = 2, Wet = 0.6f, Extra = [R, B],
+            Strum = [2, 3, 6, 10, 11, 14], Pulse = [0, 2, 4, 6, 8, 10, 12, 14], Walk = [0, 7, 0, 7, 0, 7, 0, 7], Fill = 0.3f,
+            Beat = [(K, "x...x...x...x..."), (S, "....x.......x..."), (O, "..x...x...x...x."), (H, "xx.xxx.xxx.xxx.x")],
+            Bass = ["Rubber", "Picked"], Lead = ["Strings", "Brass"], Chords = ["Clean guitar", "Electric piano"], Kits = ["909", "Acoustic"],
+            Form = [new("Verse", 8), new("Chorus", 8, 'B') { Full = 1.5f }, new("Break", 8, 'A', "lc"), new("Build", 4, 'B', "k") { Build = true }, new("Chorus", 16, 'B') { Full = 1.5f }],
+        },
+        Base with
+        {
+            Name = "Gospel", About = "Rolling organ, claps and a choir that answers", Scales = [2, 12], Progressions = [[0, 0, 3, 3, 0, 4, 0, 0], [0, 3, 0, 5, 1, 4, 0, 0]], Bpm = 128, Steps = 12, Beats = 6, Voicing = Seventh, ChordEvery = 1, Cadence = true, Blue = true, Wet = 0.7f, Fills = false,
+            Strum = [0, 4, 6, 10], Pulse = [0, 4, 6, 10], Walk = [0, 2, 4, 5], Walking = Walking.UpToChange, Run = true, Slides = 0.3f, Decay = 0.7f,
+            Beat = [(K, "x.....x..x.."), (C, "...x.....x.."), (H, "x.x.x.x.x.x.")],
+            Bass = ["Rubber", "Upright bass"], Lead = ["Organ", "Hollow choir", "Brass"], Chords = ["Organ", "Electric piano"], Kits = ["Acoustic"],
+            Form = [new("Verse", 8) { Rest = "x." }, new("Verse", 8) { Rest = "x." }, new("Everyone", 8, 'B') { Centre = 6, Full = 1.3f }, new("Everyone", 8, 'B') { Centre = 6, Full = 1.3f }],
+        },
+        Base with
+        {
+            Name = "Bluegrass", About = "Banjo rolls and fiddle tunes", Scales = [2, 12], Progressions = [[0, 0, 3, 3, 0, 0, 4, 0], [0, 3, 0, 4, 0, 3, 4, 0], [0, 0, 6, 6, 0, 0, 4, 0]], Bpm = 144, Drums = 0, ChordEvery = 1, FlatSeven = true, Cadence = true, Rounds = 3, Fills = false,
+            Strum = [4, 12], Pulse = [0, 8], Walk = [0, 4], Walking = Walking.UpToChange, Run = true, Grid = 1, Lengths = [3, 4], Fill = 0.8f, Core = [Bass, Lead, Chords],
+            Beat = [(R, "....x.......x...")],
+            Bass = ["Upright bass"], Lead = ["Plucked string", "Fiddle", "Clean guitar"], Chords = ["Clean guitar", "Plucked string"], Kits = ["Acoustic"],
+            Form = [new("First part", 8), new("First part again", 8), new("Second part", 8, 'B') { Centre = 6 }, new("Second part again", 8, 'B') { Centre = 6 }],
+        },
+        Base with
+        {
+            Name = "Ska", About = "Upbeat guitar, walking bass, bright horns", Scales = [2, 12, 4], Progressions = [[0, 3, 4, 3], [0, 5, 1, 4], [0, 0, 3, 4]], Bpm = 148, ChordEvery = 1,
+            Strum = [2, 6, 10, 14], Pulse = [0, 4, 8, 12], Walk = [0, 2, 4, 5], Walking = Walking.Always, Decay = 0.2f, Fill = 0.35f,
+            Beat = [(K, "........x......."), (S, "....x.......x..."), (H, "x.x.x.x.x.x.x.x.")],
+            Bass = ["Rubber", "Picked"], Lead = ["Brass", "Reed"], Chords = ["Clean guitar", "Organ"], Kits = ["Acoustic"],
+            Form = [new("Horns", 8), new("Verse", 8, 'B') { Rest = "x." }, new("Verse", 8, 'B') { Rest = "x." }, new("Horns", 8), new("Solo", 8, 'S') { Fresh = true, Full = 1.5f }],
+        },
+        Base with
+        {
+            Name = "Ragtime", About = "A steady left hand and a crooked right one", Scales = [2], Progressions = [[0, 0, 4, 4, 4, 4, 0, 0], [5, 5, 1, 1, 4, 4, 0, 0], [0, 3, 0, 5, 1, 4, 0, 0]], Bpm = 92, Drums = 0, ChordEvery = 1, Cadence = true, Rounds = 2, Fills = false,
+            Strum = [4, 12], Pulse = [0, 8], Walk = [0, 4], Run = true, Grid = 1, Lengths = [2, 4, 6], Fill = 0.55f, Decay = 0.35f, Core = [Bass, Lead, Chords],
+            Beat = [(R, "x..x..x.x..x..x.")],
+            Bass = ["Electric piano", "Upright bass"], Lead = ["Electric piano"], Chords = ["Electric piano"], Kits = ["Acoustic"],
+            Form = [new("First strain", 8), new("First strain again", 8), new("Second strain", 8, 'B') { Centre = 6 }, new("Second strain again", 8, 'B') { Centre = 6 }, new("Trio", 8, 'C') { Chords = [3, 3, 0, 0, 4, 4, 0, 0], Centre = 3 }],
+        },
+        Base with
+        {
+            Name = "Dubstep", About = "Half-time drums and a wobbling floor", Scales = [10, 3, 8], Progressions = [[0], [0, 1], [0, 5]], Bpm = 140, Pace = 0.4f, Voicing = Fifth, Wet = 0.7f, Extra = [R, B],
+            Strum = [0, 11], Pulse = [0, 3, 6, 8, 11, 14], Walk = [0, 0, 1, 0, 6, 0], Fill = 0.2f, Lengths = [3, 4, 8],
+            Beat = [(K, "x.........x....."), (S, "........x......."), (H, "x.x.xxx.x.x.x.xx")],
+            Bass = ["Reese growl", "Acid"], Lead = ["Glass", "Square lead", "Whistle"], Chords = ["Stab", "Strings"], Kits = ["808", "Industrial"],
+            Form = [new("Intro", 8, 'B', "kb"), new("Build", 4, 'B', "kb") { Build = true }, new("Drop", 16, 'A'), new("Breakdown", 8, 'B', "db"), new("Build", 4, 'B', "kb") { Build = true }, new("Second drop", 16, 'A')], Repeats = "aaab",
+        },
+        Base with
+        {
+            Name = "Lo-fi", About = "Soft keys, dusty drums, nowhere to be", Scales = [2, 4], Progressions = [[1, 4, 0, 5], [0, 5, 1, 4], [3, 2, 1, 0]], Bpm = 78, Pace = 0.4f, Notes = 0.3f, Drums = 1, Swing = 0.5f, Voicing = Seventh, ChordEvery = 1, Wet = 0.7f, Fills = false,
+            Strum = [0, 10], Pulse = [0, 7, 10], Walk = [0, 4, 0], Fill = 0.2f, Decay = 0.75f, Beat = [(K, "x......x..x....."), (S, "....x.......x..."), (H, "x.x.x.x.x.x.x.xo")],
+            Bass = ["Upright bass", "Sub bass"], Lead = ["Electric piano", "Clean guitar", "Bell", "Flute"], Chords = ["Electric piano", "Clean guitar"], Kits = ["Lo-fi"],
+            Form = [new("Chords", 4, 'A', "l"), new("Loop", 16), new("Just keys", 4, 'A', "bdl"), new("Loop", 16, 'B')], Repeats = "aaab",
+        },
+        Base with
+        {
+            Name = "UK garage", About = "Skipping drums and chopped chords", Scales = [3, 4], Progressions = [[0, 5], [0, 3, 6, 5], [0, 2]], Bpm = 132, Swing = 0.45f, Voicing = Seventh, Wet = 0.6f, Extra = [R, B],
+            Strum = [0, 3, 7, 10], Pulse = [0, 3, 10, 13], Walk = [0, 7, 4, 6], Fill = 0.2f, Decay = 0.25f,
+            Beat = [(K, "x.........x....."), (C, "....x.......x..."), (H, "..x..xx...x..xx."), (R, ".......x.x.....x")],
+            Bass = ["Sub bass", "Reese growl"], Lead = ["Pluck", "Glass", "Electric piano"], Chords = ["Organ", "Stab", "Electric piano"], Kits = ["909", "808"],
+            Form = [new("Groove", 8, 'A', "l"), new("Hook", 8, 'B'), new("Breakdown", 8, 'B', "kb"), new("Groove", 16), new("Drums and bass", 4, 'A', "lc")], Repeats = "aaab",
+        },
+        Base with
+        {
+            Name = "Minimalism", About = "Small patterns that shift as you listen", Scales = [2, 11, 4, 12], Progressions = [[0, 5, 3, 4], [0, 3], [0, 2, 5, 3]], Bpm = 126, Pace = 0.2f, Notes = 0.5f, Drums = 0, Voicing = None, ChordEvery = 4, Wet = 0.8f, Fills = false,
+            Strum = [0, 2, 3, 5, 6, 8, 10, 11, 13, 14], Pulse = [0, 6, 12], Walk = [0, 0, 4], Grid = 1, Strong = [0, 2, 4, 7], Between = [1, 4, 6, 7], Lengths = [3], Fill = 0.65f, Core = [Lead, Chords],
+            Beat = [(R, "x.xx.x.xx.x.x.x.")],
+            Bass = ["Strings", "Reed", "Soft pad"], Lead = ["Electric piano", "Metal bars", "Pluck"], Chords = ["Electric piano", "Pluck", "Bell"], Kits = ["Minimal"],
+            Form = [new("One pattern", 8, 'A', "bl"), new("Two patterns", 16, 'A', "b"), new("All of it", 16), new("New pattern", 16, 'B'), new("Thinning out", 8, 'B', "c")], Repeats = "aaaa",
+        },
+
+        // ---- More from around the world
+        Base with
+        {
+            Name = "Tango", About = "Bandoneon, sharp steps and longing", World = true, Scales = [8], Progressions = [[0, 0, 4, 4, 4, 4, 0, 0], [0, 3, 0, 4, 3, 0, 4, 0]], Bpm = 118, Notes = 0.45f, Drums = 0, ChordEvery = 1, Cadence = true, Fills = false, Wet = 0.5f,
+            Strum = [0, 4, 8, 12], Pulse = [0, 4, 8, 12], Walk = [0, 2, 4, 2], Walking = Walking.UpToChange, Run = true, Lengths = [3, 4, 6, 12], Slides = 0.3f, Fill = 0.5f, Decay = 0.25f, Core = [Bass, Lead, Chords],
+            Beat = [(K, "x...x...x...x...")],
+            Bass = ["Upright bass"], Lead = ["Accordion", "Fiddle"], Chords = ["Electric piano", "Accordion"], Kits = ["Minimal"],
+            Form = [new("First part", 8), new("First part again", 8), new("Second part", 8, 'B') { Centre = 6 }, new("Variation", 8, 'S') { Fresh = true, Full = 1.6f }],
+        },
+        Base with
+        {
+            Name = "Samba", About = "Carnival drums with a tune on top", World = true, Scales = [2, 4], Progressions = [[0, 5, 1, 4], [0, 0, 1, 4], [0, 3, 2, 5, 1, 4, 0, 0]], Bpm = 102, Voicing = Seventh, ChordEvery = 1, Run = true, Extra = [U],
+            Strum = [0, 3, 5, 8, 10, 13], Pulse = [0, 7, 8, 15], Walk = [0, 4, 4, 0], Lengths = [3, 4, 6, 8], Fill = 0.45f, Decay = 0.3f, Fills = false,
+            Beat = [(L, "....x.......x..."), (H, "xxxxxxxxxxxxxxxx"), (R, "x.x.xx.x.x.x.xx."), (B, "x.x..x.x..x.x..."), (K, "x..xx..xx..xx..x")],
+            Bass = ["Upright bass", "Picked"], Lead = ["Flute", "Plucked string", "Brass"], Chords = ["Clean guitar", "Plucked string"], Kits = ["Acoustic"],
+            Form = [new("Drums", 4, 'A', "bcl"), new("Verse", 8) { Rest = "x." }, new("Verse", 8) { Rest = "x." }, new("Everyone", 8, 'B') { Centre = 6 }, new("Everyone", 8, 'B') { Centre = 6 }],
+        },
+        Base with
+        {
+            Name = "Cumbia", About = "A shuffling scraper and an accordion", World = true, Scales = [3, 8, 2], Progressions = [[0, 0, 4, 4], [0, 4], [0, 5, 6, 0]], Bpm = 96, ChordEvery = 1, Run = true, Extra = [U, B],
+            Strum = [2, 6, 10, 14], Pulse = [0, 8, 12], Walk = [0, 2, 4], Lengths = [4, 6, 8], Fill = 0.45f, Decay = 0.2f,
+            Beat = [(K, "x...x...x...x..."), (H, "x.xxx.xxx.xxx.xx"), (R, "..x...x...x...x."), (T, ".............xx.")],
+            Bass = ["Upright bass", "Rubber"], Lead = ["Accordion", "Flute", "Reed"], Chords = ["Clean guitar", "Organ"], Kits = ["Acoustic"],
+            Form = [new("Tune", 8), new("Song", 8, 'B') { Rest = "x." }, new("Song", 8, 'B') { Rest = "x." }, new("Tune", 8), new("Drums and bass", 4, 'A', "lc")], Repeats = "abab",
+        },
+        Base with
+        {
+            Name = "Reggaeton", About = "The dembow beat and a simple hook", World = true, Scales = [3], Progressions = [[0, 5, 2, 6], [5, 6, 0, 0], [0, 3, 5, 4]], Bpm = 94, ChordEvery = 1, Wet = 0.5f, Extra = [B, U],
+            Strum = [0, 6, 12], Pulse = [0, 3, 8, 11], Lengths = [3, 4, 6], Fill = 0.3f, Decay = 0.4f,
+            Beat = [(K, "x...x...x...x..."), (S, "...x..x....x..x."), (H, "x.x.x.x.x.x.x.x.")],
+            Bass = ["Sub bass", "Rubber"], Lead = ["Pluck", "Flute", "Bell"], Chords = ["Soft pad", "Electric piano", "Pluck"], Kits = ["808"],
+            Form = [new("Intro", 4, 'B', "db"), new("Hook", 8, 'B'), new("Verse", 8, 'A', "l"), new("Before the hook", 4, 'B', "k"), new("Hook", 8, 'B'), new("Verse", 8, 'A', "c")], Repeats = "aaab",
+        },
+        Base with
+        {
+            Name = "Balkan", About = "Brass in seven, three and two and two", World = true, Scales = [19, 21, 17, 8], Progressions = [[0, 0, 3, 0], [0, 6, 0, 6], [0, 3, 6, 0]], Bpm = 144, Notes = 0.5f, Steps = 14, Beats = 6, ChordEvery = 1, Cadence = true, Rounds = 3, Fills = false,
+            Strum = [4, 8, 12], Pulse = [0, 6, 10], Walk = [0, 4, 0], Run = true, Lengths = [3, 4, 6], Slides = 0.3f, Fill = 0.7f, Core = [Lead, Bass, Drums], Decay = 0.2f,
+            Beat = [(L, "x.....x...x..."), (S, "....x...x...xx"), (H, "x.x.x.x.x.x.x.")],
+            Bass = ["Brass", "Upright bass"], Lead = ["Brass", "Reed", "Accordion"], Chords = ["Brass", "Accordion"], Kits = ["Acoustic"],
+            Form = [new("First part", 8), new("First part again", 8), new("Second part", 8, 'B') { Centre = 6 }, new("Second part again", 8, 'B') { Centre = 6 }, new("Solo", 8, 'S') { Chords = [0], Fresh = true, Centre = 5 }],
+        },
+        Base with
+        {
+            Name = "Polka", About = "Oom-pah and a cheerful accordion", World = true, Scales = [2], Progressions = [[0, 0, 4, 4, 4, 4, 0, 0], [0, 3, 0, 4, 0, 3, 4, 0]], Bpm = 116, ChordEvery = 1, Cadence = true, Rounds = 2,
+            Strum = [4, 12], Pulse = [0, 8], Walk = [0, 4], Run = true, Lengths = [3, 4, 6], Fill = 0.65f, Core = [Lead, Bass, Drums], Decay = 0.2f,
+            Beat = [(K, "x.......x......."), (S, "....x.......x..."), (H, "x.x.x.x.x.x.x.x.")],
+            Bass = ["Brass", "Upright bass"], Lead = ["Accordion", "Reed"], Chords = ["Accordion", "Brass"], Kits = ["Acoustic"],
+            Form = [new("First part", 8), new("First part again", 8), new("Second part", 8, 'B') { Centre = 6 }, new("Second part again", 8, 'B') { Centre = 6 }, new("Trio", 8, 'C') { Chords = [3, 3, 0, 0, 4, 4, 0, 0], Centre = 3 }],
+        },
+        Base with
+        {
+            Name = "Persian", About = "Quarter tones that climb and return", World = true, Scales = [25, 22, 8], Progressions = [[0]], Bpm = 116, Pace = 0.2f, Notes = 0.45f, Drums = 1, Steps = 12, Beats = 6, Voicing = None, Drones = 0.6f, Wet = 0.6f, Fills = false,
+            Run = true, Lengths = [3, 4, 6, 10], Slides = 0.3f, Fill = 0.55f, Core = [Lead, Drums], Pulse = [0, 6], Walk = [0, 0], Cadence = true,
+            Beat = [(L, "x.....x....."), (R, "..x.xx..x.xx"), (U, "....x.....x.")],
+            Bass = ["Upright bass", "Soft pad"], Lead = ["Metal bars", "Plucked string", "Fiddle", "Flute"], Chords = ["Strings"], Kits = ["Acoustic"],
+            Form = [new("Daramad", 8, 'X', "d") { Centre = 0, Full = 0.6f, Fresh = true }, new("Around home", 8) { Centre = 1 }, new("Climbing", 8, 'B') { Centre = 4 }, new("The peak", 8, 'C') { Centre = 7 }, new("Coming down", 8) { Centre = 1 }],
+        },
+        Base with
+        {
+            Name = "Carnatic", About = "South Indian song and rhythm in eight beats", World = true, Scales = [31, 30, 20, 11, 5], Progressions = [[0]], Bpm = 92, Pace = 0.1f, Notes = 0.45f, Drums = 1, Voicing = None, Drones = 1f, Wet = 0.6f, Fills = false,
+            Run = true, Lengths = [4, 6, 8, 12], Slides = 0.6f, Fill = 0.45f, Core = [Lead, Drone1, Drone2, Drums], Pulse = [], HeldBass = false, Cadence = true,
+            Beat = [(L, "x.......x.....x.x.......x..x...."), (U, "..x.x.x...x.x.....x.x.x...x.x.xx"), (R, "x...x...x...x...x.......x.......")],
+            Bass = ["Sub bass"], Lead = ["Fiddle", "Plucked string", "Flute"], Chords = ["Soft pad"], Kits = ["Acoustic"],
+            Form = [new("Alapana", 8, 'X', "d") { Centre = 1, Full = 0.6f, Fresh = true }, new("Pallavi", 8), new("Pallavi", 8), new("Anupallavi", 8, 'B') { Centre = 6 }, new("Pallavi", 8), new("Improvising", 16, 'S') { Fresh = true, Centre = 5, Full = 1.7f, Tihai = true }, new("Pallavi", 8)],
+        },
+        Base with
+        {
+            Name = "Bhangra", About = "Dhol drums from Punjab, made for jumping", World = true, Scales = [12, 10, 4], Progressions = [[0], [0, 0, 6, 0]], Bpm = 94, Pace = 0.4f, Notes = 0.5f, Voicing = None, Swing = 0.5f, ChordEvery = 1, Extra = [C, B],
+            Strum = [0, 2, 3, 6, 8, 10, 11, 14], Pulse = [0, 6, 8, 14], Walk = [0, 0, 4, 0], Run = true, Lengths = [4, 6, 8], Slides = 0.3f, Fill = 0.5f, Core = [Drums, Bass, Chords], Decay = 0.25f, Fills = false,
+            Beat = [(K, "x.....x.x.....x."), (T, "x..x.xx.x..x.xx."), (R, "..x.x.x...x.x.xx")],
+            Bass = ["Sub bass", "Rubber"], Lead = ["Reed", "Flute"], Chords = ["Plucked string"], Kits = ["Acoustic", "808"],
+            Form = [new("Dhol", 4, 'A', "bcl"), new("Verse", 8) { Rest = "x." }, new("Chorus", 8, 'B') { Centre = 5 }, new("Dhol and string", 4, 'A', "bl"), new("Verse", 8) { Rest = "x." }, new("Chorus", 8, 'B') { Centre = 5 }], Repeats = "aaab",
+        },
+        Base with
+        {
+            Name = "Chinese", About = "Five notes, silk strings and bamboo", World = true, Scales = [5], Progressions = [[0], [0, 3], [0, 4, 3, 0]], Bpm = 76, Pace = 0.3f, Notes = 0.35f, Drums = 0, Voicing = None, Wet = 0.9f, Fills = false, ChordEvery = 4,
+            Strum = [0, 6, 8, 14], Pulse = [0, 8], Walk = [0, 3], Run = true, Lengths = [6, 8, 12, 16], Slides = 0.35f, Fill = 0.4f, Core = [Lead, Chords], Decay = 0.6f, Cadence = true, Strong = [0, 3, 5],
+            Beat = [(R, "x.......x......."), (B, "x...............")],
+            Bass = ["Upright bass", "Soft pad"], Lead = ["Fiddle", "Flute", "Plucked string"], Chords = ["Plucked string"], Kits = ["Minimal", "Cavern"], Drones = 0.2f,
+            Form = [new("Opening", 4, 'X', "bd") { Fresh = true, Full = 0.6f }, new("Song", 8), new("Waterfall", 4, 'F') { Falls = true, Fresh = true }, new("Song higher", 8, 'B') { Centre = 5 }, new("Song", 8)],
+        },
+        Base with
+        {
+            Name = "Highlife", About = "Sweet, rolling guitars from Ghana and Nigeria", World = true, Scales = [2], Progressions = [[0, 3, 4, 0], [0, 0, 3, 4], [0, 3, 0, 4]], Bpm = 118, Notes = 0.45f, Voicing = None, ChordEvery = 1, Extra = [U, T],
+            Strum = [0, 2, 3, 6, 8, 10, 11, 14], Pulse = [0, 6, 8, 12], Walk = [0, 2, 4, 2], Run = true, Lengths = [4, 6, 8], Fill = 0.45f, Core = [Bass, Drums, Chords], Decay = 0.3f,
+            Beat = [(K, "x...x...x...x..."), (R, "x..x..x...x.x..."), (H, "x.xxx.xxx.xxx.xx"), (S, "......x.......x.")],
+            Bass = ["Rubber", "Picked"], Lead = ["Clean guitar", "Brass", "Reed"], Chords = ["Clean guitar"], Kits = ["Acoustic"],
+            Form = [new("Guitars", 4, 'A', "l"), new("Song", 8) { Rest = "x." }, new("Song", 8) { Rest = "x." }, new("Horns", 8, 'B'), new("Guitar solo", 8, 'S') { Fresh = true, Full = 1.5f, Centre = 6 }],
+        },
+        Base with
+        {
+            Name = "Amapiano", About = "Shakers, long chords and a talking log drum", World = true, Scales = [3, 4], Progressions = [[0, 5, 3, 4], [0, 3], [5, 6, 0, 0]], Bpm = 112, Pace = 0.4f, Notes = 0.35f, Voicing = Seventh, ChordEvery = 2, Wet = 0.7f, Extra = [R, B],
+            Strum = [0, 7, 10], Pulse = [3, 6, 7, 10, 14], Walk = [0, 7, 0, 4, 6], Fill = 0.2f, Decay = 0.7f,
+            Beat = [(K, "x...x...x...x..."), (H, "x.xxx.xxx.xxx.xx"), (R, "...x..x....x...."), (O, "..x...x...x...x.")],
+            Bass = ["Rubber", "Sub bass"], Lead = ["Electric piano", "Pluck", "Whistle"], Chords = ["Electric piano", "Organ", "Soft pad"], Kits = ["909", "Minimal"],
+            Form = [new("Shakers", 8, 'A', "bl"), new("Keys", 8, 'A', "b"), new("Log drum", 16), new("Quiet", 8, 'B', "bk"), new("Log drum", 16, 'B')], Repeats = "aaab",
+        },
     ];
 
-    /// <summary>Every genre in every mood.</summary>
-    private static readonly Style[][] Mixed = [.. All.Select((g, i) => Mood.All.Select((m, j) => i == 0 ? m : j == 0 ? g : Blend(g, m)).ToArray())];
-    /// <summary>What endless music goes by with this genre and mood. Without a genre that is the mood alone, and ambient.</summary>
-    public static Style Of(int genre, int mood) => Mixed[genre][mood];
+    /// <summary>What endless music goes by with this genre, style of playing it and mood. Without a genre that is the mood alone, and ambient.</summary>
+    public static Style Of(int genre, int mood, int way = 0) => genre == 0 ? GenreStyle.Play(Mood.All[mood], 0, way)
+        : GenreStyle.Play(All[genre], genre, way) is var played && mood > 0 ? Blend(played, Mood.All[mood]) : played;
 
     /// <summary>The genre keeps its rhythm and instruments; the mood leans on its scales, speed and melodies.</summary>
     private static Style Blend(Style g, Style m)

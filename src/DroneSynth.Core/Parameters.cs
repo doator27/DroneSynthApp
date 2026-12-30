@@ -59,6 +59,7 @@ public enum ParamId
     WaveShape1, WaveShape2, WaveShape3, WaveShape4, WaveShape5, WaveShape6, WaveShape7, // both drones, the three lines, both LFOs
     LfoRatio,
     DroneOn1, DroneOn2,
+    EndlessStyle,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -302,6 +303,7 @@ public static class Params
         Knob(ParamId.LfoRatio, "RATIO", RatioKnob(1.5f), v => $"{Ratio(v):0.###}x", "How many times as fast as LFO I LFO II runs, 1/16 to 16");
         Sel(ParamId.DroneOn1, "DRONE I", 0, onOff, "Silences this drone, whatever its volume");
         Sel(ParamId.DroneOn2, "DRONE II", 0, onOff, "Silences this drone, whatever its volume");
+        Sel(ParamId.EndlessStyle, "GENRE STYLE", 0, [.. Enumerable.Range(0, GenreStyle.Most).Select(i => i == 0 ? "USUAL" : $"{i + 1}")], "Another way to play the genre endless music is in");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");
@@ -339,5 +341,5 @@ public static class Params
 
     /// <summary>Settings about how you listen and play, left alone when another sound is loaded.</summary>
     public static readonly ParamId[] KeptOnLoad = [ParamId.PhonesVolume, ParamId.KeyTarget, ParamId.MorphTime, ParamId.Sleep, ParamId.LiveRecord, ParamId.Hold, ParamId.NoteGrid,
-        ParamId.Endless, ParamId.EndlessPace, ParamId.EndlessBusy, ParamId.EndlessDrums, ParamId.EndlessKey, ParamId.EndlessSounds, ParamId.EndlessMood, ParamId.EndlessGenre];
+        ParamId.Endless, ParamId.EndlessPace, ParamId.EndlessBusy, ParamId.EndlessDrums, ParamId.EndlessKey, ParamId.EndlessSounds, ParamId.EndlessMood, ParamId.EndlessGenre, ParamId.EndlessStyle];
 }

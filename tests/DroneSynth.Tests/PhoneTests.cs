@@ -83,7 +83,7 @@ public sealed class PhoneTests : IDisposable
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
-        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre",
+        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre", [ParamId.EndlessStyle] = "genre",
             [ParamId.WaveShape1] = "wave", [ParamId.WaveShape2] = "wave", [ParamId.WaveShape3] = "wave", [ParamId.WaveShape4] = "wave", [ParamId.WaveShape5] = "wave", [ParamId.WaveShape6] = "wave-lfo1", [ParamId.WaveShape7] = "wave-lfo2" };
         // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
         Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound13).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
@@ -283,14 +283,31 @@ public sealed class PhoneTests : IDisposable
         Assert.Null(_app.Patch.Waves[0]);
     }
 
-    [Fact]
-    public void AGenreIsChosenFromItsList()
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)] [InlineData(800, 1280)]
+    public void AGenreIsChosenFromItsList(float w, float h)
     {
+        (_w, _h) = (w, h);
         Go(5, 1);
+        void Fits(string id) => Assert.True(Area(id) is { Height: >= 28, Width: >= 60 } a && a.Bottom <= h, $"{id}: {Area(id)}");
+        Tap("genre");
+        for (int tab = 0; tab < 2; tab++)
+        {
+            Tap($"genre-tab:{tab}");
+            for (int i = 0; i < Genre.All.Length; i++) if (Genre.All[i].World == (tab == 1)) Fits($"genre:{i}");
+        }
+        Tap("genre-tab:2");
+        for (int i = 0; i < GenreStyle.Of[0].Length; i++) Fits($"way:{i}");
+        Tap("close"); Tap("mood");
+        for (int i = 0; i < Mood.All.Length; i++) Fits($"mood:{i}");
+        Tap("close");
         int reggae = Array.FindIndex(Genre.All, g => g.Name == "Reggae");
-        Tap("genre"); Tap($"genre:{reggae}");
+        Tap("genre"); Tap("genre-tab:1"); Tap($"genre:{reggae}"); Tap("way:2");
+        Assert.Equal(2, _app.Get(ParamId.EndlessStyle));
+        Tap("close");
         Assert.Equal(reggae, _app.Get(ParamId.EndlessGenre));
-        Tap("genre"); Tap("genre:0");
+        Tap("genre"); Tap("genre-tab:0"); Tap("genre:0");
+        Assert.Equal(0, _app.Get(ParamId.EndlessStyle)); // each genre starts with its usual one
         Assert.Equal(0, _app.Get(ParamId.EndlessGenre));
     }
 

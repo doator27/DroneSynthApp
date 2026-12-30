@@ -185,12 +185,22 @@ internal sealed class LineMaker
             5 => Any<int[]>([[0, 3, 6, 10], [0, 3, 8, 11], [0, 6, 10, 14], [0, 3, 6, 9, 12]]),
             6 => Every(2),
             7 => [.. Enumerable.Range(0, bar).Where(i => Stutters[low % Stutters.Length][i % 8] == 'x')],
+            8 => [.. Every(beat).Skip(1)],
+            9 => Every(beat * 2, beat),
+            10 => [0, beat + 2],
+            11 => [0, 3, 6, 10, 12, 14],
+            12 => [.. Every(beat, beat / 2), .. Every(beat, beat / 2 + 1)],
+            13 => [.. Enumerable.Range(0, bar).Where(i => i % 4 != 1)],
+            14 => Every(3),
+            15 => [Math.Max(0, bar - beat / 2)],
             _ => _random.Next(5) switch { 0 => [0, middle], 1 => [0, 3, 6], 2 => [0, 6], 3 => [0, beat + 2, middle, middle + beat + 2], _ => null },
         };
+        bool exact = style is 4 or 8 or 9 or 12 or 15; // these leave the first beat empty
+        if (exact && !strokes!.Any(i => i < bar)) strokes = [0];
         for (int s = 0; s < steps; s++)
         {
             bool change = Changes(harmony, s) || s % bar == 0;
-            if (style == 4 ? !strokes!.Contains(s % bar) : !change && strokes?.Contains(s % bar) != true) continue;
+            if (exact ? !strokes!.Contains(s % bar) : !change && strokes?.Contains(s % bar) != true) continue;
             int until = s + 1;
             while (until < steps && !Changes(harmony, until) && until % bar != 0) until++;
             _p.Notes[Chords, s] = new(Note(harmony[s % harmony.Length], low, low + 11), change && strokes is not null && Chance(0.4), Length: (short)(strokes is null ? (until - s) * Tick : 0));
@@ -198,6 +208,9 @@ internal sealed class LineMaker
     }
 
     private static readonly string[] Funk = ["R..R..O...R..O..", "R.O...R..R.O..F.", "R..O.R....O.R.F.", "R.....RO..R...OR"];
+
+    // From the eleventh style on: Root, Third, Fifth, Sixth, Octave, or N for the root of the chord to come.
+    private static readonly string[] Figures = ["R.R.T.T.F.F.S.F.", "R.RRR.RRR.RRR.RR", "..R...R...R...R.", ".RRR.RRR.RRR.RRR", "R.....F.....N...", "R.....R.T...F...", "R..F..O..R..F..O", "RRRRRRRRRRRRRRRR", "R.RO..O.R.RO.FO."];
 
     /// <summary>Bass from a figure: which note each sixteenth takes. The first note of every bar and chord is the root.</summary>
     private void WriteBass(int[] harmony, int style)
@@ -219,13 +232,17 @@ internal sealed class LineMaker
                 6 => since % 2 == 0 ? 'R' : '.',
                 7 => since % 2 == 0 ? "RTFOFT"[since / 2 % 6] : '.',
                 8 => funk[at % 16],
+                >= 10 => Figures[style - 10][at % 16],
                 _ => '.',
             };
+            if (style is 12 or 13) play = bar <= 3 ? 'R' : Figures[style - 10][at % 16]; // these leave the beat to the kick
             if (play == '.') continue;
+            if (play == 'N') chord = harmony[(s + beat) % steps % harmony.Length];
             byte root = Note(chord, low, low + 11), note = root;
             int fifth = Above(chord, 7, 7), third = Above(chord, 3, 4);
             if (play == 'F' && fifth > 0) note = Note(chord + fifth, root, root + 11);
             else if (play == 'T' && third > 0) note = Note(chord + third, root, root + 11);
+            else if (play == 'S' && fifth > 0) note = Note(chord + fifth + 1, root, root + 11);
             else if (play is 'O' or 'F') note = (byte)(root + 12);
             int next = harmony[(s + 2) % steps % harmony.Length];
             // Quick figures step towards the next chord; the calm ones just change.
@@ -308,7 +325,7 @@ internal sealed class LineMaker
 
     private void WriteLead(int[] harmony, int style)
     {
-        if (style is 3 or 4 or 5 or 6) { WriteFigure(harmony, style); return; }
+        if (style >= 3) { WriteFigure(harmony, style); return; }
         int bar = BarOf(Lead), steps = StepsOf(Lead), beat = BeatOf(Lead), middle = MiddleOf(Lead);
         // Ideas are a bar long; a single bar is a question and an answer.
         var parts = new List<(int From, int Long)>();
@@ -373,6 +390,10 @@ internal sealed class LineMaker
                 3 => within % gap == 0,
                 4 => bar <= beat || within < bar - beat, // a breath before the next bar
                 5 => change || middle < bar && within == middle && _busy > 0.4,
+                7 or 8 or 9 or 12 or 13 or 14 => within % 2 == 0,
+                15 => within % 3 == 0,
+                10 => within is 0 or 3 or 6 or 10 or 12 or 15,
+                11 => within % (beat * 2) < beat || within % beat == 0,
                 _ => few.Contains(within) || within == 0 && few[^1] >= bar && s % (bar * 2) == 0,
             };
             if (!plays) continue;
@@ -388,11 +409,22 @@ internal sealed class LineMaker
                 if (count == 0) at = Nearest(at);
                 else { if (at >= _size + 3) direction = -1; else if (at <= -1) direction = 1; else if (within % beat == 0 && Chance(0.25)) direction = -direction; at += direction; }
             }
+            else if (style == 7) { if (within % beat == 0) at = Nearest(Math.Clamp(at + _random.Next(-2, 3), 0, _size + 2)); }
+            else if (style == 8)
+            {
+                if (count == 0) at = Nearest(at);
+                else { at += count % 2 == 1 ? direction * 2 : -direction; if (at > _size + 3) direction = -1; else if (at < 0) direction = 1; }
+            }
+            else if (style == 9) at = count == 0 ? Nearest(_size + 3) : at - 1;
+            else if (style == 12) at = count == 0 ? Nearest(0) : at + 1;
+            else if (style == 13) { if (count % 2 == 0) at = Nearest(Math.Clamp(at + _random.Next(-2, 3), -1, _size - 1)); }
+            else if (style == 14) { if (count % 2 == 0) at = Nearest(Math.Clamp(at + _random.Next(-2, 3), 2, _size + 3)); }
+            else if (style == 11) { if (within % beat == 0) at = Nearest(Math.Clamp(at + _random.Next(-2, 3), 0, _size + 2)); }
             else at = Nearest(Math.Clamp(at + _random.Next(-2, 3), 0, _size + 2));
             count++;
             int until = s + 1;
             while (until < steps && !(Changes(harmony, until) || until % bar == 0 || _busy > 0.4 && until % bar == middle)) until++;
-            int note = Scales.Step(60 + _root + high, _index, at);
+            int note = Scales.Step(60 + _root + high, _index, style == 11 && within % 2 == 1 ? at + 1 : style == 13 && count % 2 == 0 ? at + _size : style == 14 && count % 2 == 0 ? 0 : at);
             while (note > 91) note -= 12;
             byte played = style == 4 && within % beat != 0 ? Pass((byte)note) : (byte)note;
             _p.Notes[Lead, s] = new(played, within % beat == 0 && Chance(0.3), Length: (short)(style == 5 ? (until - s) * Tick : style == 6 ? beat * Tick / 2 : 0));

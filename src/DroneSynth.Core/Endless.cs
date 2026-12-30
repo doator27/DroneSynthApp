@@ -36,16 +36,12 @@ public sealed class Endless
 
     private static Tone[] Pick(IEnumerable<Tone> tones, params string[] names) => [.. names.Select(n => tones.First(t => t.Name == n))];
     private static readonly string[] DroneSounds = ["Deep hum", "Warm saw", "Hollow tube", "Breathing", "Shape shifter", "Pure tone", "Dark engine"];
-    private static Tone[][] SoundsFor(Style m) =>
-    [
-        Pick(Tones.ForLine(0), m.Bass), Pick(Tones.ForLine(1), m.Lead), Pick(Tones.ForLine(2), m.Chords), Pick(Tones.Kits, m.Kits),
-        Pick(Tones.ForDrone(0), DroneSounds), Pick(Tones.ForDrone(1), DroneSounds),
-    ];
-    /// <summary>For each mood and each genre, the sounds that suit each instrument.</summary>
-    private static readonly Tone[][][] MoodSounds = [.. Mood.All.Select(SoundsFor)], GenreSounds = [.. Genre.All.Select(SoundsFor)];
-    private int _mood, _genre;
+    private static readonly Tone[][] LineSounds = [Tones.ForLine(0), Tones.ForLine(1), Tones.ForLine(2)], ForDrones = [Pick(Tones.ForDrone(0), DroneSounds), Pick(Tones.ForDrone(1), DroneSounds)];
+    /// <summary>The sounds that suit each instrument.</summary>
+    internal static Tone[][] SoundsFor(Style m) => [Pick(LineSounds[0], m.Bass), Pick(LineSounds[1], m.Lead), Pick(LineSounds[2], m.Chords), Pick(Tones.Kits, m.Kits), ..ForDrones];
+    private int _mood, _genre, _way;
     private Style M = Mood.All[0];
-    private Tone[][] Sounds => _genre > 0 ? GenreSounds[_genre] : MoodSounds[_mood];
+    private Tone[][] _sounds = SoundsFor(Mood.All[0]);
     private int _steps = Groove.Steps; // in the bar that is playing
     private readonly int[] _riff = new int[16]; // the single notes played in place of chords
     private int[] _progression = [];
@@ -100,13 +96,14 @@ public sealed class Endless
         if (_amount <= 0f) return;
         if (on)
         {
-            int drums = (int)p[(int)ParamId.EndlessDrums], mood = (int)p[(int)ParamId.EndlessMood], genre = (int)p[(int)ParamId.EndlessGenre];
+            int drums = (int)p[(int)ParamId.EndlessDrums], mood = (int)p[(int)ParamId.EndlessMood], genre = (int)p[(int)ParamId.EndlessGenre], way = (int)p[(int)ParamId.EndlessStyle];
             if (drums != _drums) _newBeat = true;
             (_pace, _busy, _drums) = (p[(int)ParamId.EndlessPace], p[(int)ParamId.EndlessBusy], drums);
-            if (mood != _mood || genre != _genre)
+            if (mood != _mood || genre != _genre || way != _way)
             {
-                bool other = genre != _genre;
-                (_mood, _genre, M) = (mood, genre, Genre.Of(genre, mood));
+                bool other = genre != _genre || way != _way;
+                (_mood, _genre, _way, M) = (mood, genre, way, Genre.Of(genre, mood, way));
+                _sounds = SoundsFor(M);
                 for (int i = 0; i < Parts && other; i++) _wanted[i] = M.Uses(i) ? 1f : 0f;
                 if (_started) { _skip = true; _hurry = 20f; if (_askedScale is >= 0 and < 2) _askedScale = -2; } // a key of its own changes with them
             }
@@ -205,7 +202,7 @@ public sealed class Endless
         Pattern.SetBars(Groove.HomeBars);
         for (int i = 0; i < Parts; i++)
         {
-            _from[i] = _to[i] = Any(Sounds[i]);
+            _from[i] = _to[i] = Any(_sounds[i]);
             (_melt[i], _presence[i], _wanted[i]) = (1f, 0f, 1f);
         }
         _steps = M.Steps;
@@ -292,7 +289,7 @@ public sealed class Endless
     /// <summary>Starts melting an instrument into another sound; at once when it is silent.</summary>
     private void NewSound(int part, bool silent = false)
     {
-        var next = Any(Sounds[part]);
+        var next = Any(_sounds[part]);
         var now = next;
         if (!(silent && _presence[part] <= 0f) && _from[part] is { } from && _to[part] is { } to)
         {

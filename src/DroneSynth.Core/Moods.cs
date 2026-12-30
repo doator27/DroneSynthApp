@@ -150,5 +150,62 @@ public static class Mood
             Strong = [0, 1, 4, 5], Between = [1, 3, 6], Lengths = [8, 16, 32], Higher = -4,
             Bass = ["Reese growl", "Sub bass", "Hollow choir"], Lead = ["Whistle", "Strings", "Glass", "Bell"], Chords = ["Hollow choir", "Strings"], Kits = ["Cavern", "Industrial", "Lo-fi"],
         },
+        new("Romantic", "Warm, close and a little breathless", [2, 8, 11], [[0, 5, 3, 4], [0, 2, 3, 4], [3, 4, 2, 5]], 76, 0.35f, 0.35f, 0)
+        {
+            Strong = [0, 2, 4, 6, 9], Between = [1, 3, 5, 7], Lengths = [8, 12, 16, 24], Strum = [0, 8], Attack = 0.3f, Decay = 0.9f, Drones = 0.4f, Slides = 0.15f,
+            Bass = ["Upright bass", "Soft pad"], Lead = ["Strings", "Fiddle", "Flute", "Electric piano"], Chords = ["Electric piano", "Strings"], Kits = ["Minimal", "Acoustic"],
+        },
+        new("Hopeful", "Starting low and looking up", [2, 11, 12], [[5, 3, 0, 4], [3, 4, 5, 0], [0, 4, 3, 4]], 92, 0.4f, 0.4f, 1)
+        {
+            Contour = 1, Phrases = [16, 32], Lengths = [6, 8, 12, 16], Higher = 2, Strum = [0, 6, 12], Pulse = [0, 8], Attack = 0.25f, Decay = 0.8f, Drones = 0.5f,
+            Beat = [(Groove.Kick, "x.......x......."), (Groove.Hat, "..x...x...x...x."), (Groove.Rim, "............x...")],
+            Bass = ["Soft pad", "Rubber"], Lead = ["Electric piano", "Bell", "Strings"], Chords = ["Electric piano", "Strings", "Soft pad"], Kits = ["Minimal", "Acoustic"],
+        },
+        new("Playful", "Skipping about and changing its mind", [5, 2, 12], [[0, 4, 0, 3], [0, 1, 4, 0], [0, 3, 1, 4]], 116, 0.7f, 0.55f, 1)
+        {
+            Phrases = [12, 16, 20], Strong = [0, 2, 4, 7], Between = [1, 5, 8, 9], Lengths = [2, 3, 4, 6], Higher = 7, Strum = [3, 6, 11, 14], Pulse = [0, 5, 8, 13], Attack = 0.02f, Decay = 0.3f, Drones = 0.2f,
+            Beat = [(Groove.Kick, "x....x..x......."), (Groove.Rim, "...x..x....x..x."), (Groove.Bell, "......o.......o."), (Groove.Hat, "x.x.x.x.x.x.x.x.")],
+            Bass = ["Upright bass", "Rubber"], Lead = ["Pluck", "Metal bars", "Whistle", "Flute"], Chords = ["Pluck", "Clean guitar", "Electric piano"], Kits = ["Minimal", "Acoustic", "Classic"],
+        },
+        new("Angry", "Loud, low and clenched", [10, 13, 8], [[0, 1, 0, 1], [0, 0, 5, 1], [0, 1, 6, 5]], 136, 0.6f, 0.55f, 2)
+        {
+            Phrases = [16, 16, 12], Strong = [0, 0, 4], Between = [1, 2, 6], Lengths = [2, 4, 6], Higher = -5, Strum = [0, 3, 6, 8, 11, 14], Pulse = [0, 2, 3, 6, 8, 10, 11, 14], Attack = 0.01f, Decay = 0.3f, Drones = 0.8f,
+            Beat = [(Groove.Kick, "x..x..x.x..x..x."), (Groove.Snare, "....x.......x..x"), (Groove.OpenHat, "x...x...x...x...")],
+            Bass = ["Distorted bass", "Reese growl"], Lead = ["Fuzz guitar", "Hoover", "Saw lead"], Chords = ["Fuzz guitar", "Stab"], Kits = ["Industrial", "Acoustic"],
+        },
+        new("Tense", "Something is about to happen", [10, 16, 13, 26], [[0, 1, 0, 1], [0, 0, 1, 0]], 104, 0.3f, 0.3f, 1)
+        {
+            Phrases = [12, 20, 28], Strong = [0, 1, 4], Between = [1, 3, 5], Lengths = [3, 4, 16], Pulse = [0, 2, 4, 6, 8, 10, 12, 14], Attack = 0.6f, Decay = 0.9f, Drones = 1f,
+            Beat = [(Groove.Kick, "x..x............"), (Groove.Hat, "x.x.x.x.x.x.x.x."), (Groove.LowTom, "..............o.")],
+            Bass = ["Sub bass", "Strings"], Lead = ["Strings", "Glass", "Metal bars"], Chords = ["Strings", "Hollow choir"], Kits = ["Cavern", "Industrial", "Minimal"],
+        },
+        new("Epic", "Huge drums and a wide horizon", [3, 4, 8], [[0, 5, 2, 6], [0, 3, 5, 6], [5, 6, 0, 0]], 88, 0.45f, 0.4f, 2)
+        {
+            Contour = 1, Phrases = [32, 64], Lengths = [8, 16, 24, 32], Strum = [0, 6, 12], Pulse = [0, 2, 4, 6, 8, 10, 12, 14], Attack = 0.25f, Decay = 0.9f,
+            Beat = [(Groove.Kick, "x.....x.x......."), (Groove.LowTom, "x..x..x.x..x..x."), (Groove.Tom, "....x.......x.xx"), (Groove.Crash, "x...............")], CrashEvery = 4,
+            Bass = ["Reese growl", "Strings"], Lead = ["Brass", "Strings", "Hollow choir"], Chords = ["Brass", "Strings", "Hollow choir"], Kits = ["Cavern", "Acoustic"],
+        },
+        new("Nostalgic", "An old tape found in a drawer", [2, 12, 4], [[0, 2, 3, 0], [0, 5, 3, 0], [3, 0, 1, 0]], 80, 0.3f, 0.35f, 1)
+        {
+            Phrases = [16, 32], Strong = [0, 2, 4, 6], Between = [1, 5, 7], Lengths = [6, 8, 12, 16], Strum = [0, 10], Pulse = [0, 10], Attack = 0.1f, Decay = 0.8f, Drones = 0.5f, Swing = 0.3f,
+            Beat = [(Groove.Kick, "x.........x....."), (Groove.Rim, "....x.......x..."), (Groove.Hat, "x.x.x.x.x.x.x.x.")],
+            Bass = ["Upright bass", "Sub bass"], Lead = ["Bell", "Electric piano", "Whistle"], Chords = ["Electric piano", "Organ"], Kits = ["Lo-fi"],
+        },
+        new("Lonely", "One voice in a very large room", [3, 6, 4], [[0, 0, 5, 5], [0, 3, 0, 4]], 58, 0.15f, 0.15f, 0)
+        {
+            Contour = -1, Phrases = [48, 40], Strong = [0, 2, 4], Between = [3, 6], Lengths = [16, 24, 48], Attack = 0.9f, Decay = 0.95f, Drones = 0.9f, Wet = 1.3f,
+            Bass = ["Sub bass"], Lead = ["Whistle", "Reed", "Flute"], Chords = ["Hollow choir", "Soft pad"], Kits = ["Cavern"],
+        },
+        new("Hypnotic", "Round and round until you forget the time", [6, 10, 4], [[0]], 112, 0.1f, 0.5f, 2)
+        {
+            Phrases = [12, 16, 20], Strong = [0, 4, 7], Between = [2, 3, 6], Lengths = [3, 4], Pulse = [0, 3, 6, 10, 12], Attack = 0.6f, Decay = 0.9f, Drones = 1f,
+            Beat = [(Groove.Kick, "x...x...x...x..."), (Groove.Hat, "..x...x...x...x."), (Groove.Rim, "x..x..x..x..x..x")],
+            Bass = ["Rubber", "Sub bass"], Lead = ["Pluck", "Metal bars", "Acid"], Chords = ["Soft pad", "Hollow choir"], Kits = ["Minimal", "909", "808"],
+        },
+        new("Sleepy", "Slower and softer than anything else here", [5, 2], [[0, 3], [0]], 50, 0.05f, 0.05f, 0)
+        {
+            Contour = -1, Phrases = [48], Strong = [0, 2, 4], Between = [1], Lengths = [24, 32, 48], Higher = -3, Attack = 1f, Decay = 1f, Drones = 0.8f, Wet = 1.2f,
+            Bass = ["Sub bass", "Soft pad"], Lead = ["Glass", "Bell"], Chords = ["Soft pad", "Hollow choir"], Kits = ["Minimal"],
+        },
     ];
 }

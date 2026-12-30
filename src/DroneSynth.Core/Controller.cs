@@ -85,7 +85,8 @@ public sealed class Controller : IDisposable
             Quietly(ParamId.Play, value > 0 || _playedBefore ? 1 : 0);
             Say(value > 0 ? "Endless music. Your sound and patterns stay as they are" : "Endless music has stopped");
         }
-        if (id is ParamId.EndlessMood or ParamId.EndlessGenre) StyleChosen();
+        if (id == ParamId.EndlessGenre) Quietly(ParamId.EndlessStyle, 0);
+        if (id is ParamId.EndlessStyle or ParamId.EndlessMood or ParamId.EndlessGenre) StyleChosen();
         if (id == ParamId.Play && value == 0 && Patch[ParamId.Endless] > 0) { Quietly(ParamId.Endless, 0); OwnTempo(); Say("Endless music has stopped"); }
     }
 
@@ -106,8 +107,8 @@ public sealed class Controller : IDisposable
     /// <summary>Sets the ratio from typed text such as 1.5 or 3:2.</summary>
     public void TypeRatio(string text) => Type(ParamId.LfoRatio, text);
 
-    private Style Style => Genre.Of((int)Patch[ParamId.EndlessGenre], (int)Patch[ParamId.EndlessMood]);
-    private bool Plain => Patch[ParamId.EndlessGenre] == 0 && Patch[ParamId.EndlessMood] == 0;
+    private Style Style => Genre.Of((int)Patch[ParamId.EndlessGenre], (int)Patch[ParamId.EndlessMood], (int)Patch[ParamId.EndlessStyle]);
+    private bool Plain => Patch[ParamId.EndlessStyle] == 0 && Patch[ParamId.EndlessGenre] == 0 && Patch[ParamId.EndlessMood] == 0;
     private float? _ownTempo;
 
     /// <summary>A mood or genre comes with a speed and a number of notes and drums that suit it, which can then be changed.</summary>
@@ -119,6 +120,9 @@ public sealed class Controller : IDisposable
         Quietly(ParamId.EndlessDrums, style.Drums);
         if (Patch[ParamId.Endless] > 0) { if (Plain) OwnTempo(); else StyleTempo(); }
         var (mood, genre) = (Mood.All[(int)Patch[ParamId.EndlessMood]], Genre.All[(int)Patch[ParamId.EndlessGenre]]);
+        var ways = GenreStyle.Of[(int)Patch[ParamId.EndlessGenre]];
+        int way = (int)Patch[ParamId.EndlessStyle];
+        if (way > 0 && way < ways.Length) { Say($"{genre.Name}, {ways[way].Name.ToLowerInvariant()}. {ways[way].About}"); return; }
         string name = mood == Mood.All[0] ? genre.Name : genre == Genre.All[0] ? mood.Name : $"{mood.Name} {genre.Name}";
         Say(Plain ? "Ambient, in any mood: it goes wherever it likes" : Patch[ParamId.Scale] > 1 ? $"{name}, in your key: {KeyName}. For its own scales choose Any note as the key"
             : genre != Genre.All[0] ? $"{name}. {genre.About}" : $"{name}. {mood.About}");
