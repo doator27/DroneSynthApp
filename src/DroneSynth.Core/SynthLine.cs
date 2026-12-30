@@ -95,6 +95,10 @@ internal sealed class SynthLine(float sampleRate)
         _release = MathF.Exp(-4.6f / (seconds * sampleRate));
     }
 
+    /// <summary>How open the envelope is, 0..1.</summary>
+    public float Amp => _amp;
+    public bool Sounding => _voices > 0 && (_attacking || _amp >= 1e-4f);
+
     public float Step()
     {
         _tail *= _tailFall;

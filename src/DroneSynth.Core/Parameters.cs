@@ -60,6 +60,7 @@ public enum ParamId
     LfoRatio,
     DroneOn1, DroneOn2,
     EndlessStyle,
+    LeadPoly,
 }
 
 public enum ParamKind { Knob, Bipolar, Selector }
@@ -304,6 +305,7 @@ public static class Params
         Sel(ParamId.DroneOn1, "DRONE I", 0, onOff, "Silences this drone, whatever its volume");
         Sel(ParamId.DroneOn2, "DRONE II", 0, onOff, "Silences this drone, whatever its volume");
         Sel(ParamId.EndlessStyle, "GENRE STYLE", 0, [.. Enumerable.Range(0, GenreStyle.Most).Select(i => i == 0 ? "USUAL" : $"{i + 1}")], "Another way to play the genre endless music is in");
+        Sel(ParamId.LeadPoly, "LEAD NOTES", 1, ["ONE", "MANY"], "MANY: lead notes ring over each other and several keys sound together. ONE: each note cuts off the last");
 
         for (int i = 0; i < list.Count; i++)
             if ((int)list[i].Id != i) throw new InvalidOperationException($"Parameter table out of order at {list[i].Id}");

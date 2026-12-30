@@ -44,10 +44,69 @@ public sealed class StudioTests : IDisposable
     private static float Peak(IEnumerable<float> x) => x.Max(MathF.Abs);
     private static float Hz(float[] x) => Enumerable.Range(1, x.Length - 1).Count(i => x[i - 1] < 0 && x[i] >= 0) * (float)SynthEngine.SampleRate / x.Length;
 
+    /// <summary>How much of a note there is in a sound.</summary>
+    private static double Level(float[] x, int note)
+    {
+        double w = 2 * Math.PI * Scales.MidiHz(note) / SynthEngine.SampleRate, a = 0, b = 0;
+        for (int i = 0; i < x.Length; i++) { double hann = 1 - Math.Cos(2 * Math.PI * i / x.Length); a += x[i] * hann * Math.Cos(w * i); b += x[i] * hann * Math.Sin(w * i); }
+        return Math.Sqrt(a * a + b * b) / x.Length;
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void SeveralLeadKeysSoundTogetherAndLetGoOneByOne(int many)
+    {
+        var p = Quiet(120, false);
+        p[ParamId.LeadPoly] = many;
+        var e = Warm(p);
+        int[] notes = [60, 65, 69, 74, 79, 82];
+        foreach (int n in notes) { e.Groove.Key(1, n, true); Run(e, 0.1f); }
+        var x = Run(e, 1)[12000..];
+        foreach (int n in notes) Assert.Equal(many == 1 || n == 82, Level(x, n) > 0.002);
+        Assert.True(Peak(x) < 0.9f);
+        if (many == 0) return;
+        e.Groove.Key(1, 65, false);
+        e.Groove.Key(1, 82, false);
+        Run(e, 0.6f);
+        x = Run(e, 1);
+        foreach (int n in notes) Assert.Equal(n is not (65 or 82), Level(x, n) > 0.002);
+        e.Groove.AllKeysUp();
+        for (int n = 50; n < 66; n++) e.Groove.Key(1, n, true); // more than there are voices
+        Run(e, 0.5f);
+        for (int n = 50; n < 66; n++) e.Groove.Key(1, n, false);
+        Assert.True(Peak(Run(e, 1)[^4800..]) < 0.001f, "still ringing");
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void WrittenLeadNotesRingOverEachOther(int many, bool slide)
+    {
+        var p = Quiet(120, true); // a sixteenth is 0.125 s
+        p[ParamId.LeadPoly] = many;
+        p.Groove[0].Ticks[1, 0] = new(60, Length: 48);   // twelve sixteenths
+        p.Groove[0].Ticks[1, 16] = new(67, Slide: slide, Length: 16); // from the fifth to the ninth
+        var e = new SynthEngine(1);
+        e.Load(p);
+        var x = Run(e, 2);
+        float[] At(double from, double to) => x[(int)(from * 48000)..(int)(to * 48000)];
+        bool over = many == 1 && !slide;
+        Assert.True(Level(At(0.1, 0.45), 60) > 0.002);
+        Assert.True(Level(At(0.65, 0.95), 67) > 0.002);
+        Assert.Equal(over, Level(At(0.65, 0.95), 60) > 0.002);
+        Assert.Equal(over, Level(At(1.2, 1.45), 60) > 0.002);
+        Assert.True(Level(At(1.3, 1.45), 67) < 0.001);
+        Assert.True(Peak(At(1.85, 1.98)) < 0.002f, "still ringing");
+    }
+
     [Fact]
     public void PlayedKeysSoundWithoutTheClockHoldAndLetGo()
     {
-        var e = Warm(Quiet(120, false));
+        var one = Quiet(120, false);
+        one[ParamId.LeadPoly] = 0;
+        var e = Warm(one);
         e.Groove.Key(1, 69, true);
         Assert.InRange(Hz(Run(e, 1.5f)[24000..]), 438, 442);
         Assert.True(Peak(Run(e, 3)[^4800..]) > 0.02f, "a held key should stay on");

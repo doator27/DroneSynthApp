@@ -83,7 +83,7 @@ public sealed class PhoneTests : IDisposable
                 foreach (string row in _ui.Touch.Zones.Select(z => z.Id).Where(i => i.StartsWith("row:")).ToList()) { Tap(row); Look(); }
             for (int g = 0; s == 7 && t == 1 && g < Mix.Groups; g++) { Tap($"group:{g}"); Look(); }
         }
-        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre", [ParamId.EndlessStyle] = "genre",
+        var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre", [ParamId.EndlessStyle] = "genre", [ParamId.LeadPoly] = "poly",
             [ParamId.WaveShape1] = "wave", [ParamId.WaveShape2] = "wave", [ParamId.WaveShape3] = "wave", [ParamId.WaveShape4] = "wave", [ParamId.WaveShape5] = "wave", [ParamId.WaveShape6] = "wave-lfo1", [ParamId.WaveShape7] = "wave-lfo2" };
         // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
         Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound13).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));

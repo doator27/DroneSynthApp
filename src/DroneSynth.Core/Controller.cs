@@ -507,8 +507,8 @@ public sealed class Controller : IDisposable
             var at = (n.Pattern, n.Line, n.Tick);
             if (n.Length == 0)
             {
-                // Keys pressed together on the chord line are one chord.
-                bool together = n.Line == 2 && at == _recordedAt && now - _lastRecorded < 400;
+                // Keys pressed together on the chord line, or a lead with many notes, are one chord.
+                bool together = (n.Line == 2 || Overlaps(n.Line)) && at == _recordedAt && now - _lastRecorded < 400;
                 Edit(_ => ticks[n.Line, n.Tick] = together ? ticks[n.Line, n.Tick].With(note) : new(note, n.Hard), now - _lastRecorded > 3000);
                 _recordedAt = at;
             }
@@ -881,6 +881,11 @@ public sealed class Controller : IDisposable
         _dirty = true;
         Say($"{tone.Name}. Undo goes back");
     }
+
+    /// <summary>True for a line whose notes ring over each other.</summary>
+    public bool Overlaps(int line) => line == 1 && Get(ParamId.LeadPoly) >= 0.5f;
+    /// <summary>Whether a written note goes on when another starts: only a line with many notes does that, and not for a slide or the same note again.</summary>
+    public bool RingsOver(int line, NoteStep note, NoteStep next) => Overlaps(line) && note.Length > 0 && !next.Slide && note.Note != next.Note;
 
     /// <summary>Changes the note on a sixteenth.</summary>
     public void SetNote(int line, int step, NoteStep note, bool newUndo = true) => SetTick(line, step * Groove.TicksPerStep, note, newUndo);

@@ -134,7 +134,7 @@ clock), Lines, Roll, Song, Play and Mix.
   **1/16, 1/32, 1/64** above the squares makes each one shorter; the buttons beside it choose which part of the bar you see. Notes: tap to add, drag up or down for pitch, hold to remove.
 - **Roll** is a piano roll for drums, bass, lead and chords, one part at a time with the others faint behind. Tap an empty place to add, tap a
   note to choose it and again to remove it, drag it to move, drag its end to stretch. Drag an empty place, or the strip on top, to look around.
-  While playing it shows every part; tap one to change it. Up to four notes of a line can start together; they also end together.
+  While playing it shows every part; tap one to change it. Up to four notes of a line can start together; they also end together. On the lead, notes that start at different times can overlap.
 - **Length** (Roll and Beat): a pattern can be 1 to 256 bars long. − and + change it by a bar; tap the number to type it. New bars carry on what is
   there. **Drop in > New bar** adds a clip after the end. In a song, give a slot as many bars as its pattern.
 - **Songs of any length** (Song): fill the sixteen slots and another page of them appears, up to 999 slots. A slot lasts 1 to 256 bars (**Other** to
@@ -243,7 +243,8 @@ Presets and kits remember samples by name, so keep the samples they use.
   Set LOOP to SONG to play it; SONG END loops or stops.
 - **Playing live:** KEYS chooses what the keyboard, letter keys and MIDI control: the drones, or the bass, lead or chord line,
   or the drums.
-  Several keys on the chord line make your own chord. HOLD keeps keys down until you play them again. REC writes what you play
+  Several keys on the lead sound together, up to eight, and those on the chord line make your own chord (four). **Poly** on the Lead page switches
+  the lead to one note at a time. HOLD keeps keys down until you play them again. REC writes what you play
   into the playing pattern, on the nearest step.
 - **Arpeggiator:** plays held keys, or that line's own steps, one note at a time: up, down, both ways or random.
 

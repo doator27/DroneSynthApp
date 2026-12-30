@@ -9,7 +9,11 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
     private readonly DrumKit _drums = new(Rate);
     private readonly SamplePlayer _samples = new(Rate, Groove.SampleCount), _own = new(Rate, Groove.DrumCount), _preview = new(Rate, 1); // the sampler, drums that play samples, and trying one out
     private readonly float[] _ownLeft = new float[Groove.DrumCount], _ownRight = new float[Groove.DrumCount], _tryLeft = new float[1], _tryRight = new float[1];
+    private const int Lead = 1;
+    private readonly PolyLine _lead = new(Rate);
     private readonly SynthLine[] _lines = [new(Rate), new(Rate), new(Rate)];
+    private SynthLine Line(int l) => l == Lead ? _lead.First : _lines[l];
+    private bool _poly;                  // the lead's notes overlap
     private readonly Delay _echo = new(Rate);
     private readonly Reverb _reverb = new(Rate);
     /// <summary>Every instrument by itself, for the displays.</summary>
@@ -68,7 +72,17 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
     public void SetSample(int slot, Sample? s) => _samples.Load(slot, s);
     /// <summary>A drum plays this in place of its own sound; null gives that back.</summary>
     internal void SetDrum(int drum, Sample? s) => _own.Load(drum, s);
-    internal void SetLine(int line, Tuned? s) => _lines[line].Source = s;
+    internal void SetLine(int line, Tuned? s)
+    {
+        if (line != Lead) { _lines[line].Source = s; return; }
+        foreach (var v in _lead.Voices) v.Source = s;
+    }
+    private void Tune()
+    {
+        var tuning = Scales.Tuning(_scale, _root);
+        foreach (var synth in _lines) synth.Tuning = tuning;
+        foreach (var v in _lead.Voices) v.Tuning = tuning;
+    }
 
     private Sample? _try;
     private volatile bool _trying;
@@ -165,6 +179,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             (_barIn, _chainAt, _run, _third) = (-1, 0, -1, -1);
             _taking.Clear();
             for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0) { _ends[l] = 0; EndNote(l); }
+            _lead.ReleaseAll(0.1f);
             if (!play && _arpSounding) StopArp();
             if (from is not null) Begin(from, p);
         }
@@ -183,7 +198,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         _drumLevel = V(ParamId.DrumLevel) * V(ParamId.DrumLevel) * 1.4f;
         _drumReverb = V(ParamId.DrumReverb) * V(ParamId.DrumReverb);
         (_scale, _root) = (Scales.Active(p), (int)V(ParamId.ScaleRoot));
-        foreach (var synth in _lines) synth.Tuning = Scales.Tuning(_scale, _root);
+        Tune();
         for (int d = 0; d < Groove.DrumCount; d++)
         {
             _drums.Set(d, V(ParamId.DrumLevel1 + d), V(ParamId.DrumTune1 + d), V(ParamId.DrumDecay1 + d), (int)V(ParamId.DrumSound1 + d));
@@ -193,9 +208,13 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         {
             float L(ParamId first) => p[(int)first + l * Params.LineStride];
             bool on = L(ParamId.LineOn1) < 0.5f;
-            _lines[l].Set(L(ParamId.LineWave1), L(ParamId.LineCutoff1), L(ParamId.LineReso1), L(ParamId.LineEnv1),
+            var table = Table((int)V(ParamId.WaveShape1 + Waves.FirstLine + l));
+            foreach (var voice in l == Lead ? _lead.Voices : _lines.AsSpan(l, 1))
+            {
+                voice.Set(L(ParamId.LineWave1), L(ParamId.LineCutoff1), L(ParamId.LineReso1), L(ParamId.LineEnv1),
                 L(ParamId.LineAttack1), L(ParamId.LineDecay1), on ? L(ParamId.LineLevel1) : 0f);
-            _lines[l].SetShape(Table((int)V(ParamId.WaveShape1 + Waves.FirstLine + l)));
+                voice.SetShape(table);
+            }
             _echoSend[l] = L(ParamId.LineEcho1);
             _reverbSend[l] = L(ParamId.LineReverb1);
         }
@@ -205,6 +224,13 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         int mode = (int)V(ParamId.ArpMode), line = (int)V(ParamId.ArpLine);
         if (_arpSounding && (mode == 0 || line != _arpLine)) StopArp();
         (_arpMode, _arpLine, _arpOctaves, _arpGate) = (mode, line, (int)V(ParamId.ArpOctaves) + 1, 0.05f + 0.95f * V(ParamId.ArpGate));
+        bool poly = V(ParamId.LeadPoly) >= 0.5f && !(mode > 0 && line == Lead); // the arpeggiator plays one at a time
+        if (poly != _poly)
+        {
+            _lead.ReleaseAll(0.1f);
+            if (_ends[Lead] > 0 || (_keyLine == Lead && _keys.Count > 0)) { _ends[Lead] = 0; Line(Lead).Release(0.1f); }
+            _poly = poly;
+        }
         _arpRate = Arpeggiator.RateSixteenths((int)V(ParamId.ArpRate));
         bool hold = V(ParamId.Hold) >= 0.5f;
         if (_hold && !hold && _down == 0 && _keys.Count > 0) { LiftAll(p); KeysChanged(p, false); }
@@ -294,7 +320,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         }
         for (int i = 0; i < _lines.Length; i++)
         {
-            float x = _lines[i].Step();
+            float x = i == Lead ? _lead.Step() : _lines[i].Step();
             loud += Fast.Abs(x);
             Mixer.Add(Mix.Lines + i, x, x, _echoSend[i], _reverbSend[i]);
         }
@@ -320,7 +346,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             {
                 (_barIn, _parts, _songAt) = (endless.NextBar(p), Parts.All, -1);
                 (_scale, _root) = (endless.Scale, endless.Root); // it may have moved to another key just now
-                foreach (var synth in _lines) synth.Tuning = Scales.Tuning(_scale, _root);
+                Tune();
             }
             else if (chain == 4) { if (!NextSongBar(p)) return; }
             else
@@ -383,6 +409,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             Hit(d, hit == Core.Hit.Accent ? 1f : SynthLine.Normal, p);
         }
         for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0 && _endLate[l] == late && --_ends[l] == 0) EndNote(l);
+        _lead.Tick(late, _speed * Groove.TicksPerStep * Rate);
         if (_parts is not (Parts.All or Parts.Lines)) return;
         for (int l = 0; l < Groove.LineCount; l++)
         {
@@ -392,12 +419,13 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             if (heard || (_keyLine == l && _keys.Count > 0)) continue; // your own playing comes first
             var note = pattern.NoteAt(l, tick);
             if (note.IsRest || note.Late != late) continue;
-            (_ends[l], _endLate[l], _held[l]) = (note.Length, late, note.Length);
+            if (!(_poly && l == Lead)) (_ends[l], _endLate[l], _held[l]) = (note.Length, late, note.Length);
             int count = note.Count;
             if (note.IsChord) for (int i = 0; i < count; i++) _chord[i] = Scales.SnapMidi(note[i], _scale, _root);
             else count = SynthLine.Chord(note.Note, (int)p[(int)ParamId.LineChord1 + l * Params.LineStride], _scale, _root, _chord);
             if (_arpMode > 0 && l == _arpLine) { SetArp(_chord.AsSpan(0, count)); _arpIndex = 0; }
-            else { Mixer.Hit(Mix.Lines + l); _lines[l].Play(_chord.AsSpan(0, count), note.Accent ? 1f : SynthLine.Normal, note.Slide, note.Length > 0); }
+            else if (_poly && l == Lead) { Mixer.Hit(Mix.Lines + l); _lead.Play(_chord.AsSpan(0, count), note.Accent ? 1f : SynthLine.Normal, note.Slide, note.Length, late); }
+            else { Mixer.Hit(Mix.Lines + l); Line(l).Play(_chord.AsSpan(0, count), note.Accent ? 1f : SynthLine.Normal, note.Slide, note.Length > 0); }
         }
     }
 
@@ -407,7 +435,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         if (_keyLine == line && _keys.Count > 0) return;
         bool arp = _arpMode > 0 && line == _arpLine;
         if (arp) _arpCount = 0;
-        if (!arp || !_arpSounding) _lines[line].Release(Math.Clamp((float)(_held[line] / (_speed * Groove.TicksPerStep * Rate)) * 0.25f, 0.02f, 0.25f), true);
+        if (!arp || !_arpSounding) Line(line).Release(Math.Clamp((float)(_held[line] / (_speed * Groove.TicksPerStep * Rate)) * 0.25f, 0.02f, 0.25f), true);
     }
 
     private static bool IsEmpty(Pattern p, int line)
@@ -530,7 +558,16 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             else if (_keys.Count == 1 && pressed) _arpIndex = 0;
             return;
         }
-        var line = _lines[_keyLine];
+        if (_poly && _keyLine == Lead)
+        {
+            _lead.Keep(_keys);
+            if (!pressed || _keys.Count == 0) return;
+            Mixer.Hit(Mix.Lines + Lead);
+            int many = SynthLine.Chord(_keys[^1], (int)p[(int)ParamId.LineChord1 + Lead * Params.LineStride], _scale, _root, _chord);
+            _lead.Press(_keys[^1], _chord.AsSpan(0, many), _velocity);
+            return;
+        }
+        var line = Line(_keyLine);
         _ends[_keyLine] = 0; // your own playing has taken the line over
         if (_keys.Count == 0) { line.Release(0.25f); return; }
         int n;
@@ -551,7 +588,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         Array.Sort(_arpNotes, 0, _arpCount);
     }
 
-    private void StopArp() { _lines[_arpLine].Release(0.03f); _arpSounding = false; }
+    private void StopArp() { Line(_arpLine).Release(0.03f); _arpSounding = false; }
 
     private void StepArp()
     {
@@ -573,7 +610,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             if (_arpCount == 0) { if (_arpSounding) StopArp(); return; }
             _chord[0] = Math.Min(120, Arpeggiator.Note(_arpNotes.AsSpan(0, _arpCount), _arpMode, _arpOctaves, _arpIndex++, (int)(_chance.Next() * int.MaxValue)));
             Mixer.Hit(Mix.Lines + _arpLine);
-            _lines[_arpLine].Play(_chord.AsSpan(0, 1), keys ? _velocity : SynthLine.Normal, false, true);
+            Line(_arpLine).Play(_chord.AsSpan(0, 1), keys ? _velocity : SynthLine.Normal, false, true);
             _arpSounding = true;
         }
         else if (_arpSounding && at - tick > _arpGate) StopArp();
@@ -586,6 +623,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
         _own.Reset();
         _preview.Reset();
         foreach (var l in _lines) l.Reset();
+        _lead.Reset();
         _echo.Reset();
         _reverb.Clear();
         Mixer.Reset();

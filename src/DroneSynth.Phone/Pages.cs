@@ -616,12 +616,14 @@ public sealed partial class PhoneApp
         bool on = _app.Get(P(ParamId.LineOn1)) == 0;
         var bottom = b.CutBottom(56);
         b.Bottom -= 4;
-        _kit.Stepper(bottom.CutLeft(bottom.Width * 0.38f), P(ParamId.LineChord1), "Notes per step", c);
+        _kit.Stepper(bottom.CutLeft(bottom.Width * (l == 1 ? 0.32f : 0.38f)), P(ParamId.LineChord1), "Notes per step", c);
         bottom.Top += 17;
         bottom.Left += 6;
-        _kit.Button(bottom.Cell(1, 3), "wave", WaveLabel(Waves.FirstLine + l), () => OpenWave(Waves.FirstLine + l), _app.WaveOf(Waves.FirstLine + l) > 0 ? c : null);
-        _kit.Button(bottom.Cell(0, 3), "sounds", "Sounds", () => OpenTones($"{Current.Tabs[l]} sounds", Tones.ForLine(l), Core.Mix.Lines + l), Sampled(Core.Mix.Lines + l, c));
-        _kit.Button(bottom.Cell(2, 3), "line-on", on ? "Line on" : "Line off", () => _app.Cycle(P(ParamId.LineOn1)), on ? c : null);
+        var cells = l == 1 ? bottom.Share(true, 5, 1.35f, 1.05f, 0.7f, 1) : [bottom.Cell(0, 3), bottom.Cell(1, 3), bottom.Cell(2, 3)];
+        if (l == 1) _kit.Button(cells[3], "poly", _app.Overlaps(l) ? "Poly" : "Mono", () => _app.Cycle(ParamId.LeadPoly), _app.Overlaps(l) ? c : null);
+        _kit.Button(cells[1], "wave", WaveLabel(Waves.FirstLine + l), () => OpenWave(Waves.FirstLine + l), _app.WaveOf(Waves.FirstLine + l) > 0 ? c : null);
+        _kit.Button(cells[0], "sounds", "Sounds", () => OpenTones($"{Current.Tabs[l]} sounds", Tones.ForLine(l), Core.Mix.Lines + l), Sampled(Core.Mix.Lines + l, c));
+        _kit.Button(cells[2], "line-on", l == 1 ? on ? "On" : "Off" : on ? "Line on" : "Line off", () => _app.Cycle(P(ParamId.LineOn1)), on ? c : null);
         _kit.Knobs(b, 5, c, (P(ParamId.LineWave1), "Shape"), (P(ParamId.LineCutoff1), "Cutoff"), (P(ParamId.LineReso1), "Resonance"), (P(ParamId.LineEnv1), "Envelope"), (P(ParamId.LineLevel1), "Level"),
             (P(ParamId.LineAttack1), "Attack"), (P(ParamId.LineDecay1), "Decay"), (P(ParamId.LineEcho1), "Echo"), (P(ParamId.LineReverb1), "Reverb"), (ParamId.EchoRepeats, "Repeats"));
     }
@@ -715,7 +717,7 @@ public sealed partial class PhoneApp
             if (ticks[l, t] is not { IsRest: false } note) continue;
             // A fading note has no set end: it fills the rest of its cell. Any note stops where the next one starts.
             float begin = _app.EditPattern.At(track, t), end = Math.Min(whole, note.Length > 0 ? begin + note.Length : t - t % grid + grid);
-            for (int n = t + 1; n < end; n++) if (!ticks[l, n].IsRest) { end = _app.EditPattern.At(track, n); break; }
+            for (int n = t + 1; n < end; n++) if (!ticks[l, n].IsRest && !_app.RingsOver(l, note, ticks[l, n])) { end = _app.EditPattern.At(track, n); break; }
             for (int i = Math.Max(0, (t - first) / grid); i < Groove.Steps && first + i * grid < end; i++)
             {
                 int from = first + i * grid;

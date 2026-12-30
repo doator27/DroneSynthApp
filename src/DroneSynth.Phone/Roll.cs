@@ -222,11 +222,11 @@ public sealed partial class PhoneApp
         : [.. Enumerable.Range(NoteStep.Lowest, NoteStep.Highest - NoteStep.Lowest + 1).Reverse().Where(n => _app.InKey(n) == n)];
 
     /// <summary>Where a held note stops: at its end, or where the line's next note starts. A fading one is drawn as long as a step of the grid.</summary>
-    private static float NoteEnd(Pattern p, int line, int t, int grid)
+    private float NoteEnd(Pattern p, int line, int t, int grid)
     {
         int track = Groove.LineTrack(line);
         float end = Math.Min(p.Span(line), p.At(track, t) + (p.Ticks[line, t].Length is > 0 and var n ? n : grid));
-        for (int i = t + 1; i < end; i++) if (!p.Ticks[line, i].IsRest) return Math.Min(end, p.At(track, i));
+        for (int i = t + 1; i < end; i++) if (!p.Ticks[line, i].IsRest && !_app.RingsOver(line, p.Ticks[line, t], p.Ticks[line, i])) return Math.Min(end, p.At(track, i));
         return end;
     }
 
