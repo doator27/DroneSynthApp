@@ -117,7 +117,7 @@ public class MainActivity : Activity, IPhoneHost
         if (_app is null) return;
         lock (_turn)
         {
-            Engine.Listening.Trim = _audio?.Wireless == true ? _app.Settings.HeadphoneDelay * (SynthEngine.SampleRate / 1000) : 0;
+            _app.Engine.Listening.Trim = _audio?.Wireless == true ? _app.Settings.HeadphoneDelay * (SynthEngine.SampleRate / 1000) : 0;
             _app.Update();
             var cut = Window!.DecorView.RootWindowInsets?.DisplayCutout;
             _safe = cut is null ? default : new(cut.SafeInsetLeft, cut.SafeInsetTop, cut.SafeInsetRight, cut.SafeInsetBottom);
