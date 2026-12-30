@@ -108,8 +108,7 @@ samples() { # what the log must say
   echo "Samples weren't added, wanted $1:"; cat check/samples.txt; shot 8z-samples; exit 1
 }
 section 2; tap $((w / 2)) $((h * 252 / 1000)); shot 8b-samples            # the Samples tab, to be looked at
-tap $((w * 93 / 100)) $((h * 85 / 1000)); shot 8c-more
-tap $((w * 27 / 100)) $((h - 38 * dp / 160)); sleep 2; shot 8d-mysamples  # the last item, My samples
+tap $((w * 39 / 100)) $((h * 632 / 1000)); sleep 2; shot 8d-mysamples  # Load
 tap $((w * 27 / 100)) $((h - 35 * dp / 160)); sleep 6; shot 8e-files       # Import
 found=
 for _ in 1 2 3 4; do
@@ -121,7 +120,7 @@ a = [int(n) for n in m.groups()] if m else None
 print(*(((a[0] + a[2]) // 2, (a[1] + a[3]) // 2, 'yes') if a else (0, 0, '')))") || true
   [ -n "$found" ] && break; sleep 3
 done
-[ -n "$found" ] || { echo "The pack isn't shown in the file window"; shot 8z-files; exit 1; }
+[ -n "$found" ] || { echo "The pack isn't shown in the file window:"; grep -oE 'text="[^"]+"' check/files.xml | head -40 || true; shot 8z-files; exit 1; }
 adb shell input tap $x $y; samples "0 loose, 3 in packs"; sleep 2; shot 8f-pack
 activity=$(adb shell cmd package resolve-activity --brief $app | tail -1 | tr -d '\r')
 adb shell am start -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM file:///data/local/tmp/Shared.mp3 -n $activity
