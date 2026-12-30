@@ -107,7 +107,7 @@ public sealed class ScaleTests : IDisposable
     public void EveryStyleWritesInKeyInEverySignature()
     {
         foreach (int scale in new[] { 0, 2, 4, 9, 14 })
-            foreach (int meter in new[] { "4/4", "3/4", "7/8", "5/16", "15/16" }.Select(Meter.Find))
+            foreach (int meter in new[] { "4/4", "3/4", "7/8", "5/16", "15/16", "13/8", "3/16", "3/2", "16/4", "25/16" }.Select(Meter.Find))
                 for (int style = 0; style < 12; style++)
                 {
                     var g = new Groove();
@@ -121,7 +121,7 @@ public sealed class ScaleTests : IDisposable
                     for (int l = 0; l < 3; l++)
                     {
                         var notes = Enumerable.Range(0, p.EndOf(Groove.LineTrack(l))).Select(t => p.NoteAt(l, t)).Where(n => !n.IsRest).ToArray();
-                        Assert.True(notes.Length > 0, $"{PartStyle.For(l)[style % PartStyle.For(l).Length].Name} is empty in {Meter.All[meter].Name}");
+                        Assert.True(notes.Length > 0, $"{PartStyle.For(l)[style % PartStyle.For(l).Length].Name} is empty in {Meter.Every[meter].Name}");
                         if (scale > 0) Assert.All(notes, n => Assert.Equal(n.Note, Scales.SnapMidi(n.Note, scale, 7)));
                     }
                 }

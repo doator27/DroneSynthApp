@@ -77,7 +77,7 @@ public sealed class Pattern
     /// <summary>Length in 64ths.</summary>
     public int End => Bars * Groove.Ticks;
     /// <summary>The time signature of an instrument: a drum row, or <see cref="Groove.LineTrack"/>.</summary>
-    public Meter MeterOf(int track) => Meter.All[_meters[track]];
+    public Meter MeterOf(int track) => Meter.Every[_meters[track]];
     /// <summary>True for an instrument with a time signature of its own, which goes round at its own length.</summary>
     public bool IsOwn(int track) => _meters[track] > 0;
     /// <summary>How long an instrument plays before it starts over, in 64ths: as many of its own bars as the pattern has, if they fit.</summary>
@@ -321,12 +321,12 @@ public sealed class Groove
     private readonly byte[] _meters = new byte[TrackCount];
     private readonly Pattern[] _patterns;
     public Groove() => _patterns = [new(_meters), new(_meters), new(_meters), new(_meters)];
-    /// <summary>An instrument's time signature, as its place in <see cref="Meter.All"/>. It is the same in every pattern.</summary>
+    /// <summary>An instrument's time signature, as its place in <see cref="Meter.Every"/>. It is the same in every pattern.</summary>
     public int MeterOf(int track) => _meters[track];
     /// <summary>Changes a time signature. With <paramref name="relay"/>, what is there keeps its place within the bar.</summary>
     public void SetMeter(int track, int meter, bool relay = true)
     {
-        var (from, to) = (Meter.All[_meters[track]], Meter.All[meter]);
+        var (from, to) = (Meter.Every[_meters[track]], Meter.Every[meter]);
         _meters[track] = (byte)meter;
         foreach (var p in _patterns) p.Fit(p.Bars);
         if (relay) foreach (var p in _patterns) p.Relay(track, from, to);
@@ -413,7 +413,7 @@ public static class GrooveMaker
             if (p.Drums[1, i] == Hit.Off && Chance(0.07)) p.Drums[1, i] = Hit.Maybe;
         if (Chance(0.3)) p.Drums[Groove.Crash, 0] = Hit.On;
         if (Chance(0.4)) // the toms run down into the next time round
-            foreach (var (tom, back2) in new[] { (Groove.HighTom, 4), (Groove.Tom, 3), (Groove.LowTom, 2) }) p.Drums[tom, Steps(tom) - back2] = Hit.On;
+            foreach (var (tom, back2) in new[] { (Groove.HighTom, 4), (Groove.Tom, 3), (Groove.LowTom, 2) }) if (Steps(tom) >= back2) p.Drums[tom, Steps(tom) - back2] = Hit.On;
         if (Chance(0.3)) Drum(r, p, Groove.Ride);
         if (Chance(0.25)) Drum(r, p, Groove.Pedal);
     }

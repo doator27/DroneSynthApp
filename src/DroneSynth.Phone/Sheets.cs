@@ -26,6 +26,7 @@ public sealed partial class PhoneApp
             Sheet.Style => 640,
             Sheet.Triplet => 520,
             Sheet.Edit => 600,
+            Sheet.OwnMeters => 560,
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
@@ -62,6 +63,7 @@ public sealed partial class PhoneApp
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;
             case Sheet.Midi: Title(head, "MIDI keyboards"); MidiSheet(r); break;
             case Sheet.Edit: Title(head, SampleName.Short(_edited?.Name ?? "")); EditorSheet(r); break;
+            case Sheet.OwnMeters: Title(head, "My time signatures"); OwnMetersSheet(r); break;
             case Sheet.Update: Title(head, "Update"); Update(r); break;
         }
     }
@@ -171,6 +173,7 @@ public sealed partial class PhoneApp
             }, free ? null : Theme.Motion);
         if (_host.Wireless is { } wireless) Item(9, "sync", "Headphone sync", () => Open(Sheet.Sync), wireless ? Theme.Go : null);
         Item(Computer ? 12 : 10, "samples", "My samples", () => OpenSamples(_target));
+        Item(Computer ? 13 : 11, "own-meters", "Time signatures", () => OpenOwnMeters([]));
         if (Computer)
         {
             Item(11, "keyboard", "Keys and mouse", () => Open(Sheet.Keys));

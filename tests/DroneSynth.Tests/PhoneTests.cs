@@ -460,12 +460,65 @@ public sealed class PhoneTests : IDisposable
         for (int part = 0; part < 4; part++) { Go(4, part); Tap("triplet"); }
     }
 
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)] [InlineData(1088, 680)]
+    public void TimeSignaturesCanBeMadeKeptAndUsed(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        int M(string name) => Meter.Find(name);
+        void Fits(params string[] ids)
+        {
+            foreach (var z in _ui.Touch.Zones.Where(z => ids.Any(z.Id.StartsWith))) Assert.True(z.Area is { Width: >= 40, Height: >= 30 } a && a.Top >= 0 && a.Bottom <= h && a.Right <= w, $"{z.Id}: {z.Area}");
+        }
+        // From the menu: 13/8 is offered, and others are typed or stepped to.
+        Go(0, 0);
+        Tap("more"); Tap("own-meters"); Fits("over", "under", "own-save");
+        Tap("own-save");
+        Assert.Equal([M("13/8")], _app.OwnMeters);
+        Tap("own-save"); // already there
+        Tap("over+"); Tap("over+"); Tap("under:16"); foreach (string u in new[] { "under:2", "under:8", "under:4", "under:16" }) { for (int i = 0; i < 20; i++) Tap("over-"); Tap(u); }
+        _typed = "15/16"; Tap("over-type"); Tap("own-save");
+        Assert.Single(_app.OwnMeters); // 15/16 always was
+        _typed = "10/4"; Tap("over-type"); Tap("own-save");
+        _typed = "9/7"; Tap("over-type"); _typed = "11"; Tap("over-type"); Tap("own-save");
+        Assert.Equal(new[] { "10/4", "11/4", "13/8" }.Select(M).Order(), _app.OwnMeters);
+        Assert.Equal(_app.OwnMeters.Select(m => Meter.Every[m].Name), new PresetStore(_app.Store.Root).LoadSettings().Meters);
+        Tap("own:0:0"); Tap("own:0:0");
+        Assert.Equal(2, _app.OwnMeters.Count);
+        Tap("close");
+
+        // While choosing one for a drum.
+        Go(2, 0);
+        Tap("meter"); Tap("meter-own"); _typed = "17/8"; Tap("over-type"); Tap("own-save");
+        Assert.Equal(17 * 8, _app.EditPattern.EndOf(_app.EditPattern.IsOwn(Groove.Kick) ? Groove.Kick : -1));
+        for (int n = 21; _app.OwnMeters.Count < Controller.MostMeters; n += 2) Assert.True(_app.SaveMeter(M($"{n}/16")));
+        Assert.False(_app.SaveMeter(M("19/8")));
+        _app.SetMeter(Groove.Kick, M("37/16")); // in neither list
+        Frame();
+        foreach (int m in _app.OwnMeters.Append(M("37/16")).Append(M("4/4"))) Assert.Contains(_ui.Touch.Zones, z => z.Id == $"meter:{m}");
+        Fits("meter:", "meter-own");
+        Tap("meter-for:1"); Tap($"meter:{M("17/8")}"); Tap("close");
+
+        // The whole of a long bar can be reached, a part at a time.
+        Tap("beat-part:1");
+        var steps = Area("steps");
+        Tap(new SKPoint(steps.Left + 5, steps.Top + 5));
+        Assert.NotEqual(Hit.Off, _app.EditPattern.Drums[Groove.Kick, 17]);
+        Tap("triplet"); Tap("triplet-part+"); Tap("close");
+        _app.SetMeter(Groove.Kick, M("16/4")); _app.Set(ParamId.NoteGrid, 2); Frame();
+        for (int i = 0; i < 20; i++) Tap("beat-part+");
+        steps = Area("steps");
+        Tap(new SKPoint(steps.Right - 5, steps.Bottom - 5));
+        Assert.NotEqual(Hit.Off, _app.EditPattern.HitAt(Groove.Kick, 255));
+    }
+
     [Fact]
     public void EveryPageDrawsWithEverySignature()
     {
-        for (int m = 0; m < Meter.All.Length; m++)
+        foreach (int m in Enumerable.Range(0, Meter.All.Length).Concat(new[] { "3/16", "7/2", "16/4", "13/8", "29/16", "31/8", "61/16" }.Select(Meter.Find)))
         {
             for (int t = 0; t < Groove.TrackCount; t++) _app.SetMeter(t, t % 3 == 0 ? m : (m + t) % Meter.All.Length);
+            _app.Set(ParamId.NoteGrid, m % 3);
             _app.SetBars(m % 2 == 0 ? 4 : 1);
             _app.Set(ParamId.Play, m % 2);
             for (int i = 0; i < 8; i++) _app.Engine.Process(new float[9600]);

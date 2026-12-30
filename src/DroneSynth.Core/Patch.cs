@@ -105,7 +105,7 @@ public sealed class Patch
             Groove.DrumNames.Select((n, d) => (n, d)).ToDictionary(x => x.n, x => Groove[i].DrumText(x.d)),
             Groove.LineNames.Select((n, l) => (n, l)).ToDictionary(x => x.n, x => Groove[i].LineText(x.l)), Groove[i].Bars)).ToList(),
         Groove.SongText, [.. Samples], [.. GroupNames],
-        Enumerable.Range(0, Groove.TrackCount).Where(t => Groove.MeterOf(t) > 0).ToDictionary(TrackName, t => Meter.All[Groove.MeterOf(t)].Name),
+        Enumerable.Range(0, Groove.TrackCount).Where(t => Groove.MeterOf(t) > 0).ToDictionary(TrackName, t => Meter.Every[Groove.MeterOf(t)].Name),
         [.. Waves.Select(w => w is null ? null : Core.Waves.ToText(w))],
         Enumerable.Range(0, Mix.Tracks).Where(t => _sounds[t] is not null).ToDictionary(Mix.TrackName, t => _sounds[t])), Json);
     private static string TrackName(int track) => track < Groove.RowCount ? Groove.DrumNames[track] : Groove.LineNames[track - Groove.RowCount];

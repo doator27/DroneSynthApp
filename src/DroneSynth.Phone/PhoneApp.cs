@@ -62,7 +62,7 @@ public sealed partial class PhoneApp
     private bool _wide;
     private readonly TripBackground _trip = new();
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes, Sync, Style, Triplet, Edit }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes, Sync, Style, Triplet, Edit, OwnMeters }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;

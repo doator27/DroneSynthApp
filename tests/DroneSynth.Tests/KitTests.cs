@@ -554,9 +554,50 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void EverySignatureHasItsPlaceAndIsKeptByName()
+    {
+        Assert.True(Meter.Every.Length < 256); // kept in a byte
+        Assert.Equal(Meter.Every.Length, Meter.Every.Select(m => m.Name).Distinct().Count());
+        Assert.All(Meter.Every, m => Assert.True(m.Bar % Groove.TicksPerStep == 0 && m.Bar is >= 12 and <= Groove.HomeTicks && m.Beat is >= 4 and <= 32, m.Name));
+        Assert.Equal((104, 8), (Meter.Every[M("13/8")].Bar, Meter.Every[M("13/8")].Beat));
+        Assert.Equal(M("13/8"), M(" 13 / 8"));
+        foreach (string no in new[] { "", "4", "17/4", "0/4", "5/3", "-3/4", "2/16", "1/8", "65/16", "a/b" }) Assert.Equal(-1, M(no));
+        for (int m = 1; m < Meter.Every.Length; m++)
+        {
+            var p = new Patch();
+            p.Groove[1].SetBars(3);
+            p.Groove.SetMeter(Groove.Rim, m);
+            p.Groove[1].Hits[Groove.Rim, 4] = Core.Hit.On;
+            var q = Patch.FromJson(p.ToJson());
+            Assert.Equal(m, q.Groove.MeterOf(Groove.Rim));
+            Assert.Equal(p.ToJson(), q.ToJson());
+        }
+    }
+
+    [Theory]
+    [InlineData("13/8", 26)] [InlineData("10/4", 40)] [InlineData("25/16", 25)]
+    public void AnInstrumentGoesRoundInAnOwnSignature(string meter, int sixteenths)
+    {
+        var p = Quiet();
+        p.Groove.SetMeter(Groove.Rim, M(meter));
+        var e = Warm(p);
+        int most = 0, rounds = 0, before = -1;
+        for (int i = 0; i < 1200; i++) // twelve seconds
+        {
+            Run(e, 0.01f);
+            int now = e.Groove.TickOf(Groove.Rim);
+            if (now < before) rounds++;
+            (before, most) = (now, Math.Max(most, now));
+        }
+        Assert.True(rounds >= 2);
+        Assert.Equal(sixteenths * 4 - 1, most);
+        Assert.Equal(sixteenths * 4, p.Groove[0].EndOf(Groove.Rim));
+    }
+
+    [Fact]
     public void RandomPartsFitEverySignature()
     {
-        for (int m = 0; m < Meter.All.Length; m++)
+        for (int m = 0; m < Meter.Every.Length; m++)
             for (int bars = 1; bars <= 4; bars *= 2)
             {
                 var g = new Groove();

@@ -61,14 +61,83 @@ public sealed partial class PhoneApp
             _kit.Button(r.CutTop(42), "meter:0", "With the bar", () => _app.SetMeters(tracks, 0), chosen == 0 ? c : null, 15);
             r.Top += 6;
         }
-        const int columns = 5;
-        int skip = among ? 0 : 1, count = Meter.All.Length - skip, rows = (count + columns - 1) / columns;
+        // Those always there, the user's own, and one in use that is in neither list, as from someone else's preset.
+        var own = _app.OwnMeters;
+        int[] offered = [.. Enumerable.Range(among ? 0 : 1, Meter.All.Length - (among ? 0 : 1)), .. own, .. chosen >= Meter.All.Length && !own.Contains(chosen) ? [chosen] : Array.Empty<int>()];
+        int count = offered.Length + 1, columns = among ? 8 : count > 25 ? 6 : 5, rows = (count + columns - 1) / columns;
         r.Bottom = Math.Min(r.Bottom, r.Top + rows * 58);
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < offered.Length; i++)
         {
-            int meter = i + skip;
-            _kit.Button(r.Cell(i % columns, columns, i / columns, rows, 6), $"meter:{meter}", Meter.All[meter].Name, () => _app.SetMeters(tracks, meter), chosen == meter ? c : null, 16);
+            int meter = offered[i];
+            _kit.Button(r.Cell(i % columns, columns, i / columns, rows, 6), $"meter:{meter}", Meter.Every[meter].Name, () => _app.SetMeters(tracks, meter), chosen == meter ? c : null, 16);
         }
+        _kit.Button(r.Cell((count - 1) % columns, columns, (count - 1) / columns, rows, 6), "meter-own", "+ Own", () => OpenOwnMeters(tracks), size: 14);
+    }
+
+    // ---- The user's own -------------------------------------------------------------------------------------
+
+    private int _over = 13, _under = 8;
+    private int[] _ownFor = []; // the instruments a new one is for, when it was asked for while choosing
+
+    private void OpenOwnMeters(int[] tracks) { _ownFor = tracks; Open(Sheet.OwnMeters); }
+
+    /// <summary>Making a time signature, and those made before.</summary>
+    private void OwnMetersSheet(SKRect r)
+    {
+        bool low = r.Height < 330;
+        var c = Theme.Beat;
+        void Over(int n) => _over = Math.Clamp(n, _under switch { 16 => 3, 8 => 2, _ => 1 }, Meter.Most(_under));
+        int now = Meter.Find($"{_over}/{_under}");
+
+        var top = r.CutTop(low ? 42 : 56);
+        r.Top += 6;
+        _kit.Button(top.CutLeft(64), "over-", "−", () => Over(_over - 1), size: 22);
+        _kit.Button(top.CutRight(64), "over+", "+", () => Over(_over + 1), size: 22);
+        top = top.Inset(6, 0);
+        _kit.Box(top, Theme.Raised);
+        _kit.Text(Meter.Every[now].Name, top, low ? 24 : 30, c, true);
+        _kit.Zone(new("over-type", top) { Tap = _ => _host.AskText("Time signature, such as 13/8", Meter.Every[now].Name, TypeMeter) });
+        var unders = r.CutTop(low ? 36 : 42);
+        r.Top += 6;
+        for (int i = 0; i < Meter.Unders.Length; i++)
+        {
+            int under = Meter.Unders[i];
+            _kit.Button(unders.Cell(i, Meter.Unders.Length, gap: 6), $"under:{under}", $"/{under}", () => { _under = under; Over(_over); }, under == _under ? c : null, 16);
+        }
+        int bar = Meter.Every[now].Bar / Groove.TicksPerStep;
+        if (!low) r.Top += _kit.Paragraph($"One bar is {bar} sixteenths long; a bar of 4/4 has 16. Tap the number to type it.", r, 13, Theme.Muted) + 8;
+        bool choosing = _ownFor.Length > 0;
+        _kit.Button(r.CutTop(low ? 38 : 46), "own-save", choosing ? "Save and use it" : "Save", () =>
+        {
+            bool there = now < Meter.All.Length || _app.OwnMeters.Contains(now);
+            if (!(there && choosing) && !_app.SaveMeter(now)) return;
+            _app.Say($"Saved {Meter.Every[now].Name}. It is with the other time signatures");
+            if (!choosing) return;
+            _app.SetMeters(_ownFor, now);
+            _app.Say($"Now in {Meter.Every[now].Name}");
+            Open(Sheet.Meter); // back to where it was asked for
+        }, c, 16);
+        r.Top += 8;
+        var own = _app.OwnMeters;
+        if (own.Count == 0) { _kit.Text("Yours will be listed here", r.CutTop(Math.Min(r.Height, 40)), 13, Theme.Muted); return; }
+        List(r, own.Count, (i, whole, seen) =>
+        {
+            int meter = own[i];
+            string name = Meter.Every[meter].Name;
+            Row(whole, seen, $"own:{i}", name, $"{Meter.Every[meter].Bar / Groove.TicksPerStep} sixteenths", meter == now, () => TypeMeter(name),
+                (_confirmDelete == name ? "Sure?" : "Delete", Theme.Danger, () => Delete(name, () => _app.DeleteMeter(meter), () => { })));
+        });
+    }
+
+    private void TypeMeter(string text)
+    {
+        if (!text.Contains('/')) text += $"/{_under}"; // only the upper number
+        if (Meter.Find(text) is > 0 and var m)
+        {
+            var parts = Meter.Every[m].Name.Split('/');
+            (_over, _under) = (int.Parse(parts[0]), int.Parse(parts[1]));
+        }
+        else _app.Say($"Type it like 13/8. The lower number is 2, 4, 8 or 16, and a bar can be up to {Meter.Most(4)}/4 or {Meter.Most(8)}/8 long", 8);
     }
 
     private void MeterList(SKRect r)

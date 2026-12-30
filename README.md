@@ -147,7 +147,9 @@ clock), Lines, Roll, Song, Play and Mix.
 - **Time signatures**: tap the 4/4 beside a drum's name (Beat), above the notes (Lines) or on the Roll, or see them all under Beat > Clock. **Whole drum kit** and
   **Everything** change them together. Each drum, sample and line can also have its own, from 2/4 to 15/16, and then goes round at its own length against the others at the same tempo. It is the same
   in all four patterns, and every instrument starts from its first beat when another pattern comes on. A pattern of up to four bars holds at most three bars of 5/4,
-  two of 6/4, 7/4, 11/8 or 12/8; a longer one holds as many as it has bars. On Windows and Linux they play but can't be changed.
+  two of 6/4, 7/4, 11/8 or 12/8; a longer one holds as many as it has bars. In the classic panel they play but can't be changed.
+  **Your own**: three dots > **Time signatures**, or **+ Own** where you choose one. Set the upper number (tap it to type) and /2, /4, /8 or /16, up to 16/4, then save.
+  Up to ten are kept and offered with the others.
 - **Endless** (Song > Endless) is ambient music that makes itself up in the key you choose, or one it picks. Phrases of different lengths go round
   against each other and change a note at a time, chords wander and come home, sounds melt into others, and instruments fade in and out. **Pace** is how soon it moves
   on, **Notes** how many it plays; **Wander** lets it visit other keys, **Keep** leaves your sounds alone, **Something new** changes it all at the next bar.

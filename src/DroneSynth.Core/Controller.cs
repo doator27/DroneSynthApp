@@ -786,6 +786,32 @@ public sealed class Controller : IDisposable
         Say($"Pattern {PatternName(Get(ParamId.Pattern))} is now {bars} bar{(bars > 1 ? "s" : "")} long");
     }
 
+    public const int MostMeters = 10;
+    /// <summary>The time signatures the user saved, as places in <see cref="Meter.Every"/>.</summary>
+    public IReadOnlyList<int> OwnMeters => [.. (Settings.Meters ?? []).Select(n => Meter.Find(n ?? "")).Where(m => m >= Meter.All.Length).Distinct().Take(MostMeters)];
+
+    /// <summary>Keeps a time signature among the user's own.</summary>
+    public bool SaveMeter(int meter)
+    {
+        string name = Meter.Every[meter].Name;
+        var own = OwnMeters;
+        if (meter < Meter.All.Length || own.Contains(meter)) { Say($"{name} is already in the list"); return false; }
+        if (own.Count >= MostMeters) { Say($"There is room for {MostMeters}. Delete one first"); return false; }
+        return KeepMeters([.. own, meter]);
+    }
+
+    /// <summary>Takes one of the user's own off the list. Instruments that use it go on doing so.</summary>
+    public void DeleteMeter(int meter) => KeepMeters([.. OwnMeters.Where(m => m != meter)]);
+
+    private bool KeepMeters(int[] meters)
+    {
+        var before = Settings.Meters;
+        Settings.Meters = [.. meters.Order().Select(m => Meter.Every[m].Name)];
+        if (Try("save your time signatures", () => Store.SaveSettings(Settings))) return true;
+        Settings.Meters = before;
+        return false;
+    }
+
     private (int[] Tracks, Patch From, string Left)? _meterFrom;
     /// <summary>Gives a drum row or synth line its own time signature. See <see cref="SetMeters"/>.</summary>
     public void SetMeter(int track, int meter) => SetMeters([track], meter);

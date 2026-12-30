@@ -34,7 +34,7 @@ public sealed partial class PhoneApp
     private void TripletSheet(SKRect r)
     {
         var p = _app.EditPattern;
-        int track = _tripletTrack, line = track - Groove.RowCount, grid = Grid, end = p.EndOf(track), steps = p.MeterOf(track).Bar / Groove.TicksPerStep, wide = steps * grid;
+        int track = _tripletTrack, line = track - Groove.RowCount, grid = Grid, end = p.EndOf(track), steps = SquaresOf(p.MeterOf(track).Bar / Groove.TicksPerStep, grid), wide = steps * grid;
         _tripletAt = Math.Min(_tripletAt, end - 1);
         int views = (end + wide - 1) / wide, view = _tripletAt / wide, first = view * wide;
         bool low = r.Height < 330;
