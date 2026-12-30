@@ -492,7 +492,7 @@ public sealed class Controller : IDisposable
             long now = Environment.TickCount64;
             if (n.Row >= 0)
             {
-                Edit(_ => Patch.Groove[n.Pattern].Hits[n.Row, n.Tick] = n.Hard ? Hit.Accent : Hit.On, now - _lastRecorded > 3000);
+                Edit(_ => Patch.Groove[n.Pattern].Hits.Set(n.Row, n.Tick, n.Hard ? Hit.Accent : Hit.On, 0), now - _lastRecorded > 3000);
                 _lastRecorded = now;
                 continue;
             }
@@ -596,7 +596,61 @@ public sealed class Controller : IDisposable
         tick -= tick % grid;
         int now = HitsIn(drum, tick, grid), next = now >= grid ? 1 : now < 2 ? 2 : 4;
         var first = EditPattern.Hits[drum, tick] is Hit.Off ? Hit.On : EditPattern.Hits[drum, tick];
-        Edit(p => { for (int t = 0; t < grid; t++) p.Hits[drum, tick + t] = t % (grid / next) > 0 ? Hit.Off : t == 0 ? first : first == Hit.Maybe ? Hit.Maybe : Hit.On; });
+        Edit(p => { for (int t = 0; t < grid; t++) p.Hits.Set(drum, tick + t, t % (grid / next) > 0 ? Hit.Off : t == 0 ? first : first == Hit.Maybe ? Hit.Maybe : Hit.On, 0); });
+    }
+
+    /// <summary>
+    /// Puts a triplet where a note is, in place of whatever was there for as long as it lasts, and gives back where it starts, or -1 if there is no
+    /// room. Within a triplet it changes that one. The notes go on from the one there, in one of <see cref="Triplet.Shapes"/>.
+    /// </summary>
+    public int PutTriplet(int track, int tick, Triplet kind, int shape = 0)
+    {
+        var p = EditPattern;
+        var was = Triplet.Find(p, track, tick);
+        int start = was?.Start ?? tick, end = p.EndOf(track);
+        if (start + kind.Span > end)
+        {
+            Say($"A {kind.Name} triplet doesn't fit there: {(kind.Span > end ? "it is longer than the pattern" : "start it sooner")}");
+            return -1;
+        }
+        int line = track - Groove.RowCount;
+        var hit = line >= 0 ? Hit.Off : p.HitAt(track, start) is not Hit.Off and var h ? h : Hit.On;
+        var note = line >= 0 ? Moved(line, p.NoteAt(line, start), 0) : default;
+        if (line >= 0 && p.NoteAt(line, start).IsRest) note = note with { Length = 1 };
+        Edit(p =>
+        {
+            Empty(p, track, start, Math.Max(kind.Span, was?.Kind.Span ?? 0));
+            for (int n = 0; n < 3; n++)
+            {
+                var (t, late) = kind.Place(start, n);
+                if (line < 0) { p.Hits.Set(track, t, n == 0 || hit == Hit.Maybe ? hit : Hit.On, late); continue; }
+                int by = Triplet.Shapes[shape].Steps[n];
+                // Without a scale the steps are those of a major one.
+                var moved = ActiveScale > 0 ? Moved(line, note, by) : note.Map(m => m + Math.Sign(by) * new[] { 0, 2, 4, 5, 7 }[Math.Abs(by)]);
+                p.Ticks[line, t] = moved with { Late = (byte)late, Accent = note.Accent && n == 0, Slide = note.Slide && n == 0, Length = (short)(note.Length > 0 ? Math.Max(1, kind.Span / 3) : 0) };
+            }
+        });
+        return start;
+    }
+
+    /// <summary>Makes a triplet one note again, as long as the three were.</summary>
+    public void TakeTriplet(int track, int tick)
+    {
+        if (Triplet.Find(EditPattern, track, tick) is not var (start, kind)) return;
+        int line = track - Groove.RowCount;
+        Edit(p =>
+        {
+            var (hit, note) = line < 0 ? (p.HitAt(track, tick), default(NoteStep)) : (Hit.Off, p.NoteAt(line, p.NoteAt(line, start).IsRest ? tick : start));
+            Empty(p, track, start, kind.Span);
+            if (line < 0) p.Hits[track, start] = hit;
+            else p.Ticks[line, start] = note with { Late = 0, Length = (short)(note.Length > 0 ? kind.Span : 0) };
+        });
+    }
+
+    private static void Empty(Pattern p, int track, int from, int length)
+    {
+        for (int t = from; t < Math.Min(from + length, p.Capacity); t++)
+            if (track < Groove.RowCount) p.Hits[track, t] = Hit.Off; else p.Ticks[track - Groove.RowCount, t] = default;
     }
 
     /// <summary>Changes the shown pattern in any way. Pass false to join it to the previous undo step.</summary>
@@ -632,7 +686,7 @@ public sealed class Controller : IDisposable
                 groove.SetMeter(track, from.Groove.MeterOf(track), false);
                 for (int i = 0; i < Groove.PatternCount; i++)
                     for (int t = 0; t < groove[i].Capacity; t++)
-                        if (track < Groove.RowCount) groove[i].Hits[track, t] = from.Groove[i].HitAt(track, t);
+                        if (track < Groove.RowCount) groove[i].Hits.Set(track, t, from.Groove[i].HitAt(track, t), from.Groove[i].LateAt(track, t));
                         else groove[i].Ticks[track - Groove.RowCount, t] = from.Groove[i].NoteAt(track - Groove.RowCount, t);
                 groove.SetMeter(track, meter);
             }
@@ -827,7 +881,7 @@ public sealed class Controller : IDisposable
     /// <summary>The drum a MIDI note plays: the usual places of drum pads, with samples from middle C.</summary>
     public static int RowFor(int note) => note switch
     {
-        35 or 36 => Groove.Kick, 37 => Groove.Rim, 38 or 40 => Groove.Snare, 39 => Groove.Clap, 42 or 44 => Groove.Hat, 46 => Groove.OpenHat,
+        35 or 36 => Groove.Kick, 37 => Groove.Rim, 38 or 40 => Groove.Snare, 39 => Groove.Clap, 42 => Groove.Hat, 44 => Groove.Pedal, 46 => Groove.OpenHat,
         41 or 43 => Groove.LowTom, 45 or 47 => Groove.Tom, 48 or 50 => Groove.HighTom, 49 or 52 or 55 or 57 => Groove.Crash, 51 or 53 or 59 => Groove.Ride,
         >= 60 and < 60 + Groove.SampleCount => Groove.DrumCount + note - 60,
         54 or 56 or 58 => Groove.Bell,

@@ -81,9 +81,10 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
     private readonly int[] _skipHit = [.. Enumerable.Repeat(-1, Groove.RowCount)];
     private readonly int[] _skip = [-1, -1, -1]; // a 64th already heard live
     private int _run;                                  // 64ths since this pattern came on, for instruments with their own time signature
+    private long _third = -1;                          // thirds of a 64th since play was pressed, for triplets
     private int _sub;                                  // 64ths into the current sixteenth
     private double _stepStart, _stepTime = 1;          // when the sixteenth began and how long it lasts, with swing
-    private readonly int[] _ends = new int[Groove.LineCount], _held = new int[Groove.LineCount]; // 64ths until a held note ends, and its full length
+    private readonly int[] _ends = new int[Groove.LineCount], _endLate = new int[Groove.LineCount], _held = new int[Groove.LineCount]; // 64ths until a held note ends, and its full length
     private readonly List<(Request Key, int Pattern, int Tick, double At)> _taking = new(16); // keys being recorded
     private readonly int[] _chord = new int[4], _arpNotes = new int[16];
     private int _arpCount, _arpMode, _arpLine, _arpOctaves;
@@ -148,7 +149,7 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             (_position, _next, _bar, _step, _songAt, _songLeft, _arpTick, _arpCount, _parts) = (0, 0, -1, -1, -1, 0, -1, 0, Parts.All);
             Array.Fill(_skip, -1);
             Array.Fill(_skipHit, -1);
-            (_barIn, _chainAt, _run) = (-1, 0, -1);
+            (_barIn, _chainAt, _run, _third) = (-1, 0, -1, -1);
             _taking.Clear();
             for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0) { _ends[l] = 0; EndNote(l); }
             if (!play && _arpSounding) StopArp();
@@ -241,6 +242,9 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
             // Swing delays every second sixteenth.
             if (_position >= _next + ((_next & 1) == 1 ? _swing : 0f)) StartStep(p);
             else if (_sub < Groove.TicksPerStep - 1 && _position >= _stepStart + _stepTime * (_sub + 1) / Groove.TicksPerStep) { _sub++; StartTick(p); }
+            // Triplets keep their own even time, also with swing.
+            long third = (long)(_position * (Groove.TicksPerStep * 3) + 1e-6);
+            if (third != _third && (_third = third) % 3 is > 0 and var late && !_finished) PlayTick(p, (int)late, (int)(third / 3 - (_next - 1) * Groove.TicksPerStep) - _sub);
             _position += _speed;
         }
         else if (_quiet > Rate * 3) { Mixer.Begin(_duck); return; } // nothing left to hear: rest until play is pressed
@@ -315,29 +319,45 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
     private void StartTick(float[] p)
     {
         _run = (_run + 1) & int.MaxValue;
+        PlayTick(p, 0, 0);
+    }
+
+    /// <summary>Where an instrument is some 64ths from now, which swing may not have come to yet.</summary>
+    private int Ahead(int track, in Moment m, int ahead)
+    {
+        if (ahead == 0) return AtOf(track, m);
+        if (m.Notes.IsOwn(track)) return (Math.Max(0, m.Run) + ahead) % m.Notes.EndOf(track);
+        int at = m.Step * Groove.TicksPerStep + m.Sub + ahead, bar = _length * Groove.TicksPerStep;
+        return (Math.Max(0, m.BarIn) + at / bar) % m.Notes.Bars * Groove.Ticks + at % bar;
+    }
+
+    /// <summary>Plays what comes some thirds of a 64th late, or with 0 on its place.</summary>
+    private void PlayTick(float[] p, int late, int ahead)
+    {
         var pattern = Now;
         var here = Latest;
         for (int d = 0; d < Groove.RowCount && _parts != Parts.Drones; d++)
         {
             if (_parts == Parts.Lines && d < Groove.DrumCount) continue;
-            int tick = AtOf(d, here);
+            int tick = Ahead(d, here, ahead);
+            if (pattern.LateAt(d, tick) != late) continue;
             bool heard = _skipHit[d] == tick;
             if (heard) _skipHit[d] = -1;
             var hit = pattern.HitAt(d, tick);
             if (heard || hit == Core.Hit.Off || (hit == Core.Hit.Maybe && _chance.Next() < 0f)) continue;
             Hit(d, hit == Core.Hit.Accent ? 1f : SynthLine.Normal, p);
         }
-        for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0 && --_ends[l] == 0) EndNote(l);
+        for (int l = 0; l < _ends.Length; l++) if (_ends[l] > 0 && _endLate[l] == late && --_ends[l] == 0) EndNote(l);
         if (_parts is not (Parts.All or Parts.Lines)) return;
         for (int l = 0; l < Groove.LineCount; l++)
         {
-            int tick = AtOf(Groove.LineTrack(l), here);
-            bool heard = _skip[l] == tick;
+            int tick = Ahead(Groove.LineTrack(l), here, ahead);
+            bool heard = late == 0 && _skip[l] == tick;
             if (heard) _skip[l] = -1;
             if (heard || (_keyLine == l && _keys.Count > 0)) continue; // your own playing comes first
             var note = pattern.NoteAt(l, tick);
-            if (note.IsRest) continue;
-            _ends[l] = _held[l] = note.Length;
+            if (note.IsRest || note.Late != late) continue;
+            (_ends[l], _endLate[l], _held[l]) = (note.Length, late, note.Length);
             int count = note.Count;
             if (note.IsChord) for (int i = 0; i < count; i++) _chord[i] = Scales.SnapMidi(note[i], _scale, _root);
             else count = SynthLine.Chord(note.Note, (int)p[(int)ParamId.LineChord1 + l * Params.LineStride], _scale, _root, _chord);

@@ -207,7 +207,7 @@ public sealed class MixerTests
         Assert.Equal("Low end", p.GroupNames[4]);
         var old = Patch.FromJson("""{"Name":"OLD","Values":{"Cutoff1":0.5}}""");
         Assert.Equal(Mix.GroupNames, old.GroupNames);
-        Assert.Equal([2, 12, 4, 3], Enumerable.Range(0, 4).Select(g => Mix.Members(old, g)));
+        Assert.Equal([2, Groove.DrumCount, 4, 3], Enumerable.Range(0, 4).Select(g => Mix.Members(old, g)));
         Assert.Null(Mix.CleanName(" \n"));
         Assert.Equal("Group 6", Patch.FromJson("""{"Groups":["a","b","c","d","e"," "]}""").GroupNames[5]);
     }

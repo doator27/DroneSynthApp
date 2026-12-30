@@ -5,18 +5,18 @@ namespace DroneSynth.Core;
 public enum ClipKind { Beat, Fill, Bass, Melody, Chords, Mine }
 
 /// <summary>A piece of music to put into a pattern: drum hits, or notes for one synth line. Places and lengths are in 64ths.</summary>
-public sealed record Clip(string Name, string Note, int Length, IReadOnlyList<(int Tick, int Row, Hit Hit)> Hits, IReadOnlyList<(int Tick, NoteStep Note)> Notes)
+public sealed record Clip(string Name, string Note, int Length, IReadOnlyList<(int Tick, int Row, Hit Hit, int Late)> Hits, IReadOnlyList<(int Tick, NoteStep Note)> Notes)
 {
     public bool IsDrums => Hits.Count > 0;
 
     /// <summary>Copies part of a pattern. The line is -1 for the drums.</summary>
     public static Clip From(string name, Pattern p, int line, int from, int to)
     {
-        var hits = new List<(int, int, Hit)>();
+        var hits = new List<(int, int, Hit, int)>();
         var notes = new List<(int, NoteStep)>();
         for (int t = from; t < Math.Min(to, p.Span(line)); t++)
             if (line >= 0) { if (!p.Ticks[line, t].IsRest) notes.Add((t - from, p.Ticks[line, t])); }
-            else for (int d = 0; d < Groove.RowCount; d++) if (t < p.EndOf(d) && p.Hits[d, t] != Hit.Off) hits.Add((t - from, d, p.Hits[d, t]));
+            else for (int d = 0; d < Groove.RowCount; d++) if (t < p.EndOf(d) && p.Hits[d, t] != Hit.Off) hits.Add((t - from, d, p.Hits[d, t], p.Hits.Late(d, t)));
         return new(name, "Yours", to - from, hits, notes);
     }
 
@@ -42,33 +42,33 @@ public sealed record Clip(string Name, string Note, int Length, IReadOnlyList<(i
             {
                 for (int t = start; t < Math.Min(start + length, end); t++)
                     if (IsDrums) p.Hits[track, t] = Hit.Off; else p.Ticks[line, t] = default;
-                foreach (var (tick, row, hit) in Hits) if (row == track && Place(tick) is >= 0 and var to && start + to < end) p.Hits[row, start + to] = hit;
+                foreach (var (tick, row, hit, late) in Hits) if (row == track && Place(tick) is >= 0 and var to && start + to < end) p.Hits.Set(row, start + to, hit, late);
                 foreach (var (tick, note) in Notes) if (Place(tick) is >= 0 and var to && start + to < end) p.Ticks[line, start + to] = note;
                 if (!fill) break;
             }
         }
     }
 
-    private sealed record HitDto(string Drum, int At, Hit Hit);
-    private sealed record NoteDto(int At, int[] Notes, bool Accent, bool Slide, int Length);
+    private sealed record HitDto(string Drum, int At, Hit Hit, int Late = 0);
+    private sealed record NoteDto(int At, int[] Notes, bool Accent, bool Slide, int Length, int Late = 0);
     private sealed record Dto(int Length, List<HitDto>? Hits, List<NoteDto>? Notes);
 
-    public string ToJson() => JsonSerializer.Serialize(new Dto(Length, [.. Hits.Select(h => new HitDto(Groove.DrumNames[h.Row], h.Tick, h.Hit))],
-        [.. Notes.Select(n => new NoteDto(n.Tick, [.. n.Note.All().Select(b => (int)b)], n.Note.Accent, n.Note.Slide, n.Note.Length))]));
+    public string ToJson() => JsonSerializer.Serialize(new Dto(Length, [.. Hits.Select(h => new HitDto(Groove.DrumNames[h.Row], h.Tick, h.Hit, h.Late))],
+        [.. Notes.Select(n => new NoteDto(n.Tick, [.. n.Note.All().Select(b => (int)b)], n.Note.Accent, n.Note.Slide, n.Note.Length, n.Note.Late))]));
 
     public static Clip FromJson(string name, string text)
     {
         var dto = JsonSerializer.Deserialize<Dto>(text) ?? throw new JsonException("Empty clip");
         int length = Math.Clamp(dto.Length, 1, Groove.MaxTicks);
-        var hits = new List<(int, int, Hit)>();
+        var hits = new List<(int, int, Hit, int)>();
         foreach (var h in dto.Hits ?? [])
-            if (Array.IndexOf(Groove.DrumNames, h.Drum) is >= 0 and var row && h.At >= 0 && h.At < length && Enum.IsDefined(h.Hit)) hits.Add((h.At, row, h.Hit));
+            if (Array.IndexOf(Groove.DrumNames, h.Drum) is >= 0 and var row && h.At >= 0 && h.At < length && Enum.IsDefined(h.Hit)) hits.Add((h.At, row, h.Hit, Math.Clamp(h.Late, 0, 2)));
         var notes = new List<(int, NoteStep)>();
         foreach (var n in dto.Notes ?? [])
         {
             NoteStep step = default;
             foreach (int m in n.Notes ?? []) if (m is >= NoteStep.Lowest and <= NoteStep.Highest) step = step.With(m);
-            if (!step.IsRest && n.At >= 0 && n.At < length) notes.Add((n.At, step with { Accent = n.Accent, Slide = n.Slide, Length = (short)Math.Clamp(n.Length, 0, NoteStep.Longest) }));
+            if (!step.IsRest && n.At >= 0 && n.At < length) notes.Add((n.At, step with { Accent = n.Accent, Slide = n.Slide, Late = (byte)Math.Clamp(n.Late, 0, 2), Length = (short)Math.Clamp(n.Length, 0, NoteStep.Longest) }));
         }
         if (hits.Count + notes.Count == 0) throw new JsonException("Nothing in this clip");
         return new(name, "Yours", length, hits, notes);
@@ -97,6 +97,8 @@ public static class ClipLibrary
         ("Tribal toms", ClipKind.Beat, "Low and rolling", "K X.......X....... L ..x..x....x..x.. M ......x.......x. T ....x.......x.xx R x.x.x.x.x.x.x.x."),
         ("Afrobeat", ClipKind.Beat, "Bell pattern", "K X..x..x...x..x.. S ...x..x....x..x. B x.x.xx.x.x.xx.x. H ..x...x...x...x."),
         ("Bossa", ClipKind.Beat, "Soft rim clave", "K x..xx..xx..xx..x R x..x..x...x..x.. H x.x.x.x.x.x.x.x."),
+        ("Jazz swing", ClipKind.Beat, "Triplet ride, hi-hat foot on 2 and 4", "D /x...............x.........b.....x...............x.........b..... P ....x.......x... K ?.......?......."),
+        ("Slow 12", ClipKind.Beat, "Triplet hats, like a blues", "K X.......x....... S ....X.......X... H /x....a....b.....x....a....b.....x....a....b.....x....a....b....."),
         ("Waiting", ClipKind.Beat, "Sparse, for drones", "K X............... D ....?.......x... B ..........?..... L ..............x."),
         ("Snare roll", ClipKind.Fill, "Half a bar, up to 64ths", "S /x...x...x...x...x.x.x.x.xxxxxxX"),
         ("Tom run down", ClipKind.Fill, "Half a bar", "T xx...... M ..xx.... L ....xx.. K ......XX"),
@@ -104,6 +106,7 @@ public static class ClipLibrary
         ("Hat stutter", ClipKind.Fill, "A quarter", "H /xxxx....x.x.xxxx"),
         ("Clap build", ClipKind.Fill, "A whole bar", "C x...x...x.x.xxXX K X...X...X.X.XXXX"),
         ("Crash landing", ClipKind.Fill, "Half a bar", "S x.xxX.X. K X...X.X. A ......X."),
+        ("Triplet toms", ClipKind.Fill, "A whole bar", "S /X....a....b..... T /................x....a....b..... M /................................x....a....b..... L /................................................X....A....B....."),
         ("Drop out", ClipKind.Fill, "Half a bar of almost nothing", "K X....... R ......x."),
 
         // Notes: steps of the scale (0 is home, 7 the octave) on sixteenths, with ! accent, ~ slide and :length in 64ths.
@@ -141,13 +144,13 @@ public static class ClipLibrary
         ("Slow drift", ClipKind.Chords, "Two bars each, 4 bars", "1+7:2 6+7:2"),
     ];
 
-    private const string Letters = "KSCHOMRBLTAD"; // in the order of the drum rows
+    private const string Letters = "KSCHOMRBLTADP"; // in the order of the drum rows
 
     /// <summary>Makes a clip for a line in a key. Without a scale it is in minor.</summary>
     public static Clip Make(int index, int line, int scale, int root)
     {
         var (name, kind, note, text) = All[index];
-        var hits = new List<(int, int, Hit)>();
+        var hits = new List<(int, int, Hit, int)>();
         var notes = new List<(int, NoteStep)>();
         int length = 0;
         if (scale < 2) scale = 3;
@@ -175,7 +178,7 @@ public static class ClipLibrary
                     string steps = words[i + 1].TrimStart('/');
                     length = Math.Max(length, steps.Length * each);
                     for (int s = 0; s < steps.Length; s++)
-                        if (steps[s] != '.') hits.Add((s * each, row, steps[s] == 'X' ? Hit.Accent : steps[s] == '?' ? Hit.Maybe : Hit.On));
+                        if (Pattern.ReadHit(steps[s]) is { Hit: not Hit.Off } h) hits.Add((s * each, row, h.Hit, h.Late));
                 }
                 break;
             case ClipKind.Chords:

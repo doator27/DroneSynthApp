@@ -24,6 +24,7 @@ public sealed partial class PhoneApp
             Sheet.Themes => 620,
             Sheet.Sync => 430,
             Sheet.Style => 640,
+            Sheet.Triplet => 520,
             Sheet.Mood => 520,
             Sheet.Genre => 680,
             Sheet.Wave => 760,
@@ -54,6 +55,7 @@ public sealed partial class PhoneApp
             case Sheet.Wave: Title(head, $"{Waves.Parts[_wavePart]} wave"); WaveSheet(r); break;
             case Sheet.Themes: Title(head, "Themes"); ThemesSheet(r); break;
             case Sheet.Sync: Title(head, "Headphone sync"); SyncSheet(r); break;
+            case Sheet.Triplet: Title(head, $"{TrackName(_tripletTrack)} triplet"); TripletSheet(r); break;
             case Sheet.Style: Title(head, "Styles for Random"); StyleSheet(r); break;
             case Sheet.Blank: Title(head, "Blank slate"); BlankSheet(r); break;
             case Sheet.Keys: Title(head, "Keyboard and mouse"); KeysSheet(r); break;

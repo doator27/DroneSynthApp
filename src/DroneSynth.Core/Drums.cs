@@ -1,6 +1,6 @@
 namespace DroneSynth.Core;
 
-/// <summary>Twelve drums made from oscillators and noise. Each can come from any of six kits.</summary>
+/// <summary>Thirteen drums made from oscillators and noise. Each can come from any of six kits.</summary>
 internal sealed class DrumKit(float sampleRate)
 {
     private struct Drum
@@ -19,11 +19,11 @@ internal sealed class DrumKit(float sampleRate)
         new(0.45f, 1.5f, 0.75f, 0.6f, 0.7f, 0), new(0.8f, 1.1f, 1.6f, 0.45f, 1f, 7), new(2f, 2f, 5f, 0.7f, 1.3f, 3),
     ];
 
-    private static readonly float[] Pan = [0f, 0f, 0.1f, 0.2f, 0.25f, -0.25f, -0.3f, 0.3f, -0.4f, 0.05f, -0.2f, 0.35f];
+    private static readonly float[] Pan = [0f, 0f, 0.1f, 0.2f, 0.25f, -0.25f, -0.3f, 0.3f, -0.4f, 0.05f, -0.2f, 0.35f, 0.2f];
     private static readonly float[] Metal = [1f, 1.342f, 1.231f, 1.664f, 1.952f, 2.503f];
     private static readonly float[] Plate = [1f, 1.483f, 1.932f, 2.546f, 2.63f, 3.897f]; // cymbals clash more than hats
     private readonly Drum[] _d = new Drum[Groove.DrumCount];
-    private readonly float[] _metal = new float[Metal.Length], _crash = new float[Plate.Length], _ride = new float[Plate.Length];
+    private readonly float[] _metal = new float[Metal.Length], _crash = new float[Plate.Length], _ride = new float[Plate.Length], _foot = new float[Metal.Length];
     private readonly float _sweepFall = MathF.Exp(-1f / (0.02f * sampleRate)), _burstFall = MathF.Exp(-1f / (0.004f * sampleRate));
     private Noise _noise = new(20931);
 
@@ -45,6 +45,7 @@ internal sealed class DrumKit(float sampleRate)
             Groove.HighTom => (85f, 370f, 0.10f, 1.0f),
             Groove.Rim => (900f, 2600f, 0.015f, 0.12f),
             Groove.Crash => (180f, 520f, 0.5f, 5f),
+            Groove.Pedal => (200f, 480f, 0.03f, 0.6f),
             Groove.Ride => (260f, 700f, 0.3f, 3.5f),
             _ => (350f, 900f, 0.08f, 1.0f),
         };
@@ -58,8 +59,8 @@ internal sealed class DrumKit(float sampleRate)
         d.Env = d.Sweep = 1f;
         d.Velocity = velocity;
         d.Age = 0;
-        if (drum is not (Groove.Hat or Groove.OpenHat or Groove.Crash or Groove.Ride)) d.Phase = d.Phase2 = 0f;
-        if (drum == Groove.Hat) _d[Groove.OpenHat].Env = 0f; // closing the hat stops the open one
+        if (drum is not (Groove.Hat or Groove.OpenHat or Groove.Crash or Groove.Ride or Groove.Pedal)) d.Phase = d.Phase2 = 0f;
+        if (drum is Groove.Hat or Groove.Pedal) _d[Groove.OpenHat].Env = 0f; // closing the hat, by stick or foot, stops the open one
     }
 
     /// <summary>Fills in this sample's output of every drum.</summary>
@@ -67,6 +68,7 @@ internal sealed class DrumKit(float sampleRate)
     {
         // The hats share six clashing oscillators; the one that is sounding sets their pitch.
         if (_d[3].Env >= 1e-4f || _d[4].Env >= 1e-4f) Turn(_metal, Metal, _d[4].Env >= 1e-4f ? _d[4].Hz : _d[3].Hz);
+        if (_d[Groove.Pedal].Env >= 1e-4f) Turn(_foot, Metal, _d[Groove.Pedal].Hz);
         if (_d[Groove.Crash].Env >= 1e-4f) Turn(_crash, Plate, _d[Groove.Crash].Hz);
         if (_d[Groove.Ride].Env >= 1e-4f) Turn(_ride, Plate, _d[Groove.Ride].Hz);
         for (int i = 0; i < _d.Length; i++)
@@ -139,6 +141,11 @@ internal sealed class DrumKit(float sampleRate)
             case Groove.Hat or Groove.OpenHat:
                 float m = HighPass(ref d.Filter1, Clash(_metal) * 0.2f * s.Body + _noise.Next() * 0.4f * s.Noise, Coef(6500 * s.Bright));
                 return HighPass(ref d.Filter2, m, Coef(6500 * s.Bright)) * d.Env * 2.6f;
+            case Groove.Pedal:
+                // Two cymbals pressed together: darker and softer than the stick, with a little of the stand's thump
+                float close = MathF.Min(1f, d.Age / (0.003f * sampleRate));
+                float chick = HighPass(ref d.Filter1, Clash(_foot) * 0.17f * s.Body + _noise.Next() * 0.4f * s.Noise, Coef(3400 * s.Bright));
+                return LowPass(ref d.Filter2, chick, Coef(9000 * s.Bright)) * close * d.Env * d.Env * 1.5f + Sine(ref d.Phase, d.Hz * 0.6f) * d.Sweep * d.Sweep * 0.14f;
             case Groove.Tom or Groove.LowTom or Groove.HighTom:
                 float skin = Fast.Tanh(1.3f * Sine(ref d.Phase, d.Hz * (1f + 0.9f * s.Sweep * d.Sweep)) * d.Env) * 1.05f;
                 return d.Sound == 0 ? skin : skin + LowPass(ref d.Filter1, _noise.Next(), Coef(d.Hz * 8f * s.Bright)) * d.Env * d.Env * 0.35f * s.Noise;

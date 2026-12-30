@@ -7,9 +7,9 @@ public enum Hit : byte { Off, On, Accent, Maybe }
 
 /// <summary>
 /// One note of a synth line, or up to four that start and end together. Notes are MIDI numbers; 0 is a rest. Length is in 64ths of a bar;
-/// 0 lets the note fade by the line's DECAY.
+/// 0 lets the note fade by the line's DECAY. Late is how many thirds of a 64th after its place it plays, for triplets.
 /// </summary>
-public readonly record struct NoteStep(byte Note, bool Accent = false, bool Slide = false, short Length = 0, byte Second = 0, byte Third = 0, byte Fourth = 0)
+public readonly record struct NoteStep(byte Note, bool Accent = false, bool Slide = false, short Length = 0, byte Second = 0, byte Third = 0, byte Fourth = 0, byte Late = 0)
 {
     /// <summary>As long as the longest pattern.</summary>
     public const int Longest = Groove.MaxTicks;
@@ -53,12 +53,12 @@ public readonly record struct SongSlot(byte Pattern, short Bars = 1, Parts Parts
 }
 
 /// <summary>
-/// Any number of bars up to <see cref="Groove.MaxBars"/>: twelve drums, four samples and three synth lines, all placed on 64ths. Samples are the last drum rows.
+/// Any number of bars up to <see cref="Groove.MaxBars"/>: thirteen drums, four samples and three synth lines, all placed on 64ths. Samples are the last drum rows.
 /// </summary>
 public sealed class Pattern
 {
     /// <summary>What the drums do on every 64th.</summary>
-    public Hit[,] Hits { get; private set; } = new Hit[Groove.RowCount, Groove.HomeTicks];
+    public HitGrid Hits { get; private set; } = new(new byte[Groove.RowCount, Groove.HomeTicks]);
     /// <summary>The lines' notes on every 64th.</summary>
     public NoteStep[,] Ticks { get; private set; } = new NoteStep[Groove.LineCount, Groove.HomeTicks];
     /// <summary>How many 64ths there is room for now. It grows with the pattern and never shrinks.</summary>
@@ -70,7 +70,9 @@ public sealed class Pattern
     /// <summary>Each instrument's time signature, shared by all the patterns of a groove.</summary>
     private readonly byte[] _meters;
     public Pattern() : this(new byte[Groove.TrackCount]) { }
-    internal Pattern(byte[] meters) => (_meters, Drums, Notes) = (meters, new(() => Hits), new(() => Ticks));
+    internal Pattern(byte[] meters) => (_meters, Drums, Notes) = (meters,
+        new((r, t) => Hits[r, t], (r, t, v) => Hits[r, t] = v, () => (Groove.RowCount, Hits.GetLength(1))),
+        new((r, t) => Ticks[r, t], (r, t, v) => Ticks[r, t] = v, () => (Groove.LineCount, Ticks.GetLength(1))));
     public int Bars { get; private set; } = 1;
     /// <summary>Length in 64ths.</summary>
     public int End => Bars * Groove.Ticks;
@@ -90,10 +92,14 @@ public sealed class Pattern
         return most;
     }
 
-    private bool IsEmptyAt(int track, int t) => track < Groove.RowCount ? Hits[track, t] == Hit.Off : Ticks[track - Groove.RowCount, t].IsRest;
+    /// <summary>How many thirds of a 64th later than its place something plays: 1 or 2 for notes of a triplet.</summary>
+    public int LateOf(int track, int t) => track < Groove.RowCount ? Hits.Late(track, t) : Ticks[track - Groove.RowCount, t].Late;
+    /// <summary>Exactly where something plays, in 64ths.</summary>
+    public float At(int track, int t) => t + LateOf(track, t) / 3f;
+    public bool IsEmptyAt(int track, int t) => track < Groove.RowCount ? Hits[track, t] == Hit.Off : Ticks[track - Groove.RowCount, t].IsRest;
     private void CopyTick(int track, int from, int to)
     {
-        if (track < Groove.RowCount) Hits[track, to] = Hits[track, from];
+        if (track < Groove.RowCount) Hits.Copy(track, to, Hits, from);
         else Ticks[track - Groove.RowCount, to] = Ticks[track - Groove.RowCount, from];
     }
 
@@ -107,7 +113,7 @@ public sealed class Pattern
         {
             int within = t % to.Bar, source = t / to.Bar * from.Bar % before + within;
             bool keep = t < after && within < from.Bar;
-            if (track < Groove.RowCount) Hits[track, t] = keep ? old.Hits[track, source] : Hit.Off;
+            if (track < Groove.RowCount) { if (keep) Hits.Copy(track, t, old.Hits, source); else Hits[track, t] = Hit.Off; }
             else Ticks[track - Groove.RowCount, t] = keep ? old.Ticks[track - Groove.RowCount, source] : default;
         }
     }
@@ -131,7 +137,7 @@ public sealed class Pattern
         bool Same(int a, int b)
         {
             foreach (int track in tracks)
-                if (track < Groove.RowCount ? Hits[track, a] != Hits[track, b] : Ticks[track - Groove.RowCount, a] != Ticks[track - Groove.RowCount, b]) return false;
+                if (track < Groove.RowCount ? Hits.Raw[track, a] != Hits.Raw[track, b] : Ticks[track - Groove.RowCount, a] != Ticks[track - Groove.RowCount, b]) return false;
             return true;
         }
         int kept = to * bar;
@@ -155,10 +161,10 @@ public sealed class Pattern
     {
         if (ticks <= Capacity) return;
         ticks = (ticks + Groove.HomeTicks - 1) / Groove.HomeTicks * Groove.HomeTicks;
-        var (hits, notes) = (new Hit[Groove.RowCount, ticks], new NoteStep[Groove.LineCount, ticks]);
-        CopyRows(Hits, hits, Capacity);
+        var (hits, notes) = (new byte[Groove.RowCount, ticks], new NoteStep[Groove.LineCount, ticks]);
+        CopyRows(Hits.Raw, hits, Capacity);
         CopyRows(Ticks, notes, Capacity);
-        (Ticks, Hits) = (notes, hits);
+        (Ticks, Hits) = (notes, new(hits));
     }
 
     private static void CopyRows<T>(T[,] from, T[,] to, int ticks)
@@ -183,7 +189,7 @@ public sealed class Pattern
         int there = other.Reach();
         Reserve(there);
         Fit(other.Bars);
-        CopyRows(other.Hits, Hits, there);
+        CopyRows(other.Hits.Raw, Hits.Raw, there);
         CopyRows(other.Ticks, Ticks, there);
         for (int t = there; t < Capacity; t++)
         {
@@ -195,20 +201,32 @@ public sealed class Pattern
 
     /// <summary>What a drum does on a 64th. Safe from the audio thread while the pattern is being changed.</summary>
     public Hit HitAt(int row, int tick) => Hits is var h && tick < h.GetLength(1) ? h[row, tick] : Hit.Off;
+    /// <summary>The thirds of a 64th a drum on this 64th comes later.</summary>
+    public int LateAt(int row, int tick) => Hits is var h && tick < h.GetLength(1) ? h.Late(row, tick) : 0;
     public NoteStep NoteAt(int line, int tick) => Ticks is var n && tick < n.GetLength(1) ? n[line, tick] : default;
 
-    /// <summary>Sets a drum from text: x hit, X accent, ? maybe, anything else off. Each letter is a sixteenth, or a 64th after a slash. Short text repeats.</summary>
+    // For each hit: on its place, or a third or two thirds of a 64th later.
+    private static readonly string[] HitLetters = ["...", "xab", "XAB", "?mn"];
+    /// <summary>What a letter of drum text stands for.</summary>
+    internal static (Hit Hit, int Late) ReadHit(char letter)
+    {
+        for (int h = 1; h < 4; h++) if (HitLetters[h].IndexOf(letter) is >= 0 and var late) return ((Hit)h, late);
+        return default;
+    }
+
+    /// <summary>Sets a drum from text: x hit, X accent, ? maybe, anything else off. For triplets a, A, m come a third of a 64th later and b, B, n two. Each letter is a sixteenth, or a 64th after a slash. Short text repeats.</summary>
     public Pattern Drum(int drum, string steps)
     {
         int each = steps.StartsWith('/') ? 1 : Groove.TicksPerStep;
         if (each == 1) steps = steps[1..];
         for (int t = 0, end = EndOf(drum); t < end && steps.Length > 0; t++)
-            Hits[drum, t] = t % each > 0 ? Hit.Off : steps[t / each % steps.Length] switch { 'x' => Hit.On, 'X' => Hit.Accent, '?' => Hit.Maybe, _ => Hit.Off };
+            if (t % each > 0) Hits[drum, t] = Hit.Off;
+            else if (ReadHit(steps[t / each % steps.Length]) is var (hit, late)) Hits.Set(drum, t, hit, late);
         return this;
     }
 
     /// <summary>
-    /// Sets a line from text: MIDI numbers with optional + (more notes), ! (accent), ~ (slide) and :length in 64ths, or - for a rest.
+    /// Sets a line from text: MIDI numbers with optional + (more notes), ! (accent), ~ (slide), > or >> (a third or two of a 64th later) and :length in 64ths, or - for a rest.
     /// A slash splits a sixteenth into 64ths. Short text repeats.
     /// </summary>
     public Pattern Line(int line, string steps)
@@ -226,11 +244,11 @@ public sealed class Pattern
     {
         var bits = s.Split(':');
         NoteStep note = default;
-        foreach (string number in bits[0].TrimEnd('!', '~').Split('+'))
+        foreach (string number in bits[0].TrimEnd('!', '~', '>').Split('+'))
             if (int.TryParse(number, out int n) && n is >= NoteStep.Lowest and <= NoteStep.Highest) note = note.With(n);
         if (note.IsRest) return default;
         int length = bits.Length > 1 && int.TryParse(bits[1], out int l) ? Math.Clamp(l, 0, NoteStep.Longest) : 0;
-        return note with { Accent = bits[0].Contains('!'), Slide = bits[0].Contains('~'), Length = (short)length };
+        return note with { Accent = bits[0].Contains('!'), Slide = bits[0].Contains('~'), Length = (short)length, Late = (byte)Math.Min(2, bits[0].Count(c => c == '>')) };
     }
 
     public void ClearLine(int line) { for (int t = 0; t < Capacity; t++) Ticks[line, t] = default; }
@@ -242,27 +260,46 @@ public sealed class Pattern
         int end = EndOf(drum);
         for (int t = 0; t < end; t++) fine |= t % Groove.TicksPerStep > 0 && Hits[drum, t] != Hit.Off;
         var s = new StringBuilder(fine ? "/" : "");
-        for (int t = 0; t < end; t += fine ? 1 : Groove.TicksPerStep) s.Append(".xX?"[(int)Hits[drum, t]]);
+        for (int t = 0; t < end; t += fine ? 1 : Groove.TicksPerStep) s.Append(HitLetters[(int)Hits[drum, t]][Hits.Late(drum, t)]);
         return s.ToString();
     }
 
     public string LineText(int line) => string.Join(' ', Enumerable.Range(0, Span(line) / Groove.TicksPerStep).Select(i =>
         string.Join('/', Enumerable.Range(0, Groove.TicksPerStep).Select(t => Ticks[line, i * Groove.TicksPerStep + t])
-            .Select(n => n.IsRest ? "-" : $"{string.Join('+', n.All())}{(n.Accent ? "!" : "")}{(n.Slide ? "~" : "")}{(n.Length > 0 ? $":{n.Length}" : "")}")) is var s
+            .Select(n => n.IsRest ? "-" : $"{string.Join('+', n.All())}{(n.Accent ? "!" : "")}{(n.Slide ? "~" : "")}{new string('>', n.Late)}{(n.Length > 0 ? $":{n.Length}" : "")}")) is var s
             && s.EndsWith("/-/-/-") ? s[..^6] : s));
 }
 
+/// <summary>What every drum does on every 64th, and how many thirds of one later it plays, for triplets.</summary>
+public sealed class HitGrid(byte[,] raw) : IEnumerable<byte>
+{
+    /// <summary>The hit in the lowest two bits, and the thirds above them.</summary>
+    internal byte[,] Raw { get; } = raw;
+    /// <summary>Changing one kind of hit into another keeps its place in a triplet.</summary>
+    public Hit this[int row, int tick]
+    {
+        get => (Hit)(Raw[row, tick] & 3);
+        set => Raw[row, tick] = (byte)(value == Hit.Off || (Raw[row, tick] & 3) == 0 ? (int)value : Raw[row, tick] & ~3 | (int)value);
+    }
+    public int Late(int row, int tick) => Raw[row, tick] >> 2;
+    public void Set(int row, int tick, Hit hit, int late) => Raw[row, tick] = (byte)(hit == Hit.Off ? 0 : (int)hit | late << 2);
+    internal void Copy(int row, int to, HitGrid from, int tick) => Raw[row, to] = from.Raw[row, tick];
+    public int GetLength(int dimension) => Raw.GetLength(dimension);
+    public IEnumerator<byte> GetEnumerator() => Raw.Cast<byte>().GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
 /// <summary>A pattern's drums or notes counted in sixteenths.</summary>
-public sealed class Sixteenths<T>(Func<T[,]> ticks) : IEnumerable<T>
+public sealed class Sixteenths<T>(Func<int, int, T> get, Action<int, int, T> set, Func<(int Rows, int Ticks)> size) : IEnumerable<T>
 {
     public T this[int row, int step]
     {
-        get => ticks()[row, step * Groove.TicksPerStep];
-        set => ticks()[row, step * Groove.TicksPerStep] = value;
+        get => get(row, step * Groove.TicksPerStep);
+        set => set(row, step * Groove.TicksPerStep, value);
     }
     public IEnumerator<T> GetEnumerator()
     {
-        for (int r = 0; r < ticks().GetLength(0); r++) for (int s = 0; s < ticks().GetLength(1) / Groove.TicksPerStep; s++) yield return this[r, s];
+        for (int r = 0; r < size().Rows; r++) for (int s = 0; s < size().Ticks / Groove.TicksPerStep; s++) yield return this[r, s];
     }
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
@@ -270,13 +307,13 @@ public sealed class Sixteenths<T>(Func<T[,]> ticks) : IEnumerable<T>
 /// <summary>The four patterns and the song that belong to a sound.</summary>
 public sealed class Groove
 {
-    public const int DrumCount = 12, LineCount = 3, Steps = 16, TicksPerStep = 4, Ticks = Steps * TicksPerStep, HomeBars = 4, HomeTicks = Ticks * HomeBars, MaxBars = 256, MaxTicks = Ticks * MaxBars, PatternCount = 4, SampleCount = 4, RowCount = DrumCount + SampleCount, TrackCount = RowCount + LineCount, SongLength = 16, MaxSlots = 999;
+    public const int DrumCount = 13, LineCount = 3, Steps = 16, TicksPerStep = 4, Ticks = Steps * TicksPerStep, HomeBars = 4, HomeTicks = Ticks * HomeBars, MaxBars = 256, MaxTicks = Ticks * MaxBars, PatternCount = 4, SampleCount = 4, RowCount = DrumCount + SampleCount, TrackCount = RowCount + LineCount, SongLength = 16, MaxSlots = 999;
     /// <summary>Instruments are counted with the drums and samples first, then the synth lines.</summary>
     public static int LineTrack(int line) => RowCount + line;
-    public static readonly string[] DrumNames = ["KICK", "SNARE", "CLAP", "HAT", "OPENHAT", "TOM", "RIM", "BELL", "LO TOM", "HI TOM", "CRASH", "RIDE", "SMP 1", "SMP 2", "SMP 3", "SMP 4"];
-    public const int Kick = 0, Snare = 1, Clap = 2, Hat = 3, OpenHat = 4, Tom = 5, Rim = 6, Bell = 7, LowTom = 8, HighTom = 9, Crash = 10, Ride = 11;
+    public static readonly string[] DrumNames = ["KICK", "SNARE", "CLAP", "HAT", "OPENHAT", "TOM", "RIM", "BELL", "LO TOM", "HI TOM", "CRASH", "RIDE", "PEDAL", "SMP 1", "SMP 2", "SMP 3", "SMP 4"];
+    public const int Kick = 0, Snare = 1, Clap = 2, Hat = 3, OpenHat = 4, Tom = 5, Rim = 6, Bell = 7, LowTom = 8, HighTom = 9, Crash = 10, Ride = 11, Pedal = 12;
     /// <summary>The drum rows from the deepest to the brightest, then the samples: the order they are shown in.</summary>
-    public static readonly int[] RowOrder = [Kick, Snare, Rim, Clap, LowTom, Tom, HighTom, Hat, OpenHat, Ride, Crash, Bell, 12, 13, 14, 15];
+    public static readonly int[] RowOrder = [Kick, Snare, Rim, Clap, LowTom, Tom, HighTom, Pedal, Hat, OpenHat, Ride, Crash, Bell, 13, 14, 15, 16];
     public static readonly string[] LineNames = ["BASS", "LEAD", "CHORDS"];
     /// <summary>The note a step gets when it is first switched on.</summary>
     public static readonly byte[] HomeNotes = [36, 60, 48];
@@ -378,6 +415,7 @@ public static class GrooveMaker
         if (Chance(0.4)) // the toms run down into the next time round
             foreach (var (tom, back2) in new[] { (Groove.HighTom, 4), (Groove.Tom, 3), (Groove.LowTom, 2) }) p.Drums[tom, Steps(tom) - back2] = Hit.On;
         if (Chance(0.3)) Drum(r, p, Groove.Ride);
+        if (Chance(0.25)) Drum(r, p, Groove.Pedal);
     }
 
     /// <summary>A new part for one drum or sample; the others stay.</summary>
@@ -388,6 +426,7 @@ public static class GrooveMaker
             Groove.Kick => ["X...x...X...x...", "X.....x...x.....", "X..x..x...x..x..", "X.......x.x.....", "X..X..X.X..X..X.", "X...x..xX...x..."],
             Groove.Snare or Groove.Clap => ["....X.......X...", "........X.......", "....X..?.?..X...", "....X.......X..x", "...x..X....x..X.", "....X..x....X.xx"],
             Groove.Hat => ["x.x.x.x.x.x.x.x.", "xxXxxxXxxxXxxxXx", "x.xxx.xxx.xxx.xx", "..x...x...x...x.", "x?x?x?x?x?x?x?x?"],
+            Groove.Pedal => ["....x.......x...", "x...x...x...x...", "..x...x...x...x.", "......x.......x."],
             Groove.OpenHat => ["..x...x...x...x.", "..............x.", "......x.......x.", "..x.......x....."],
             Groove.LowTom or Groove.Tom or Groove.HighTom => ["..............x.", "......x...x....x", "...x..?....x..?.", "..........x..x..", "............x?x?"],
             Groove.Crash => ["X...............", "X.......?......."],
@@ -413,7 +452,7 @@ public static class GrooveMaker
         [(Groove.Kick, ["X...X...X...X...", "X...X...X...X.x."]), (Groove.Hat, ["..X...X...X...X.", "xxXxxxXxxxXxxxXx"]), (Groove.Rim, ["...x..x....x....", "x..x..x...x..x.."]), (Groove.Clap, ["................", "....X.......X..."]), (Groove.LowTom, ["................", "..........x..x.?"])],
         [(Groove.Kick, ["X.........x.....", "X..x............", "X.....x........."]), (Groove.Snare, ["........X......."]), (Groove.Hat, ["x...x...x...x...", "x.x.x.x.x.x.x.x."]), (Groove.LowTom, ["................", "..............xx"])],
         [(Groove.Kick, ["........X......."]), (Groove.Rim, ["........X.......", "........X..?..x."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "..x...x...x...x."]), (Groove.OpenHat, ["................", "......x........."]), (Groove.HighTom, ["................", ".............x.?"])],
-        [(Groove.Kick, ["X..xx..xX..xx..x", "X.....x.X.....x."]), (Groove.Rim, ["X..x..x...x..x..", "x..x...x..x..x.."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx"])],
+        [(Groove.Kick, ["X..xx..xX..xx..x", "X.....x.X.....x."]), (Groove.Rim, ["X..x..x...x..x..", "x..x...x..x..x.."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx"]), (Groove.Pedal, ["....x.......x..."])],
         [(Groove.Kick, ["X.....x...x.....", "X..x..x.....x..."]), (Groove.Snare, ["....x..?.x..x..?", "...x..?...x...x."]), (Groove.Hat, ["x.xxx.xxx.xxx.xx"]), (Groove.Bell, ["x.x.xx.x.x.x.x.x", "x..x..x..x..x.x."]), (Groove.OpenHat, ["................", "......x.......x."])],
         [(Groove.Kick, ["X...x...X...x..."]), (Groove.Snare, ["X.xxX.xxX.xxXxxx", "X..xx.x.X..xxxxx", "X.x.xxx.X.x.xxxx"]), (Groove.Crash, ["................", "x..............."])],
     ];

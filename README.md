@@ -138,6 +138,10 @@ clock), Lines, Roll, Song, Play and Mix.
   there. **Drop in > New bar** adds a clip after the end. In a song, give a slot as many bars as its pattern.
 - **Songs of any length** (Song): fill the sixteen slots and another page of them appears, up to 999 slots. A slot lasts 1 to 256 bars (**Other** to
   type it). **Double** puts a copy after a slot, **Delete** closes the gap, **Play here** starts from it.
+- **Triplets**: tap a note or a drum step, then **Triplet** (Lines, Beat or Roll) and a kind, from three in a bar (1/2) to three in a quarter of a beat (1/32).
+  On a line they can stay on one note or run up, down or along the chord. Each of the three is a note of its own: change, silence or remove any of them.
+  They stay even when swing is on. On Windows and Linux with `--classic` they play but can't be placed.
+- **Pedal** is the hi-hat played with the foot. It closes the open hat, like the closed hat does, and MIDI note 44 plays it.
 - **Hold play** on Beat, Lines, Roll or Song to start from the bar or slot on screen.
 - **Time signatures**: tap the 4/4 beside a drum's name (Beat), above the notes (Lines) or on the Roll, or see them all under Beat > Clock. **Whole drum kit** and
   **Everything** change them together. Each drum, sample and line can also have its own, from 2/4 to 15/16, and then goes round at its own length against the others at the same tempo. It is the same
@@ -170,7 +174,7 @@ clock), Lines, Roll, Song, Play and Mix.
   Android says about the delay. If the dot there doesn't flash with the beat, Earlier and Later put it right. Keys you tap still sound late; for playing live
   use the speaker or a cable.
 - **MIDI keyboards** (three dots): USB ones connect by themselves; Bluetooth ones are found and connected there. How hard you play counts, the
-  sustain pedal holds notes on the synth lines, and pads on MIDI channel 10 always play the drums. Play > Drums gives sixteen pads on screen.
+  sustain pedal holds notes on the synth lines, and pads on MIDI channel 10 always play the drums. Play > Drums gives a pad for each on screen.
 - Cables: drag from a source to a control, then set its strength below.
 - The name at the top opens presets. The three dots have recording, live input, the full-screen display and updates.
 - The drones keep playing with the screen off; mute them from the notification. Recordings go to Music/DroneSynth.

@@ -13,14 +13,14 @@ public static class Tones
     // Kit, then tune and decay for each drum in row order.
     private static readonly (string Name, string Note, int Kit, float[] Tune, float[] Decay)[] KitTable =
     [
-        ("Classic", "The app's own drums", 0, [.4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f], [.45f, .45f, .4f, .35f, .45f, .4f, .4f, .4f, .45f, .38f, .5f, .5f]),
-        ("808", "Long boom, soft snare", 1, [.3f, .45f, .4f, .5f, .5f, .35f, .5f, .5f, .3f, .4f, .45f, .5f], [.85f, .4f, .5f, .25f, .5f, .6f, .35f, .45f, .65f, .55f, .5f, .4f]),
-        ("909", "Punchy and bright", 2, [.45f, .5f, .5f, .55f, .55f, .45f, .45f, .5f, .45f, .45f, .55f, .55f], [.4f, .45f, .4f, .3f, .45f, .45f, .35f, .4f, .5f, .4f, .55f, .5f]),
-        ("Acoustic", "Dry, like a real kit", 3, [.5f, .35f, .35f, .35f, .3f, .4f, .3f, .3f, .4f, .4f, .3f, .4f], [.3f, .4f, .3f, .3f, .4f, .45f, .3f, .4f, .5f, .4f, .65f, .65f]),
-        ("Lo-fi", "Dusty old sampler", 4, [.35f, .3f, .35f, .3f, .25f, .35f, .3f, .3f, .35f, .35f, .25f, .3f], [.45f, .35f, .35f, .25f, .3f, .4f, .35f, .35f, .45f, .35f, .35f, .4f]),
-        ("Industrial", "Metal and overload", 5, [.35f, .25f, .25f, .2f, .2f, .3f, .2f, .15f, .3f, .3f, .15f, .15f], [.55f, .55f, .55f, .4f, .55f, .55f, .5f, .6f, .6f, .5f, .7f, .6f]),
-        ("Minimal", "Tiny clicks", 1, [.55f, .7f, .65f, .75f, .7f, .6f, .75f, .7f, .55f, .65f, .7f, .75f], [.2f, .12f, .12f, .1f, .2f, .15f, .2f, .15f, .2f, .15f, .2f, .15f]),
-        ("Cavern", "Deep, ringing on", 0, [.15f, .15f, .2f, .15f, .15f, .15f, .15f, .15f, .1f, .2f, .1f, .15f], [.9f, .8f, .85f, .7f, .85f, .9f, .8f, .9f, .95f, .9f, .9f, .9f]),
+        ("Classic", "The app's own drums", 0, [.4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f, .4f], [.45f, .45f, .4f, .35f, .45f, .4f, .4f, .4f, .45f, .38f, .5f, .5f, .4f]),
+        ("808", "Long boom, soft snare", 1, [.3f, .45f, .4f, .5f, .5f, .35f, .5f, .5f, .3f, .4f, .45f, .5f, .5f], [.85f, .4f, .5f, .25f, .5f, .6f, .35f, .45f, .65f, .55f, .5f, .4f, .3f]),
+        ("909", "Punchy and bright", 2, [.45f, .5f, .5f, .55f, .55f, .45f, .45f, .5f, .45f, .45f, .55f, .55f, .55f], [.4f, .45f, .4f, .3f, .45f, .45f, .35f, .4f, .5f, .4f, .55f, .5f, .35f]),
+        ("Acoustic", "Dry, like a real kit", 3, [.5f, .35f, .35f, .35f, .3f, .4f, .3f, .3f, .4f, .4f, .3f, .4f, .35f], [.3f, .4f, .3f, .3f, .4f, .45f, .3f, .4f, .5f, .4f, .65f, .65f, .3f]),
+        ("Lo-fi", "Dusty old sampler", 4, [.35f, .3f, .35f, .3f, .25f, .35f, .3f, .3f, .35f, .35f, .25f, .3f, .3f], [.45f, .35f, .35f, .25f, .3f, .4f, .35f, .35f, .45f, .35f, .35f, .4f, .3f]),
+        ("Industrial", "Metal and overload", 5, [.35f, .25f, .25f, .2f, .2f, .3f, .2f, .15f, .3f, .3f, .15f, .15f, .2f], [.55f, .55f, .55f, .4f, .55f, .55f, .5f, .6f, .6f, .5f, .7f, .6f, .45f]),
+        ("Minimal", "Tiny clicks", 1, [.55f, .7f, .65f, .75f, .7f, .6f, .75f, .7f, .55f, .65f, .7f, .75f, .7f], [.2f, .12f, .12f, .1f, .2f, .15f, .2f, .15f, .2f, .15f, .2f, .15f, .12f]),
+        ("Cavern", "Deep, ringing on", 0, [.15f, .15f, .2f, .15f, .15f, .15f, .15f, .15f, .1f, .2f, .1f, .15f, .15f], [.9f, .8f, .85f, .7f, .85f, .9f, .8f, .9f, .95f, .9f, .9f, .9f, .8f]),
     ];
 
     public static readonly Tone[] Kits = [.. KitTable.Select(k => new Tone(k.Name, k.Note,
@@ -37,6 +37,7 @@ public static class Tones
         RimExtras = [("Woodblock", 3, .25f, .5f), ("Clave", 1, .7f, .6f), ("Glitch", 4, .9f, .2f)],
         BellExtras = [("Cowbell", 1, .45f, .35f), ("Gong", 0, .05f, 1f), ("Anvil", 5, .6f, .7f), ("Little chime", 2, .9f, .6f)],
         CrashExtras = [("Splash", 2, .8f, .25f), ("Dark wash", 3, .1f, 1f), ("China", 5, .5f, .5f), ("Short choke", 0, .5f, .08f)],
+        PedalExtras = [("Tight foot", 2, .7f, .1f), ("Loose foot", 3, .2f, .65f), ("Foot splash", 0, .5f, 1f), ("Clack", 4, .8f, .2f)],
         RideExtras = [("Ping", 1, .7f, .25f), ("Wash", 2, .3f, 1f), ("Dry stick", 3, .55f, .15f), ("Bell-like", 0, .9f, .6f)];
 
     /// <summary>Sounds for one drum: the one from each kit, and some of its own.</summary>
@@ -45,7 +46,7 @@ public static class Tones
         var extras = d switch
         {
             Groove.Kick => KickExtras, Groove.Snare => SnareExtras, Groove.Clap => ClapExtras, Groove.Hat or Groove.OpenHat => HatExtras,
-            Groove.Tom or Groove.LowTom or Groove.HighTom => TomExtras, Groove.Rim => RimExtras, Groove.Bell => BellExtras, Groove.Crash => CrashExtras, _ => RideExtras,
+            Groove.Tom or Groove.LowTom or Groove.HighTom => TomExtras, Groove.Rim => RimExtras, Groove.Bell => BellExtras, Groove.Crash => CrashExtras, Groove.Pedal => PedalExtras, _ => RideExtras,
         };
         return [.. extras.Select(e => new Tone(e.Item1, $"Made from {KitTable[e.Item2].Name}", Drum(d, e.Item2, e.Item3, e.Item4))),
             .. KitTable.Select(k => new Tone(k.Name, k.Note, Drum(d, k.Kit, k.Tune[d], k.Decay[d])))];

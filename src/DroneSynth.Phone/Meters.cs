@@ -51,7 +51,7 @@ public sealed partial class PhoneApp
         if (tracks.Any(t => _app.Patch.Groove.MeterOf(t) != chosen)) chosen = -1; // they differ
         int bar = p.MeterOf(track).Bar, bars = p.EndOf(track) / bar;
         r.Top += _kit.Paragraph(_meterFor > 0
-            ? $"Changes {(_meterFor == 1 ? "all twelve drums" : "every drum, sample and line")} together{(chosen < 0 ? ". They differ now" : "")}. You can still change single instruments afterwards."
+            ? $"Changes {(_meterFor == 1 ? "all thirteen drums" : "every drum, sample and line")} together{(chosen < 0 ? ". They differ now" : "")}. You can still change single instruments afterwards."
             : p.IsOwn(track) ? $"Goes round every {(bars > 1 ? $"{bars} bars of " : "")}{bar / Groove.TicksPerStep} sixteenths, whatever the others do. All keep the same tempo."
             : "Follows the bar everyone shares. Choose a signature to let it go round at its own length.", r, 13, Theme.Muted) + 8;
         // There is just room for it among the others when the phone is on its side.

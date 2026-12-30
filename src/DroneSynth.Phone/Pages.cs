@@ -335,7 +335,7 @@ public sealed partial class PhoneApp
 
     // ---- Beat -----------------------------------------------------------------------------------------------
 
-    private int _drum, _sample, _drumBar, _beatAt; // the last is where in the bar a finer grid starts, in 64ths
+    private int _drum, _sample, _drumBar, _beatAt, _beatLast; // the last two, in 64ths: where in the bar a finer grid starts, and the place last touched
     private (int Step, Hit Hit) _paint;
 
     /// <summary>Choosing, filling and copying patterns.</summary>
@@ -421,7 +421,7 @@ public sealed partial class PhoneApp
         var a = _kit.Card(list);
         for (int i = 0; i < count; i++)
         {
-            int d = samples ? first + i : Groove.RowOrder[i], pick = samples ? i : d, columns = samples || _wide ? 1 : 2, rows = count / columns;
+            int d = samples ? first + i : Groove.RowOrder[i], pick = samples ? i : d, columns = samples || _wide ? 1 : 2, rows = (count + columns - 1) / columns;
             var cell = a.Cell(i / rows, columns, i % rows, rows, columns > 1 ? 4 : 3);
             float left = cell.Left;
             bool here = d == row, off = _app.Get(Params.RowOn(d)) > 0;
@@ -464,6 +464,8 @@ public sealed partial class PhoneApp
         int view = Math.Min(_beatAt / wide, views - 1), shown = start + view * wide, tickNow = showing ? _app.Engine.Groove.TickOf(row) : -1;
         var choose = b.CutTop(30);
         b.Top += 6;
+        _kit.Button(choose.CutRight(56), "triplet", "Triplet", () => OpenTriplet(row, _beatLast >= shown && _beatLast < shown + wide ? _beatLast : shown), size: 12);
+        choose.Right -= 5;
         if (views > 1)
         {
             var halves = choose.CutRight(choose.Width * 0.52f);
@@ -492,13 +494,14 @@ public sealed partial class PhoneApp
             string empty = tick % Groove.TicksPerStep == 0 ? $"{number + 1}" : "·";
             _kit.Text(hit switch { Hit.Accent => "Loud", Hit.Maybe => "Maybe", Hit.On => many > 1 ? $"×{many}" : "", _ => empty }, cell, 12, hit == Hit.Accent ? Theme.Ink : hit == Hit.Maybe ? c : number < length ? Theme.Muted : Theme.Line, hit != Hit.Off);
             if (many > 1) for (int q = 0; q < many; q++) _kit.Box(new SKRect(cell.Left + 5, cell.Bottom - 8, cell.Right - 5, cell.Bottom - 5).Cell(q, many, gap: 2), Theme.Text, 1);
+            if (many > 0) for (int t = tick; t < tick + grid; t++) TripletMark(row, t, cell, hit == Hit.Accent ? Theme.Ink : Theme.Text);
             if (tickNow >= tick && tickNow < tick + grid) _kit.Outline(cell, Theme.Text, 9);
         }
         void Put(int s, Hit hit, bool newUndo = true) => _app.SetDrumOn(row, TickAt(s), grid, hit, newUndo);
         _kit.Zone(new("steps", b)
         {
             Slop = 10,
-            Down = f => { int s = StepAt(b, f.At, steps); _paint = (s, Many(s) == 0 ? Hit.On : Hit.Off); f.Memory = f.At; },
+            Down = f => { int s = StepAt(b, f.At, steps); _beatLast = TickAt(s); _paint = (s, Many(s) == 0 ? Hit.On : Hit.Off); f.Memory = f.At; },
             Tap = f => { int s = StepAt(b, f.At, steps); var hit = _app.EditPattern.HitAt(row, TickAt(s)); Put(s, hit == Hit.Off && Many(s) > 0 ? Hit.Off : (Hit)(((int)hit + 1) % 4)); },
             Long = () => _app.RollDrum(row, TickAt(_paint.Step), grid),
             Move = f =>
@@ -578,11 +581,13 @@ public sealed partial class PhoneApp
         NoteCells(a, l, c);
         var chosen = _app.EditPattern.Ticks[l, _note];
         void Change(NoteStep n) { if (!chosen.IsRest) _app.SetTick(l, _note, n); }
-        _kit.Button(tools.Cell(0, 5), "lower", "Lower", () => Change(_app.Moved(l, chosen, -1)));
-        _kit.Button(tools.Cell(1, 5), "higher", "Higher", () => Change(_app.Moved(l, chosen, 1)));
-        _kit.Button(tools.Cell(2, 5), "accent", "Accent", () => Change(chosen with { Accent = !chosen.Accent }), chosen.Accent ? c : null);
-        _kit.Button(tools.Cell(3, 5), "slide", "Slide", () => Change(chosen with { Slide = !chosen.Slide }), chosen.Slide ? c : null);
-        _kit.Button(tools.Cell(4, 5), "remove", "Remove", () => Change(default));
+        int many = tools.Width < 270 ? 5 : 6; // without room for Remove, tapping the chosen note again or holding it does that
+        _kit.Button(tools.Cell(4, many), "triplet", "Triplet", () => OpenTriplet(Groove.LineTrack(l), _note));
+        _kit.Button(tools.Cell(0, many), "lower", "Lower", () => Change(_app.Moved(l, chosen, -1)));
+        _kit.Button(tools.Cell(1, many), "higher", "Higher", () => Change(_app.Moved(l, chosen, 1)));
+        _kit.Button(tools.Cell(2, many), "accent", "Accent", () => Change(chosen with { Accent = !chosen.Accent }), chosen.Accent ? c : null);
+        _kit.Button(tools.Cell(3, many), "slide", "Slide", () => Change(chosen with { Slide = !chosen.Slide }), chosen.Slide ? c : null);
+        if (many == 6) _kit.Button(tools.Cell(5, many), "remove", "Delete", () => Change(default), size: 12);
 
         var b = _kit.Card(sound);
         bool on = _app.Get(P(ParamId.LineOn1)) == 0;
@@ -686,21 +691,22 @@ public sealed partial class PhoneApp
         {
             if (ticks[l, t] is not { IsRest: false } note) continue;
             // A fading note has no set end: it fills the rest of its cell. Any note stops where the next one starts.
-            int end = Math.Min(whole, note.Length > 0 ? t + note.Length : t - t % grid + grid);
-            for (int n = t + 1; n < end; n++) if (!ticks[l, n].IsRest) end = n;
+            float begin = _app.EditPattern.At(track, t), end = Math.Min(whole, note.Length > 0 ? begin + note.Length : t - t % grid + grid);
+            for (int n = t + 1; n < end; n++) if (!ticks[l, n].IsRest) { end = _app.EditPattern.At(track, n); break; }
             for (int i = Math.Max(0, (t - first) / grid); i < Groove.Steps && first + i * grid < end; i++)
             {
                 int from = first + i * grid;
                 if (from + grid <= t) continue;
                 var cell = StepCell(a, i);
-                float X(int at) => cell.Left + cell.Width * Math.Clamp((at - from) / (float)grid, 0, 1);
+                float X(float at) => cell.Left + cell.Width * Math.Clamp((at - from) / (float)grid, 0, 1);
                 // Higher notes sit higher in the cell.
                 float high = Math.Clamp((note.Note - Groove.HomeNotes[l] + 12) / 36f, 0, 1), h = Math.Min(24, cell.Height), y = cell.Bottom - h - (cell.Height - h) * high;
                 bool starts = t >= from, onward = end > from + grid && i % 8 < 7;
-                var block = new SKRect(X(t), y, onward ? StepCell(a, i + 1).Left : X(end), y + h);
+                var block = new SKRect(X(starts ? begin : t), y, onward ? StepCell(a, i + 1).Left : X(end), y + h);
                 var colour = note.Accent ? c : Theme.Mix(Theme.Card, c, 0.65f); // solid, so the pieces of a long note join without a seam
                 _kit.Box(block, colour, starts && !onward ? Math.Min(8, block.Width / 2) : 2);
                 if (starts && block.Width > 24) _kit.Text(NoteNames.Of(_app.InKey(note.Note)) + (note.IsChord ? $"+{note.Count - 1}" : ""), block.Inset(1, 0), 13, note.Accent ? Theme.Ink : Theme.Text, true);
+                if (starts) TripletMark(track, t, cell, Theme.Text);
                 if (starts && note.Slide) _kit.Box(new(block.Left - 5, y + h / 2 - 2, block.Left + 3, y + h / 2 + 2), Theme.Text, 2);
             }
         }

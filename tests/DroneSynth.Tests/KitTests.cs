@@ -335,7 +335,7 @@ public sealed class KitTests : IDisposable
         Assert.Equal(-1, app.KeyLine);
         midi.Send(0x90, 38, 127);
         Assert.True(Peak(Run(app.Engine, 0.3f)) > 0.1f);
-        Assert.Equal([0, 1, 3, 4, 10, 11, 8, 9, 12], new[] { 36, 38, 42, 46, 49, 51, 41, 50, 60 }.Select(Controller.RowFor));
+        Assert.Equal([0, 1, 3, 4, 10, 11, 8, 9, Groove.DrumCount], new[] { 36, 38, 42, 46, 49, 51, 41, 50, 60 }.Select(Controller.RowFor));
         Assert.All(Enumerable.Range(0, 128), n => Assert.InRange(Controller.RowFor(n), 0, Groove.RowCount - 1));
     }
 

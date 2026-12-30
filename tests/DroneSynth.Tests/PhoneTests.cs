@@ -86,7 +86,7 @@ public sealed class PhoneTests : IDisposable
         var named = new Dictionary<ParamId, string> { [ParamId.Play] = "play", [ParamId.Pattern] = "pattern", [ParamId.Scale] = "key", [ParamId.ScaleRoot] = "key", [ParamId.KeyLock] = "in-key", [ParamId.Endless] = "endless", [ParamId.EndlessMood] = "mood", [ParamId.EndlessGenre] = "genre",
             [ParamId.WaveShape1] = "wave", [ParamId.WaveShape2] = "wave", [ParamId.WaveShape3] = "wave", [ParamId.WaveShape4] = "wave", [ParamId.WaveShape5] = "wave", [ParamId.WaveShape6] = "wave-lfo1", [ParamId.WaveShape7] = "wave-lfo2" };
         // Which kit a drum comes from is chosen by name from the Sounds and Kits lists.
-        Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound12).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
+        Assert.Empty(Params.All.Where(p => p.Id is < ParamId.DrumSound1 or > ParamId.DrumSound13).Where(p => !seen.Contains(named.GetValueOrDefault(p.Id, p.Id.ToString()))).Select(p => p.Id));
     }
     private int _line;
 
@@ -372,6 +372,40 @@ public sealed class PhoneTests : IDisposable
         Assert.Equal(2, _app.StyleOf(-1));
         _app.SetBars(4);
         Tap("style"); Tap("close"); Tap("kits");
+    }
+
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)]
+    public void TripletsArePlacedByTapping(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        void AllThere()
+        {
+            foreach (var z in _ui.Touch.Zones.Where(z => z.Id.StartsWith("triplet"))) Assert.True(z.Area is { Width: >= 24, Height: >= 24 } && z.Area.Bottom <= h, $"{z.Id}: {z.Area}");
+        }
+        Go(3, 1);
+        _app.ClearPattern();
+        Tap("note:4");
+        Tap("triplet");
+        AllThere();
+        Tap("triplet-shape:1"); Tap("triplet:2");
+        Assert.Equal([16, 21, 26], Enumerable.Range(0, 64).Where(t => !_app.EditPattern.Ticks[1, t].IsRest));
+        Tap("triplet-at:8"); Tap("triplet:3");
+        Assert.Equal([16, 21, 26, 32, 34, 37], Enumerable.Range(0, 64).Where(t => !_app.EditPattern.Ticks[1, t].IsRest));
+        Tap("triplet-at:9"); Tap("triplet-out");
+        Assert.Equal([16, 21, 26, 32], Enumerable.Range(0, 64).Where(t => !_app.EditPattern.Ticks[1, t].IsRest));
+        Tap("close");
+        byte second = _app.EditPattern.Ticks[1, 21].Note;
+        Tap("note:5"); Tap("higher"); // the second note on its own
+        Assert.True(_app.EditPattern.Ticks[1, 21].Note > second && _app.EditPattern.Ticks[1, 16].Note < second);
+
+        Go(2, 0);
+        Tap($"row:{Groove.Pedal}"); Tap("triplet"); AllThere(); Tap("triplet-at:4"); Tap("triplet:4"); Tap("close");
+        Assert.Equal([16, 17, 18], Enumerable.Range(0, 64).Where(t => _app.EditPattern.Hits[Groove.Pedal, t] != Hit.Off));
+        for (int grid = 1; grid < 3; grid++) { Tap($"NoteGrid:{grid}"); Tap("triplet"); AllThere(); Tap("close"); }
+        _app.SetBars(4);
+        Tap("triplet"); AllThere(); Tap("triplet-part+"); Tap("close");
+        for (int part = 0; part < 4; part++) { Go(4, part); Tap("triplet"); }
     }
 
     [Fact]
