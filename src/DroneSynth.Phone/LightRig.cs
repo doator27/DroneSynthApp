@@ -10,7 +10,9 @@ namespace DroneSynth.Phone;
 public sealed partial class Display
 {
     private const int Rows = 5, Across = 6, Trusses = Rows * Across, BarCount = 72, AirSpots = 44, FloorSpots = 16, Lamps = 6; // lamps drawn per LED bar
-    private const int BeamCorners = 12, LampCorners = 6, Shapes = 7, Looks = 6;
+    private const int BeamCorners = 12, LampCorners = 6, Spiral = 9, Looks = 7;
+    /// <summary>How often each shape comes up, in the order of <see cref="Hang"/>.</summary>
+    private static readonly int[] ShapeOdds = [2, 12, 12, 10, 8, 6, 4, 3, 4, 1];
     private static readonly (SKColor A, SKColor B, SKColor Bars)[] Gels =
     [
         (new(0x20, 0x50, 0xFF), new(0xFF, 0x9A, 0x20), new(0x30, 0x70, 0xFF)), (new(0xFF, 0x20, 0xA0), new(0x20, 0xE0, 0xFF), new(0xC0, 0x30, 0xFF)),
@@ -33,17 +35,29 @@ public sealed partial class Display
         float u = -1f + 2f * (column + (end == 0 ? 0.06f : 0.94f)) / Across, z = row / (Rows - 1f), t = _time;
         switch (shape)
         {
-            case 1: return (u, 0.86f + 0.12f * MathF.Sin(u * 3.6f + row * 0.9f + t * 0.7f), z); // a wave
-            case 2: return (u, 0.68f + 0.3f * Math.Abs(u), z); // V
-            case 3: return (u, 0.99f - 0.32f * u * u, z); // an arch
-            case 4: return (u, 0.86f + ((column + end + row) % 2 == 0 ? 0.1f : -0.1f), z); // zigzag
-            case 5: // arcs inside each other
-                float a = u * 1.4f, far = 1f - 0.13f * row;
-                return (MathF.Sin(a) * far, 0.38f + 0.6f * MathF.Cos(a) * far, z * 0.5f);
-            case 6: // a spiral winding into the distance
+            case 1: return (u, 0.82f + 0.16f * MathF.Sin(u * 3.4f - t * 0.9f + row * 0.35f), z); // a wave running across
+            case 2: return (u, 0.8f + 0.18f * MathF.Sin(t * 0.8f - row * 1.25f), z); // level lines going up and down one after another
+            case 3: return (u, 0.82f + 0.12f * MathF.Sin(u * 2.6f - t * 0.7f) + 0.09f * MathF.Sin(t * 0.55f - row * 1.4f), z); // a swell, both ways at once
+            case 4: return (u, 0.81f + 0.15f * MathF.Sin(t * 0.75f + column * 1.05f + row * 0.6f), z); // each truss level, in moving steps
+            case 5: return (u, 0.82f + 0.17f * u * MathF.Sin(t * 0.65f + row * 0.8f), z); // long lines rocking like a seesaw
+            case 6: return (u, 0.68f + 0.26f * Math.Abs(u) + 0.05f * MathF.Sin(t * 0.8f - row * 1.2f), z); // V
+            case 7: return (u, 0.95f - 0.26f * u * u + 0.04f * MathF.Sin(t * 0.8f - row * 1.2f), z); // an arch
+            case 8: return (u, 0.84f + ((column + end + row) % 2 == 0 ? 0.1f : -0.1f) * MathF.Sin(t * 0.6f), z); // zigzag, folding and unfolding
+            case Spiral: // winding into the distance
                 float q = (row * Across + column + (end == 0 ? 0.06f : 0.94f)) / Trusses, turn = q * 13f + t * 0.25f, wide = 1f - 0.7f * q;
                 return (MathF.Cos(turn) * wide, 0.68f + 0.3f * MathF.Sin(turn) * wide, q);
-            default: return (u, 0.95f, z); // level
+            default: return (u, 0.92f - 0.05f * row, z); // level
+        }
+    }
+
+    /// <summary>The next shape: mostly waves and lines going up and down, a spiral once in a long while.</summary>
+    private int NextShape()
+    {
+        int total = ShapeOdds.Sum() - ShapeOdds[_shapeTo], pick = _random.Next(total);
+        for (int i = 0; ; i++)
+        {
+            if (i == _shapeTo) continue;
+            if ((pick -= ShapeOdds[i]) < 0) return i;
         }
     }
 
@@ -51,7 +65,7 @@ public sealed partial class Display
     {
         float seconds = _step / 30f;
         (_shapeAge, _lookAge, _gelAge) = (_shapeAge + seconds, _lookAge + seconds, _gelAge + seconds);
-        if (_shapeAge > 14f - 5f * _loud) (_shapeFrom, _shapeTo, _shapeAge) = (_shapeTo, Another(_shapeTo, Shapes), 0f);
+        if (_shapeAge > (_shapeTo == Spiral ? 8f : 16f - 4f * _loud)) (_shapeFrom, _shapeTo, _shapeAge) = (_shapeTo, NextShape(), 0f);
         if (_lookAge > 9f || _lookAge > 4f && _kick > 0.6f)
         {
             (_look, _lookAge) = (Another(_look, Looks), 0f);
@@ -61,7 +75,7 @@ public sealed partial class Display
         // Motors take their time.
         float moved = Math.Clamp(_shapeAge / 5f, 0f, 1f);
         moved = moved * moved * (3f - 2f * moved);
-        float steep = Math.Clamp(r.Width / r.Height * 1.3f, 0.5f, 1f); // on a tall screen the same slopes would look too steep
+        float steep = Math.Clamp(r.Width / r.Height * 1.3f, 0.65f, 1f); // on a tall screen the same slopes would look too steep
         for (int i = 0; i < _ends.Length; i++)
         {
             int truss = i / 2;
@@ -102,9 +116,9 @@ public sealed partial class Display
             {
                 float from = (k + k / Lamps * 0.25f + 0.1f) / (lamps + 0.75f), to = from + 0.75f / (lamps + 0.75f), x = Between(a.X, b.X, from);
                 float heard = _level[Math.Clamp((int)(Math.Abs(x) * Bands * 0.8f) + truss / Across * 2, 0, Bands - 1)], chase = 0.5f + 0.5f * MathF.Sin(x * 7f - _time * 4f + truss / Across * 1.1f);
-                float power = Math.Min(1f, 0.12f + heard * (0.35f + 0.65f * chase) + _kick * 0.35f);
+                float power = Math.Min(1f, 0.3f + heard * (0.3f + 0.6f * chase) + _kick * 0.35f);
                 SKPoint p = See(x, Between(a.Y, b.Y, from), Between(a.Z, b.Z, from)), q = See(Between(a.X, b.X, to), Between(a.Y, b.Y, to), Between(a.Z, b.Z, to));
-                float thick = drop * 1.3f;
+                float thick = drop * 1.7f;
                 var c = Gel(2).WithAlpha((byte)(255 * power));
                 Corner(p, c); Corner(q, c); Corner(new(q.X, q.Y + thick), c);
                 Corner(p, c); Corner(new(q.X, q.Y + thick), c); Corner(new(p.X, p.Y + thick), c);
@@ -132,6 +146,7 @@ public sealed partial class Display
                 2 => (-x * 1.5f, 0.1f), // crossing in the middle
                 3 => (0.8f * MathF.Sin(_time * 0.9f + z * 1.5f), -0.2f), // sweeping together
                 4 => (x * 0.5f + 0.25f * MathF.Sin(_time * 0.7f), -0.75f), // out over the crowd
+                5 => (0.35f * MathF.Sin(x * 3.4f - _time * 0.9f), 0f), // rippling along with the wave
                 _ => ((i % 2 == 0 ? 0.6f : -0.6f) * (1f + 0.25f * MathF.Sin(_time * 0.8f)), 0f), // crossed in pairs
             };
             _pan[i] += (pan - _pan[i]) * follow;
