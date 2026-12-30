@@ -22,7 +22,7 @@ public static class Mix
 }
 
 /// <summary>Adds the instruments up in their groups and gives each group its level, place, filter, drive and pump. Runs on the audio thread.</summary>
-internal sealed class GroupMixer(float sampleRate)
+internal sealed class GroupMixer(float sampleRate, TrackScopes scopes)
 {
     private struct Bus
     {
@@ -38,6 +38,7 @@ internal sealed class GroupMixer(float sampleRate)
     private readonly float[] _place = new float[Mix.Tracks], _placeGoal = new float[Mix.Tracks]; // random pan, -1..+1
     private readonly float[] _peaks = new float[Mix.Groups];
     private Noise _random = new((uint)Environment.TickCount * 2654435761u | 1);
+    private readonly float[] _heard = new float[Mix.Tracks]; // for the displays
     private int _count, _wander;
     private float _duck;
     private bool _side;
@@ -98,12 +99,17 @@ internal sealed class GroupMixer(float sampleRate)
             float duck = 1f - b.Pump * _duck;
             left *= duck; right *= duck;
         }
-        float mono = (left + right) * 0.5f, place = _place[track] * b.Spread;
+        float mono = (left + right) * 0.5f;
+        if (track < Mix.Drones) _heard[track] += mono * b.Level;
+        float place = _place[track] * b.Spread;
         b.L += left * (1f - Fast.Max(0f, place));
         b.R += right * (1f + Fast.Min(0f, place));
         b.Echo += mono * echo;
         b.Room += mono * room;
     }
+
+    /// <summary>What the displays get as a drone's own sound. The drones often share their effects, so it is taken before those.</summary>
+    public void Show(int drone, float sound) => _heard[Mix.Drones + drone] += sound * _bus[_group[Mix.Drones + drone]].Level;
 
     /// <summary>The finished groups together, and what they send to the shared echo and reverb.</summary>
     public (float L, float R, float Echo, float Room) Finish()
@@ -153,7 +159,7 @@ internal sealed class GroupMixer(float sampleRate)
             float peak = Fast.Max(Fast.Abs(l), Fast.Abs(r));
             if (peak > _peaks[g]) _peaks[g] = peak;
         }
-        _count++;
+        if (++_count % TrackScopes.Thinning == 0) scopes.Write(_heard);
         return (left, right, echo, room);
     }
 
@@ -161,5 +167,6 @@ internal sealed class GroupMixer(float sampleRate)
     {
         for (int g = 0; g < _bus.Length; g++) { ref var b = ref _bus[g]; b.FilterL.Reset(); b.FilterR.Reset(); b.FilterEcho.Reset(); b.FilterRoom.Reset(); }
         Array.Clear(_peaks);
+        Array.Clear(_heard);
     }
 }

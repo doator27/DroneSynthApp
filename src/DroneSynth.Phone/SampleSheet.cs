@@ -38,8 +38,8 @@ public sealed partial class PhoneApp
 
     // ---- Choosing -------------------------------------------------------------------------------------------
 
-    private static string TargetName(int track) => track >= Core.Mix.Drones ? track == Core.Mix.Drones ? "Drone I" : "Drone II" : track >= Core.Mix.Lines ? Sections[3].Tabs[track - Core.Mix.Lines] : RowNames[track];
-    private static SKColor TargetColour(int track) => track >= Core.Mix.Drones ? track == Core.Mix.Drones ? Theme.Drone1 : Theme.Drone2 : track >= Core.Mix.Lines ? Theme.Lines[track - Core.Mix.Lines] : Theme.Beat;
+    internal static string TargetName(int track) => track >= Core.Mix.Drones ? track == Core.Mix.Drones ? "Drone I" : "Drone II" : track >= Core.Mix.Lines ? Sections[3].Tabs[track - Core.Mix.Lines] : RowNames[track];
+    internal static SKColor TargetColour(int track) => track >= Core.Mix.Drones ? track == Core.Mix.Drones ? Theme.Drone1 : Theme.Drone2 : track >= Core.Mix.Lines ? Theme.Lines[track - Core.Mix.Lines] : Theme.Beat;
     /// <summary>Every instrument in the order they are shown in.</summary>
     private static readonly int[] TargetOrder = [.. Groove.RowOrder, .. Enumerable.Range(Core.Mix.Lines, Core.Mix.Tracks - Core.Mix.Lines)];
 

@@ -4,7 +4,7 @@ using SkiaSharp;
 namespace DroneSynth.Phone;
 
 /// <summary>Kept by name in the settings.</summary>
-public enum DisplayMode { Wave, Spectrum, Orbit, Classic, Ridges, Stars, Fire, Tunnel, Kaleidoscope, Aurora, Rig, Standing }
+public enum DisplayMode { Wave, Spectrum, Orbit, Classic, Ridges, Stars, Fire, Tunnel, Kaleidoscope, Aurora, Rig, Circles, Standing }
 
 /// <summary>Live pictures of the sound.</summary>
 public sealed partial class Display(SynthEngine engine)
@@ -42,6 +42,7 @@ public sealed partial class Display(SynthEngine engine)
         else if (mode == DisplayMode.Kaleidoscope) Kaleidoscope(kit, inside);
         else if (mode == DisplayMode.Aurora) Aurora(kit, inside);
         else if (mode == DisplayMode.Rig) Rig(kit, inside);
+        else if (mode == DisplayMode.Circles) Circles(kit, inside);
         else if (mode == DisplayMode.Standing) DrawStanding(kit, inside, c);
         else
         {

@@ -79,6 +79,8 @@ public sealed class SynthEngine
     public ScopeBuffer ScopeRight { get; }
     public ScopeBuffer Scope1 { get; }
     public ScopeBuffer Scope2 { get; }
+    /// <summary>Every instrument by itself.</summary>
+    public TrackScopes Tracks => Groove.Tracks;
     /// <summary>How late the sound is heard.</summary>
     public Listening Listening { get; } = new();
     /// <summary>Both drones together before delay and reverb, and the whole sound, both thinned for <see cref="StandingWave"/>.</summary>
@@ -349,6 +351,9 @@ public sealed class SynthEngine
                 two = (two.L * fade, two.R * fade);
                 if (!split && --_tail == 0) { _delay[1].Reset(); _reverb[1].Clear(); }
             }
+
+            Groove.Mixer.Show(0, d1 * 0.5f + auxIn);
+            Groove.Mixer.Show(1, d2 * 0.5f);
 
             // The drones join the groove in the mixer, after their own effects.
             var (left, right) = Groove.Sample(_target, one, two);

@@ -12,7 +12,10 @@ public sealed class GrooveEngine(Endless endless, Listening listening)
     private readonly SynthLine[] _lines = [new(Rate), new(Rate), new(Rate)];
     private readonly Delay _echo = new(Rate);
     private readonly Reverb _reverb = new(Rate);
-    internal GroupMixer Mixer { get; } = new(Rate);
+    /// <summary>Every instrument by itself, for the displays.</summary>
+    public TrackScopes Tracks { get; } = new(listening);
+    internal GroupMixer Mixer => _mixer ??= new(Rate, Tracks);
+    private GroupMixer? _mixer;
     private readonly float[] _left = new float[Groove.RowCount], _right = new float[Groove.RowCount];
     private Noise _chance = new((uint)Environment.TickCount * 31u | 1);
     private volatile Groove _groove = new();

@@ -163,7 +163,8 @@ clock), Lines, Roll, Song, Play and Mix.
   chord progressions, rhythms, melodies, sounds and speed, and sets Pace, Notes, Drums and Tempo to suit, which you can then change. A key you chose stays;
   with any key allowed the mood also picks the scale. Your own tempo comes back when endless music stops.
 - **Visualizers** (tap the picture at the top, or More > Visualizer): Wave, Spectrum, Orbit, Classic, Ridges, Stars, Fire, Tunnel, Kaleidoscope, Aurora and Light rig (a concert rig with moving trusses,
-  after the one Chris Kuroda, CK5, runs for Phish).
+  after the one Chris Kuroda, CK5, runs for Phish), and Circles: one circle for each instrument that is playing, all round the same centre and bent into that instrument's own wave,
+  with the drums inside, then samples and lines, and the drones outermost.
   Tap for the next one, or let them take turns every 25 seconds.
 - **With the screen off** the phone moves apps to slow processor cores, so the app then makes the sound over a second ahead. If it still stutters, choose
   More > Play with screen off, which asks Android's battery saver to leave the app alone. The last line of More shows how busy the phone is and counts gaps in the sound.
