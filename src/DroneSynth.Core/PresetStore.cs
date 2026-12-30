@@ -7,6 +7,8 @@ public sealed class AppSettings
 {
     /// <summary>MIDI controller number to parameter name.</summary>
     public Dictionary<int, string> MidiMap { get; set; } = [];
+    /// <summary>The style Random uses for the beat and each line, by name.</summary>
+    public Dictionary<string, string> Styles { get; set; } = [];
     public bool ShowCables { get; set; } = true;
     /// <summary>Phone: look for a newer version when the app opens, at most once a day.</summary>
     public bool CheckForUpdates { get; set; } = true;

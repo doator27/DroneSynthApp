@@ -101,6 +101,91 @@ public sealed class ScaleTests : IDisposable
         Assert.True(small >= moves * 0.8, $"{small} of {moves} steps in the melody are small");
     }
 
+    private static int Name(PartStyle[] of, string name) => Array.FindIndex(of, s => s.Name == name) is >= 0 and var i ? i : throw new ArgumentException(name);
+
+    [Fact]
+    public void EveryStyleWritesInKeyInEverySignature()
+    {
+        foreach (int scale in new[] { 0, 2, 4, 9, 14 })
+            foreach (int meter in new[] { "4/4", "3/4", "7/8", "5/16", "15/16" }.Select(Meter.Find))
+                for (int style = 0; style < 12; style++)
+                {
+                    var g = new Groove();
+                    for (int t = 0; t < Groove.TrackCount; t++) g.SetMeter(t, meter);
+                    var p = g[0];
+                    p.SetBars(style % 2 == 0 ? 1 : 4);
+                    var r = new Random(style);
+                    GrooveMaker.Beat(r, p, style);
+                    Assert.True(Enumerable.Range(0, Groove.DrumCount).Any(d => Enumerable.Range(0, p.EndOf(d)).Any(t => p.HitAt(d, t) != Hit.Off)), PartStyle.Beat[style].Name);
+                    GrooveMaker.Lines(r, p, scale, 7, false, [style % PartStyle.Bass.Length, style % PartStyle.Lead.Length, style % PartStyle.Chords.Length]);
+                    for (int l = 0; l < 3; l++)
+                    {
+                        var notes = Enumerable.Range(0, p.EndOf(Groove.LineTrack(l))).Select(t => p.NoteAt(l, t)).Where(n => !n.IsRest).ToArray();
+                        Assert.True(notes.Length > 0, $"{PartStyle.For(l)[style % PartStyle.For(l).Length].Name} is empty in {Meter.All[meter].Name}");
+                        if (scale > 0) Assert.All(notes, n => Assert.Equal(n.Note, Scales.SnapMidi(n.Note, scale, 7)));
+                    }
+                }
+    }
+
+    [Fact]
+    public void StylesDoWhatTheySay()
+    {
+        for (int seed = 0; seed < 40; seed++)
+        {
+            Pattern Made(int line, string name)
+            {
+                var r = new Random(seed);
+                var p = new Pattern();
+                p.SetBars(4);
+                GrooveMaker.Beat(r, p, 1);
+                GrooveMaker.Line(r, p, 2, 2, 0);
+                GrooveMaker.Line(r, p, line, 2, 0, false, Name(PartStyle.For(line), name));
+                return p;
+            }
+            static int[] Places(Pattern p, int line) => [.. Enumerable.Range(0, 64).Where(i => !p.Notes[line, i].IsRest)];
+            int[] beats = [.. Enumerable.Range(0, 16).Select(i => i * 4)];
+
+            var walk = Made(0, "Walking");
+            Assert.True(beats.All(Places(walk, 0).Contains));
+            var steps = Places(walk, 0).Select(i => (int)walk.Notes[0, i].Note).ToArray();
+            Assert.True(steps.Zip(steps.Skip(1)).Count(s => Math.Abs(s.First - s.Second) is > 0 and <= 5) >= steps.Length * 0.6, string.Join(' ', steps));
+            Assert.True(steps.Zip(steps.Skip(1)).Count(s => s.First == s.Second) <= 1, string.Join(' ', steps));
+            Assert.All(steps, n => Assert.InRange(n, 28, 52));
+
+            var roots = Made(0, "Root notes");
+            int chord = 0;
+            for (int i = 0; i < 64; i++)
+            {
+                if (!roots.Notes[2, i].IsRest) chord = roots.Notes[2, i].Note % 12;
+                if (!roots.Notes[0, i].IsRest) Assert.Equal(chord, roots.Notes[0, i].Note % 12);
+            }
+            Assert.True(beats.All(Places(roots, 0).Contains));
+
+            var pedal = Made(0, "Pedal");
+            Assert.All(Places(pedal, 0), i => Assert.Equal(0, pedal.Notes[0, i].Note % 12));
+            Assert.All(Places(Made(2, "Offbeats"), 2), i => Assert.Equal(2, i % 4));
+            var riff = Made(1, "Riff");
+            var shape = Places(riff, 1).GroupBy(i => i / 16).Select(b => string.Join(',', b.Select(i => i % 16))).Distinct();
+            Assert.Single(shape);
+            Assert.True(Places(Made(1, "Sparse"), 1).Length <= 12);
+            Assert.True(Places(Made(1, "Fast runs"), 1).Length >= 20);
+        }
+    }
+
+    [Fact]
+    public void AStyleIsRemembered()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            int walking = Name(PartStyle.Bass, "Walking"), rock = Name(PartStyle.Beat, "Rock");
+            using (var app = new Controller(new SynthEngine(), new PresetStore(dir))) { app.SetStyle(0, walking); app.SetStyle(-1, rock); app.NewBeat(); app.NewLines(); }
+            using var again = new Controller(new SynthEngine(), new PresetStore(dir));
+            Assert.Equal((walking, 0, rock), (again.StyleOf(0), again.StyleOf(1), again.StyleOf(-1)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void ChordsForAMelodySuitIt()
     {

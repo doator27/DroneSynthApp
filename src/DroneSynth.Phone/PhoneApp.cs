@@ -57,7 +57,7 @@ public sealed partial class PhoneApp
     private readonly int[] _tab = new int[Sections.Length];
     private bool _wide;
 
-    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes, Sync }
+    private enum Sheet { None, More, Presets, Samples, Control, Update, Key, Library, Tones, Midi, Meter, Mood, Genre, Wave, Keys, Blank, Themes, Sync, Style }
     private Sheet _sheet;
     private bool _fullDisplay;
     private bool _updateOffered;

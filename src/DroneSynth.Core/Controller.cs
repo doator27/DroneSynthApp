@@ -718,17 +718,28 @@ public sealed class Controller : IDisposable
         Edit(p => GrooveMaker.Drum(_random, p, row));
         PlayIfStopped($"New {Groove.DrumNames[row].ToLowerInvariant()} part");
     }
-    public void NewBeat() { Edit(p => GrooveMaker.Beat(_random, p)); PlayIfStopped("New beat"); }
+    /// <summary>The style Random uses for a line, or with -1 for beats: its place in <see cref="PartStyle.For"/>.</summary>
+    public int StyleOf(int line) => Settings.Styles.TryGetValue(StyleKey(line), out string? name) ? Math.Max(0, Array.FindIndex(PartStyle.For(line), s => s.Name == name)) : 0;
+    private static string StyleKey(int line) => line < 0 ? "BEAT" : Groove.LineNames[line];
+    /// <summary>Chooses the style, for all sounds from now on.</summary>
+    public void SetStyle(int line, int style)
+    {
+        Settings.Styles[StyleKey(line)] = PartStyle.For(line)[style].Name;
+        Try("save settings", () => Store.SaveSettings(Settings));
+    }
+    private string InStyle(int line) => StyleOf(line) is > 0 and var s ? $" ({PartStyle.For(line)[s].Name.ToLowerInvariant()})" : "";
+
+    public void NewBeat() { Edit(p => GrooveMaker.Beat(_random, p, StyleOf(-1))); PlayIfStopped($"New beat{InStyle(-1)}"); }
     public void NewLines()
     {
-        Edit(p => GrooveMaker.Lines(_random, p, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot), Get(ParamId.KeyLock) > 0));
+        Edit(p => GrooveMaker.Lines(_random, p, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot), Get(ParamId.KeyLock) > 0, [StyleOf(0), StyleOf(1), StyleOf(2)]));
         PlayIfStopped("New bass, lead and chords");
     }
     /// <summary>A new random part for one synth line, fitted to the others.</summary>
     public void NewLine(int line)
     {
-        Edit(p => GrooveMaker.Line(_random, p, line, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot), Get(ParamId.KeyLock) > 0));
-        PlayIfStopped($"New {Groove.LineNames[line].ToLowerInvariant()}");
+        Edit(p => GrooveMaker.Line(_random, p, line, (int)Get(ParamId.Scale), (int)Get(ParamId.ScaleRoot), Get(ParamId.KeyLock) > 0, StyleOf(line)));
+        PlayIfStopped($"New {Groove.LineNames[line].ToLowerInvariant()}{InStyle(line)}");
     }
     /// <summary>New random pitches for the drones to step through.</summary>
     public void NewSteps()

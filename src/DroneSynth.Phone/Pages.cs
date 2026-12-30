@@ -339,9 +339,10 @@ public sealed partial class PhoneApp
     private (int Step, Hit Hit) _paint;
 
     /// <summary>Choosing, filling and copying patterns.</summary>
-    private void PatternBar(SKRect r, SKColor c, Action? make)
+    private void PatternBar(SKRect r, SKColor c, Action make, string id = "make", string word = "Random")
     {
-        var tools = r.CutRight(r.Width * (make is null ? 0.54f : 0.6f));
+        bool longer = word.Length > 6, room = !longer || r.Width > 300; // on a small phone on its side it is with the styles instead
+        var tools = r.CutRight(r.Width * (!room ? 0.54f : longer ? 0.66f : 0.6f));
         r.Right -= 6;
         for (int i = 0; i < 4; i++)
         {
@@ -351,9 +352,9 @@ public sealed partial class PhoneApp
             _kit.Button(cell, $"pattern:{i}", ((char)('A' + i)).ToString(), () => _app.Set(ParamId.Pattern, pick), here ? c : null, 15);
             if (playing) _kit.Canvas.DrawCircle(cell.Right - 7, cell.Top + 7, 3, _kit.Fill(here ? Theme.Ink : Theme.Go));
         }
-        if (make is not null)
+        if (room)
         {
-            _kit.Button(tools.CutLeft(tools.Width * 0.31f), "make", "Random", make);
+            _kit.Button(tools.CutLeft(tools.Width * (longer ? 0.37f : 0.31f)), id, word, make);
             tools.Left += 4;
         }
         _kit.Button(tools.Cell(0, 3, gap: 4), "copy", "Copy", _app.CopyPattern);
@@ -385,12 +386,18 @@ public sealed partial class PhoneApp
             r.Top += 5;
             var row = r.CutTop(32);
             r.Top += 5;
-            if (!samples) { _kit.Button(row.CutRight(64), "kits", "Kits", () => OpenTones("Drum kits", Tones.Kits), c); row.Right -= 5; }
+            if (!samples)
+            {
+                _kit.Button(row.CutRight(54), "kits", "Kits", () => OpenTones("Drum kits", Tones.Kits), c);
+                row.Right -= 5;
+                _kit.Button(row.CutRight(row.Width > 300 ? 104 : 66), "style", _app.StyleOf(-1) == 0 ? "Style" : StyleName(-1), () => OpenStyles(-1), _app.StyleOf(-1) > 0 ? c : null, 12);
+                row.Right -= 5;
+            }
             int bars = BarsOf(samples ? first + _sample : _drum);
             BarsChoice(row.CutLeft(bars > 1 ? row.Width * 0.45f : row.Width), c);
             if (bars == 1) return;
             row.Left += 5;
-            if (bars > 4)
+            if (bars > 4 || row.Width / bars < 30)
             {
                 int playing = showing ? (now + from) / steps : -1;
                 Places(row, "bar", $"{_drumBar + 1}/{bars}", _drumBar, bars, playing == _drumBar ? c : null, to => _drumBar = to);
@@ -553,12 +560,12 @@ public sealed partial class PhoneApp
         if (_wide) { var s = r.Share(true, 8, 1.1f, 1); (notes, sound) = (s[0], s[1]); }
         else { var s = r.Share(false, 8, 1.2f, 1); (notes, sound) = (s[0], s[1]); }
 
-        PatternBar(notes.CutTop(38), c, null);
+        PatternBar(notes.CutTop(38), c, _app.NewLines, "random-all", "Random all");
         notes.Top += 5;
         var key = notes.CutTop(34);
-        _kit.Button(key.CutRight(78), "random-all", "Random all", _app.NewLines);
-        key.Right -= 5;
         _kit.Button(key.CutRight(64), "random-line", "Random", () => _app.NewLine(l));
+        key.Right -= 5;
+        _kit.Button(key.CutRight(Math.Clamp(key.Width * 0.36f, 64, 104)), "style", StyleName(l), () => OpenStyles(l), c, 12);
         key.Right -= 5;
         KeyBar(key, c, false);
         notes.Top += 5;

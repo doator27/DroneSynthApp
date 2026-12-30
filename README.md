@@ -113,7 +113,8 @@ clock), Lines, Roll, Song, Play and Mix.
   you play, write or make at random stays in it, and the Play page shows pads with only the key's notes. Tap it for **Any note**; the key is
   remembered. Arab, Iranian, gamelan and Thai scales use their own in-between tuning (gamelan tunings differ from place to place; these are typical).
 - **Random** on Lines makes a new bass, lead or chords that fits what is there: it follows the same chords, the bass lands
-  with the kick, and the lead repeats a short idea. **Random all** redoes the three together with new chords. With **Any note**,
+  with the kick, and the lead repeats a short idea. **Random all** redoes the three together with new chords. The button beside Random chooses a **style**: a walking
+  bass, held root, octaves or funk; a riff, arpeggio or long notes; held, offbeat or stuttering chords. Beats have styles too, from rock to bossa nova. With **Any note**,
   some passing notes step outside the key. Motion > Steps has the same for the drones.
 - **Blank slate** (Presets, or the three dots): starts over with one steady tone in the wave you choose, 220 Hz, with nothing else running: no effects, LFO
   movement, cables, beat or second drone. Build it up from there: drone II waits at the same pitch and wave with its volume down. Undo brings the old sound back.

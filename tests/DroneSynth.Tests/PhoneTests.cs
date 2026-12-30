@@ -350,6 +350,30 @@ public sealed class PhoneTests : IDisposable
         Assert.All(Enumerable.Range(0, Groove.TrackCount), t => Assert.Equal(t < Groove.DrumCount, _app.EditPattern.IsOwn(t)));
     }
 
+    [Theory]
+    [InlineData(411, 914)] [InlineData(360, 640)] [InlineData(640, 360)]
+    public void RandomKeepsToTheChosenStyle(float w, float h)
+    {
+        (_w, _h) = (w, h);
+        Go(3, 0);
+        Tap("style");
+        for (int line = -1; line < 3; line++)
+        {
+            Tap($"style-for:{line}");
+            for (int i = 0; i < PartStyle.For(line).Length; i++) Assert.True(Area($"style:{i}") is { Height: >= 30, Width: >= 40 } a && a.Bottom <= h, $"{line} {i}: {Area($"style:{i}")}");
+        }
+        Tap("style-for:0"); Tap("style:5");
+        Assert.Equal("Walking", PartStyle.Bass[_app.StyleOf(0)].Name);
+        Assert.Contains(Enumerable.Range(0, 16), i => !_app.EditPattern.Notes[0, i].IsRest);
+        Tap("style-all"); Tap("style-undo"); Tap("close"); Tap("random-line"); if (h > 400) Tap("random-all");
+        Assert.Equal(5, _app.StyleOf(0));
+        Go(2, 0);
+        Tap("style"); Tap("style:2"); Tap("close"); Tap("make");
+        Assert.Equal(2, _app.StyleOf(-1));
+        _app.SetBars(4);
+        Tap("style"); Tap("close"); Tap("kits");
+    }
+
     [Fact]
     public void EveryPageDrawsWithEverySignature()
     {

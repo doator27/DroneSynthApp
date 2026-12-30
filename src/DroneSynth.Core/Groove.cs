@@ -401,17 +401,44 @@ public static class GrooveMaker
         for (int end = p.EndOf(row), t = end - 8; t < end; t++) p.Hits[row, t] = t % each == 0 ? Hit.On : Hit.Off;
     }
 
-    /// <summary>New bass, lead and chords that belong together. See <see cref="LineMaker"/>.</summary>
-    public static void Lines(Random r, Pattern p, int scale, int root, bool stray = false)
+    /// <summary>What each beat style plays: rows with one or more sixteen-step parts to choose from.</summary>
+    private static readonly (int Row, string[] Parts)[][] BeatStyles =
+    [
+        [],
+        [(Groove.Kick, ["X...X...X...X..."]), (Groove.Clap, ["....X.......X..."]), (Groove.OpenHat, ["..x...x...x...x."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "xx.xxx.xxx.xxx.x", "................"]), (Groove.Rim, ["................", "...x..x....x..?."])],
+        [(Groove.Kick, ["X.......x.x.....", "X.....x.x.......", "X.x.....x.x....."]), (Groove.Snare, ["....X.......X..."]), (Groove.Hat, ["X.x.X.x.X.x.X.x."]), (Groove.Crash, ["................", "?..............."])],
+        [(Groove.Kick, ["X..x......xx....", "X.....x...x..x..", "X.x.......x....."]), (Groove.Snare, ["....X.......X...", "....X..?.?..X..."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "x.xxx.x.x.xxx.x."]), (Groove.OpenHat, ["................", "..............x."])],
+        [(Groove.Kick, ["X.....x....x....", "X..x......x..x..", "X.........x....."]), (Groove.Clap, ["........X......."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "x.xxx.x.xxx.x.xx"]), (Groove.OpenHat, ["................", "......x........."]), (Groove.Rim, ["................", "...?.......?...."])],
+        [(Groove.Kick, ["X.x.......xx....", "X.x...x...x.....", "X..x..x..x......"]), (Groove.Snare, ["....X..x.x..X..x", "....X..x.x....X.", "....X?.x.?x.X..?"]), (Groove.Hat, ["x.x.x.x.x.x.x.x."]), (Groove.Ride, ["................", "x...x...x...x..."])],
+        [(Groove.Kick, ["X...X...X...X...", "X...X...X...X.x."]), (Groove.Hat, ["..X...X...X...X.", "xxXxxxXxxxXxxxXx"]), (Groove.Rim, ["...x..x....x....", "x..x..x...x..x.."]), (Groove.Clap, ["................", "....X.......X..."]), (Groove.LowTom, ["................", "..........x..x.?"])],
+        [(Groove.Kick, ["X.........x.....", "X..x............", "X.....x........."]), (Groove.Snare, ["........X......."]), (Groove.Hat, ["x...x...x...x...", "x.x.x.x.x.x.x.x."]), (Groove.LowTom, ["................", "..............xx"])],
+        [(Groove.Kick, ["........X......."]), (Groove.Rim, ["........X.......", "........X..?..x."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "..x...x...x...x."]), (Groove.OpenHat, ["................", "......x........."]), (Groove.HighTom, ["................", ".............x.?"])],
+        [(Groove.Kick, ["X..xx..xX..xx..x", "X.....x.X.....x."]), (Groove.Rim, ["X..x..x...x..x..", "x..x...x..x..x.."]), (Groove.Hat, ["x.x.x.x.x.x.x.x.", "xxxxxxxxxxxxxxxx"])],
+        [(Groove.Kick, ["X.....x...x.....", "X..x..x.....x..."]), (Groove.Snare, ["....x..?.x..x..?", "...x..?...x...x."]), (Groove.Hat, ["x.xxx.xxx.xxx.xx"]), (Groove.Bell, ["x.x.xx.x.x.x.x.x", "x..x..x..x..x.x."]), (Groove.OpenHat, ["................", "......x.......x."])],
+        [(Groove.Kick, ["X...x...X...x..."]), (Groove.Snare, ["X.xxX.xxX.xxXxxx", "X..xx.x.X..xxxxx", "X.x.xxx.X.x.xxxx"]), (Groove.Crash, ["................", "x..............."])],
+    ];
+
+    /// <summary>A new beat in one of the styles of <see cref="PartStyle.Beat"/>.</summary>
+    public static void Beat(Random r, Pattern p, int style)
+    {
+        if (style <= 0) { Beat(r, p); return; }
+        for (int d = 0; d < Groove.DrumCount; d++) p.ClearDrum(d);
+        foreach (var (row, parts) in BeatStyles[style]) Put(p, row, parts[r.Next(parts.Length)]);
+        if (style == 4) // trap hats end in a roll
+            for (int end = p.EndOf(Groove.Hat), each = r.Next(2) + 1, t = end - 8; t < end; t++) p.Hits[Groove.Hat, t] = t % each == 0 ? Hit.On : Hit.Off;
+    }
+
+    /// <summary>New bass, lead and chords that belong together. See <see cref="LineMaker"/>. Styles are those of <see cref="PartStyle"/>, one for each line.</summary>
+    public static void Lines(Random r, Pattern p, int scale, int root, bool stray = false, int[]? styles = null)
     {
         for (int l = 0; l < Groove.LineCount; l++) p.ClearLine(l);
         var maker = new LineMaker(r, p, scale, root, stray);
-        foreach (int l in new[] { 2, 0, 1 }) maker.Write(l); // chords first: the others follow them
+        foreach (int l in new[] { 2, 0, 1 }) maker.Write(l, styles?[l] ?? 0); // chords first: the others follow them
     }
 
     /// <summary>
     /// A new part for one line in the key (minor when no scale is chosen), made to go with the lines and the kick that are there.
     /// With <paramref name="stray"/>, passing notes may step outside the key.
     /// </summary>
-    public static void Line(Random r, Pattern p, int line, int scale, int root, bool stray = false) => new LineMaker(r, p, scale, root, stray).Write(line);
+    public static void Line(Random r, Pattern p, int line, int scale, int root, bool stray = false, int style = 0) => new LineMaker(r, p, scale, root, stray).Write(line, style);
 }

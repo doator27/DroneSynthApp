@@ -125,6 +125,11 @@ internal sealed class LineMaker
                 else if (now < 0 && NoteIn(line, s) is { IsRest: false } first) now = Root(first);
                 harmony[s] = now;
             }
+        // A chord struck just after a beat counts from that beat.
+        int beat = BeatOf(line);
+        for (int s = 0; s < steps && each == 1; s++)
+            if (s % beat is > 0 and <= 2 && !NoteIn(line, s).IsRest)
+                for (int b = s - 1; b >= s - s % beat && NoteIn(line, b).IsRest; b--) harmony[b] = harmony[s];
         return harmony;
     }
     private int Root(NoteStep n)
@@ -152,33 +157,124 @@ internal sealed class LineMaker
         return note;
     }
 
-    public void Write(int line)
+    /// <summary>Writes a line in one of its styles, see <see cref="PartStyle"/>.</summary>
+    public void Write(int line, int style = 0)
     {
         var harmony = Harmony(line);
         _p.ClearLine(line);
-        if (line == Bass) WriteBass(harmony);
-        else if (line == Chords) WriteChords(harmony);
-        else WriteLead(harmony);
+        if (line == Bass) WriteBass(harmony, style);
+        else if (line == Chords) WriteChords(harmony, style);
+        else WriteLead(harmony, style);
     }
 
     private static bool Changes(int[] harmony, int s) => s % harmony.Length == 0 || harmony[s % harmony.Length] != harmony[s % harmony.Length - 1];
 
-    private void WriteChords(int[] harmony)
+    private static readonly string[] Stutters = ["x.xx.xx.", "xx.xx.x.", "xxx.xxx."];
+
+    private void WriteChords(int[] harmony, int style)
     {
         int bar = BarOf(Chords), steps = StepsOf(Chords), beat = BeatOf(Chords), middle = MiddleOf(Chords), low = 43 + _random.Next(4);
         // One rhythm all through: held chords, or strokes.
-        int[]? strokes = _random.Next(5) switch { 0 => [0, middle], 1 => [0, 3, 6], 2 => [0, 6], 3 => [0, beat + 2, middle, middle + beat + 2], _ => null };
+        int[] Every(int gap, int from = 0) => [.. Enumerable.Range(0, bar).Where(i => i % gap == from)];
+        int[]? strokes = style switch
+        {
+            1 => null,
+            2 => [0],
+            3 => Every(beat),
+            4 => Every(beat, Math.Max(1, beat / 2)),
+            5 => Any<int[]>([[0, 3, 6, 10], [0, 3, 8, 11], [0, 6, 10, 14], [0, 3, 6, 9, 12]]),
+            6 => Every(2),
+            7 => [.. Enumerable.Range(0, bar).Where(i => Stutters[low % Stutters.Length][i % 8] == 'x')],
+            _ => _random.Next(5) switch { 0 => [0, middle], 1 => [0, 3, 6], 2 => [0, 6], 3 => [0, beat + 2, middle, middle + beat + 2], _ => null },
+        };
         for (int s = 0; s < steps; s++)
         {
             bool change = Changes(harmony, s) || s % bar == 0;
-            if (!change && strokes?.Contains(s % bar) != true) continue;
+            if (style == 4 ? !strokes!.Contains(s % bar) : !change && strokes?.Contains(s % bar) != true) continue;
             int until = s + 1;
             while (until < steps && !Changes(harmony, until) && until % bar != 0) until++;
             _p.Notes[Chords, s] = new(Note(harmony[s % harmony.Length], low, low + 11), change && strokes is not null && Chance(0.4), Length: (short)(strokes is null ? (until - s) * Tick : 0));
         }
     }
 
-    private void WriteBass(int[] harmony)
+    private static readonly string[] Funk = ["R..R..O...R..O..", "R.O...R..R.O..F.", "R..O.R....O.R.F.", "R.....RO..R...OR"];
+
+    /// <summary>Bass from a figure: which note each sixteenth takes. The first note of every bar and chord is the root.</summary>
+    private void WriteBass(int[] harmony, int style)
+    {
+        if (style == 0) { FollowKick(harmony); return; }
+        if (style == 5) { Walk(harmony); return; }
+        int bar = BarOf(Bass), steps = StepsOf(Bass), beat = BeatOf(Bass), low = 29 + _random.Next(4), since = 0;
+        string funk = Any(Funk);
+        for (int s = 0; s < steps; s++)
+        {
+            int at = s % bar, chord = style == 9 ? 0 : harmony[s % harmony.Length];
+            bool change = Changes(harmony, s) || at == 0;
+            if (change) since = 0; else since++;
+            char play = change ? 'R' : style switch
+            {
+                1 or 9 => at % beat == 0 ? 'R' : '.',
+                3 => since % (beat * 2) == 0 ? since / (beat * 2) % 2 == 1 ? 'F' : 'R' : '.',
+                4 => since % 2 == 0 ? since / 2 % 2 == 1 ? 'O' : 'R' : '.',
+                6 => since % 2 == 0 ? 'R' : '.',
+                7 => since % 2 == 0 ? "RTFOFT"[since / 2 % 6] : '.',
+                8 => funk[at % 16],
+                _ => '.',
+            };
+            if (play == '.') continue;
+            byte root = Note(chord, low, low + 11), note = root;
+            int fifth = Above(chord, 7, 7), third = Above(chord, 3, 4);
+            if (play == 'F' && fifth > 0) note = Note(chord + fifth, root, root + 11);
+            else if (play == 'T' && third > 0) note = Note(chord + third, root, root + 11);
+            else if (play is 'O' or 'F') note = (byte)(root + 12);
+            int next = harmony[(s + 2) % steps % harmony.Length];
+            // Quick figures step towards the next chord; the calm ones just change.
+            if (!change && next != chord && (style is 6 or 8)) note = Pass(Note(next + (Chance(0.5) ? 1 : _size - 1), low, low + 11));
+            int until = s + 1;
+            while (until < steps && !Changes(harmony, until) && until % bar != 0) until++;
+            short length = (short)(style switch { 2 => (until - s) * Tick, 1 or 3 or 9 => Math.Min(until - s, style == 3 ? beat * 2 : beat) * Tick * 3 / 4, _ => 0 });
+            _p.Notes[Bass, s] = new(note, change || style is 6 && at % beat == 0, style == 8 && !change && Chance(0.15), length);
+        }
+    }
+
+    /// <summary>A note on every beat: the root as a chord comes in, then steps and chord notes that arrive next to the following root.</summary>
+    private void Walk(int[] harmony)
+    {
+        int bar = BarOf(Bass), steps = StepsOf(Bass), beat = BeatOf(Bass), direction = Chance(0.6) ? 1 : -1, at = 0;
+        int Midi(int degree) => Scales.Step(36 + _root, _index, degree);
+        // The nearest place to play a step of the scale, keeping to the bass's range.
+        int Near(int degree, int from)
+        {
+            int best = degree;
+            for (int d = degree - _size * 2; d <= degree + _size * 2; d += _size)
+                if (Midi(d) is >= 28 and <= 50 && (Midi(best) is < 28 or > 50 || Math.Abs(d - from) < Math.Abs(best - from))) best = d;
+            return best;
+        }
+        for (int s = 0; s < steps; s++)
+        {
+            bool change = Changes(harmony, s) || s % bar == 0;
+            if (!change && s % bar % beat != 0) continue;
+            int chord = harmony[s % harmony.Length], until = s + 1;
+            while (until < steps && !Changes(harmony, until) && until % bar != 0) until++;
+            bool lastBeat = until - s <= beat;
+            int next = Near(harmony[until % steps % harmony.Length], at);
+            if (change) at = Near(chord, at);
+            else if (lastBeat) at = at == next + 1 || at != next - 1 && at < next ? next - 1 : next + 1; // beside the next root, never the same note again
+            else
+            {
+                if (Midi(at) > 45) direction = -1; else if (Midi(at) < 33) direction = 1;
+                at += direction;
+                var tones = Tones(chord);
+                if (Chance(0.6)) while (!tones.Contains((at % _size + _size) % _size)) at += direction;
+            }
+            int note = Midi(at);
+            while (note > 52) note -= 12;
+            while (note < 28) note += 12;
+            _p.Notes[Bass, s] = new(!change && lastBeat ? Pass((byte)note) : (byte)note, change && Chance(0.4), Length: (short)(Math.Min(beat, until - s) * Tick * 7 / 8));
+        }
+    }
+
+    private void FollowKick(int[] harmony)
     {
         int bar = BarOf(Bass), steps = StepsOf(Bass), beat = BeatOf(Bass);
         bool KickAt(int s) { for (int t = 0; t < Tick; t++) if (_p.HitAt(Groove.Kick, (s * Tick + t) % _p.EndOf(Groove.Kick)) is Hit.On or Hit.Accent) return true; return false; }
@@ -210,8 +306,9 @@ internal sealed class LineMaker
         }
     }
 
-    private void WriteLead(int[] harmony)
+    private void WriteLead(int[] harmony, int style)
     {
+        if (style is 3 or 4 or 5 or 6) { WriteFigure(harmony, style); return; }
         int bar = BarOf(Lead), steps = StepsOf(Lead), beat = BeatOf(Lead), middle = MiddleOf(Lead);
         // Ideas are a bar long; a single bar is a question and an answer.
         var parts = new List<(int From, int Long)>();
@@ -226,17 +323,17 @@ internal sealed class LineMaker
         for (int i = 0; i < parts.Count; i++)
         {
             var (from, length) = parts[i];
-            int kind = i == parts.Count - 1 ? 2 : form[i % 4];
+            int kind = style switch { 1 => 0, 2 => i % 2 == 1 ? 3 : 0, _ => i == parts.Count - 1 ? 2 : form[i % 4] };
             var idea = kind == 1 ? second : first;
             // The end takes up the beginning of the idea and comes to rest on a chord note.
-            int rest = kind == 2 ? Math.Max(0, length / 2 / beat * beat) : length;
-            if (kind != 1) last = start; // the idea comes back at the same height
+            int rest = kind >= 2 ? Math.Max(0, length / 2 / beat * beat) : length;
+            if (kind is not (1 or 3)) last = start; // the idea comes back at the same height
             foreach (var (at, move) in idea)
             {
                 if (at >= rest || at >= length) break;
-                Put(from + at, last + move, at % beat == 0, 0);
+                Put(from + at, last + (kind == 3 ? -move : move), at % beat == 0, 0);
             }
-            if (kind == 2) Put(from + rest, last, true, (short)(Math.Max(1, Math.Min(length - rest, beat * 2)) * Tick));
+            if (kind >= 2) Put(from + rest, last, true, (short)(Math.Max(1, Math.Min(length - rest, beat * 2)) * Tick));
         }
 
         void Put(int s, int degree, bool strong, short length)
@@ -256,6 +353,51 @@ internal sealed class LineMaker
             while (note < low - 6) note += 12;
             _p.Notes[Lead, s] = new(strong ? (byte)note : Pass((byte)note), strong && Chance(0.25), !strong && Chance(0.1), length);
         }
+    }
+
+    /// <summary>Leads that are made of the chord or the scale rather than of an idea.</summary>
+    private void WriteFigure(int[] harmony, int style)
+    {
+        int bar = BarOf(Lead), steps = StepsOf(Lead), beat = BeatOf(Lead), middle = MiddleOf(Lead), direction = 1, at = 0, count = 0;
+        int gap = style == 3 && _busy > 0.5 ? 1 : 2, high = style == 6 ? 12 : 0;
+        int[] few = Any<int[]>([[2], [4, 6], [6, 12], [0, 10], [3, 6]]);
+        for (int s = 0; s < steps; s++)
+        {
+            int within = s % bar, chord = harmony[s % harmony.Length];
+            bool change = Changes(harmony, s) || within == 0;
+            var tones = Tones(chord);
+            int Nearest(int degree) { for (int away = 0; ; away++) foreach (int d in new[] { degree - away, degree + away }) if (tones.Contains((d % _size + _size) % _size)) return d; }
+            if (change) (count, direction) = (0, at > _size ? -1 : at < 1 ? 1 : direction);
+            bool plays = style switch
+            {
+                3 => within % gap == 0,
+                4 => bar <= beat || within < bar - beat, // a breath before the next bar
+                5 => change || middle < bar && within == middle && _busy > 0.4,
+                _ => few.Contains(within) || within == 0 && few[^1] >= bar && s % (bar * 2) == 0,
+            };
+            if (!plays) continue;
+            if (style == 3)
+            {
+                // Up through the chord and its octave, then down again.
+                int[] ladder = [.. tones.Select(t => t < tones[0] ? t + _size : t), tones[0] + _size];
+                int round = Math.Max(1, ladder.Length * 2 - 2), k = count % round;
+                at = ladder[k < ladder.Length ? k : round - k];
+            }
+            else if (style == 4)
+            {
+                if (count == 0) at = Nearest(at);
+                else { if (at >= _size + 3) direction = -1; else if (at <= -1) direction = 1; else if (within % beat == 0 && Chance(0.25)) direction = -direction; at += direction; }
+            }
+            else at = Nearest(Math.Clamp(at + _random.Next(-2, 3), 0, _size + 2));
+            count++;
+            int until = s + 1;
+            while (until < steps && !(Changes(harmony, until) || until % bar == 0 || _busy > 0.4 && until % bar == middle)) until++;
+            int note = Scales.Step(60 + _root + high, _index, at);
+            while (note > 91) note -= 12;
+            byte played = style == 4 && within % beat != 0 ? Pass((byte)note) : (byte)note;
+            _p.Notes[Lead, s] = new(played, within % beat == 0 && Chance(0.3), Length: (short)(style == 5 ? (until - s) * Tick : style == 6 ? beat * Tick / 2 : 0));
+        }
+        if (IsEmpty(Lead)) _p.Notes[Lead, 0] = new((byte)Scales.Step(60 + _root, _index, Tones(harmony[0])[0]));
     }
 
     /// <summary>A short idea: places in the bar and how the melody moves to each. It leaves room to breathe at the end.</summary>
